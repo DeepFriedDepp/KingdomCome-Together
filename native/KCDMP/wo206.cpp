@@ -11,6 +11,7 @@
 #include "wo163.h"
 #include "wo172.h"
 #include "wo187.h"
+#include "wo141.h"
 #include "wo200.h"
 #include "wo203.h"
 #include "wo215.h"
@@ -344,8 +345,11 @@ bool body_json(const Body& b, double now, bool firstBody, std::string& line) {
             wo187::fragment_name(b.eid, hfr, fn, sizeof fn);
             hf = wo210rules::pfam_name(wo210rules::family(hcls, fn, hfr));
         }
-        std::snprintf(buf, sizeof buf, "\"cm\":%d,\"cs\":%d,\"op\":\"%s\",\"fam\":\"%s\",\"hf\":\"%s\",\"sc\":[", mr && m.combatMode ? 1 : 0,
-                      mr && (m.valid & motion::kMvState) ? m.state : -1, opn, fam, hf);
+        // WO-225 0: the seat or bed object the body's own NPC state holds (the "same seat or bed" measure; WUIDs match across the machines)
+        int st = 0;
+        const uint64_t so = wo141::object_stance_obj(b.eid, &st);
+        std::snprintf(buf, sizeof buf, "\"cm\":%d,\"cs\":%d,\"op\":\"%s\",\"fam\":\"%s\",\"hf\":\"%s\",\"so\":\"%016llX\",\"st\":%d,\"sc\":[", mr && m.combatMode ? 1 : 0,
+                      mr && (m.valid & motion::kMvState) ? m.state : -1, opn, fam, hf, static_cast<unsigned long long>(so), st);
         line += buf;
     }
     bool firstScope = true;

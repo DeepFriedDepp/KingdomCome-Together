@@ -1393,6 +1393,15 @@ bool object_stance_now(uint32_t eid) {
     // a seat or a bed only (a workstation, a cart seat or a kneel is not this rule's: a smith at his anvil owns his place too)
     return (a.stance == R::kSitting || a.stance == R::kLying) && a.stanceObj != 0;
 }
+uint64_t object_stance_obj(uint32_t eid, int* stance) {
+    if (stance) *stance = 0;
+    R::Activity cur;
+    if (!eid || !read_activity(eid, &cur)) return 0;
+    const R::Activity a = R::normalised(cur);
+    if ((a.stance != R::kSitting && a.stance != R::kLying) || a.stanceObj == 0) return 0;
+    if (stance) *stance = a.stance == R::kSitting ? 1 : 2;
+    return a.stanceObj;
+}
 bool activity_text(const char* name, char* out, size_t n, uint64_t* objGuid) {
     if (objGuid) *objGuid = 0;
     if (out && n) out[0] = 0;

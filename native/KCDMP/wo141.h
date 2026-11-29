@@ -76,6 +76,8 @@ int activity_path(const char* name);
 bool activity_text(const char* name, char* out, size_t n, uint64_t* objGuid);
 // WO-217 0.2 (main thread): the body's own NPC state sits or lies on an object now (a seat or a bed; never a workstation)
 bool object_stance_now(uint32_t eid);
+// WO-225 0 (main thread, the probe's instrument): the seat or bed object this body's own NPC state holds now (0: none), stance 1 sitting, 2 lying
+uint64_t object_stance_obj(uint32_t eid, int* stance);
 
 // WO-216 C (the host): a body's activity as the wire's 30 bytes, and the item classes in its hands (16 bytes each; zero = empty), read
 // from its NPC-state context now -- the line the host's NpcAnim body carries. Main thread. False when the body has no context.
