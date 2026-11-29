@@ -18,7 +18,7 @@
   <a href="#install-and-play"><strong>Install</strong></a> ·
   <a href="docs/QUICKSTART.md"><strong>Quick start</strong></a> ·
   <a href="docs/KNOWN-ISSUES.md"><strong>Known issues</strong></a> ·
-  <a href="https://dsc.gg/kcd2-together"><strong>Discord</strong></a>
+  <a href="https://discord.gg/r9EtEGf2Wq"><strong>Discord</strong></a>
 </p>
 
 ---
