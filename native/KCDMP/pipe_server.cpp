@@ -964,7 +964,7 @@ void serve(HANDLE h) {
                 rttr::SwingResult res = rttr::SwingResult::Ok;
                 const bool ran = run_sync_bounded<rttr::SwingResult>(
                     [entityId, spec](rttr::SwingResult& result) {
-                        if (kcdmp::wo208::kuba_in_duel(entityId)) { result = rttr::SwingResult::Ok; return; }   // KUBA 30: its own brain swings and reacts
+                        if (kcdmp::wo208::pr11_in_duel(entityId)) { result = rttr::SwingResult::Ok; return; }   // PR11 30: its own brain swings and reacts
                         if (kcdmp::wo209::row_attack(entityId, spec.c_str())) { result = rttr::SwingResult::Ok; return; }   // WO-209 B: the copy's own attack
                         // WO-224 A: a paired row of a copy in the engine's clinch with the local player -- the engine's paired move (his half too)
                         if (kcdmp::wo224::clinch_row(entityId, spec.c_str()) == 1) { result = rttr::SwingResult::Ok; return; }

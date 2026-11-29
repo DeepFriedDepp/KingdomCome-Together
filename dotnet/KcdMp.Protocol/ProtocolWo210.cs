@@ -39,13 +39,13 @@ public static partial class Protocol
     public const int NpcAnimAskBodyMax = 1 + NpcAnimAskMaxBodies * (1 + MaxNpcNameLen);
 
     /// <summary>
-    /// KUBA 30 stage 2 / KUBA 32 (the local duel, reversed for the host): the joiner's copies its own brain fights it with, 30 times a
+    /// PR11 30 stage 2 / PR11 32 (the local duel, reversed for the host): the joiner's copies its own brain fights it with, 30 times a
     /// second -- [count:1] then per body [nameLen:1][name][x:4f][y:4f][z:4f][yaw:4f][cm:1][nsc:1] nsc x NpcAnimScopeLen (FullBody /
-    /// UpperBody, the NpcAnim scope layout) [flags:1 bit0 block][guardZone:1][guardStance:1][atkZone:1][hpPct:1][rsv:1] (KUBA 32). The
+    /// UpperBody, the NpcAnim scope layout) [flags:1 bit0 block][guardZone:1][guardStance:1][atkZone:1][hpPct:1][rsv:1] (PR11 32). The
     /// host's NPC is that brain's body there (its place, its guard, its moves). Joiner to host.
     /// </summary>
-    public const byte KubaDuelUp = 0xE0, KubaDuelDown = 0xE1;   // KUBA (0.65 merge): 0x80 is upstream's LinkHello
-    public const int KubaDuelMaxBodies = 4;
-    public const int KubaDuelExtLen = 6;
-    public const int KubaDuelBodyMax = 1 + KubaDuelMaxBodies * (1 + MaxNpcNameLen + 16 + 2 + 2 * NpcAnimScopeLen + KubaDuelExtLen);
+    public const byte Pr11DuelUp = 0xE0, Pr11DuelDown = 0xE1;   // PR11 (0.65 merge): 0x80 is upstream's LinkHello
+    public const int Pr11DuelMaxBodies = 4;
+    public const int Pr11DuelExtLen = 6;
+    public const int Pr11DuelBodyMax = 1 + Pr11DuelMaxBodies * (1 + MaxNpcNameLen + 16 + 2 + 2 * NpcAnimScopeLen + Pr11DuelExtLen);
 }

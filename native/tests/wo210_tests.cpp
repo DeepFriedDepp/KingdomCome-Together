@@ -105,22 +105,22 @@ int wo210_tests(int* passed) {
     WCHECK(!std::strcmp(verdict_name(Verdict::Sliding), "sliding") && kVerdictCount == 7, "the verdict has a name and a counter");
     WCHECK(kWatchEveryS <= 0.25 && kWatchRadiusM >= 60.0f, "A.5: every 250 ms within 60 m");
 
-    // ---- KUBA 10a: a work posture's own fidget is the work (the probes' variation names, 2026-11-14/15)
+    // ---- PR11 10a: a work posture's own fidget is the work (the probes' variation names, 2026-11-14/15)
     WCHECK(work_fidget_name("GuardVAR") && work_fidget_name("SellerLoop_VAR") && work_fidget_name("Seller2Loop_VAR") &&
            work_fidget_name("LumberJackSawVAR") && work_fidget_name("RepairFenceHammer_VAR") && work_fidget_name("BeggarVAR") &&
            work_fidget_name("Leaning_Left_VAR") && work_fidget_name("Leaning_Back_VAR") && work_fidget_name("CarpenterVAR") &&
            work_fidget_name("HousekeeperFeedingHen_VAR") && work_fidget_name("Hlbrd_VAR"),
-           "KUBA 10a: the work fidgets the field's copies played");
+           "PR11 10a: the work fidgets the field's copies played");
     WCHECK(!work_fidget_name("MotionIdleVARdefault") && !work_fidget_name("MotionIdleVAR") && !work_fidget_name("") && !work_fidget_name(nullptr),
-           "KUBA 10a: the standing idle's own fidget, and a nameless fragment, stay the standing idle");
+           "PR11 10a: the standing idle's own fidget, and a nameless fragment, stay the standing idle");
     WCHECK(!work_fidget_name("SittingIdle_VAR") && !work_fidget_name("LyingIdle_VAR") && !work_fidget_name("Guard") && !work_fidget_name("EatingMash"),
-           "KUBA 10a: a posture's fidget keeps its posture's family; a fragment that is no variation by name is not one");
+           "PR11 10a: a posture's fidget keeps its posture's family; a fragment that is no variation by name is not one");
     WCHECK(fidget_of_work(true, "GuardVAR", PFam::Working) && !fidget_of_work(false, "GuardVAR", PFam::Working) &&
            !fidget_of_work(true, "GuardVAR", PFam::Sitting) && !fidget_of_work(true, "GuardVAR", PFam::Lying) &&
            !fidget_of_work(true, "MotionIdleVARdefault", PFam::Working),
-           "KUBA 10a: only a variation by class, a work fidget by name, against a working host NPC");
+           "PR11 10a: only a variation by class, a work fidget by name, against a working host NPC");
     WCHECK(check(family(kcdmp::wo208rules::kClsVariation, "GuardVAR", 257), PFam::Working, false, false) == Verdict::MissingPosture,
-           "KUBA 10a: check() itself is unchanged (the watchdog applies the fidget rule after it; the twin keeps 0.63.9's verdict)");
+           "PR11 10a: check() itself is unchanged (the watchdog applies the fidget rule after it; the twin keeps 0.63.9's verdict)");
 
     // ---- A.2 the paths
     WCHECK(!std::strcmp(path_name(kPathDrift), "1-drift") && !std::strcmp(path_name(kPathBase), "15-host-base") && !std::strcmp(path_name(kPathUnknown), "unknown"),

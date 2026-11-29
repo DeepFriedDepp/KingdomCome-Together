@@ -22,9 +22,16 @@ Warhorse Studios or PLAION. Its code is GPL-3.0-only with the additional terms i
    host's world into it. Tests run on copies of saves in a throwaway slot; a real save slot is never written. A change that could
    touch saving or loading needs the save round-trip gate to pass.
 
-4. **No NPC brain runs on the joiner.** The host's world decides what every NPC does. On the joiner's machine an NPC is a copy that
-   shows what the host's NPC does. Do not wake, run or "briefly enable" a copy's own AI on the joiner to make something look right:
-   it makes two worlds that disagree. Actions go to the host; values come back.
+4. **The host decides.** The host's world decides what every NPC does. On the joiner's machine an NPC is a copy that shows what the
+   host's NPC does, and its own brain stays frozen. There are exactly two written exceptions (the maintainer's decision, 2026-11-28):
+   - **An order from the host.** A copy may carry out an order the host gives it (sit or lie down at this object, stand up again):
+     its brain is awake only for that order, every one of its own decisions is blocked while it is, and it is frozen again when the
+     order is done. A copy awake without an order is a bug.
+   - **The duel.** An ordinary hostile fighting only the joiner: the joiner's game runs that fight. The host keeps the final word on
+     the death, the body and the loot. It is on by default and has its own switch (a host world setting in the mod menu). Quest
+     NPCs, anyone in a scripted scene and an enemy also fighting the host are never in a duel.
+   Do not wake, run or "briefly enable" a copy's own AI for anything else to make something look right: it makes two worlds that
+   disagree. Actions go to the host; values come back.
 
 5. **Reliable events are never dropped.** A message the game's state depends on (a death, a hit's verdict, loot, a quest change, a
    door, a join) is delivered or retried. It is never thrown away to save time or bandwidth, and never silently: when something is

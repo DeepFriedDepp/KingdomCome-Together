@@ -86,6 +86,10 @@ pcall = function(f, ...)
 end
 
 -- @@KDCMP@@
+-- WO-225: pull request #11's Lua rules (a seated copy keeps its seat at its puppet start, no clip of the mod while the bind is asked
+-- or on a seated copy, the native writer's patience) change what this suite's older cases test; they run with those switches off (the
+-- twin). WO-225's own cases turn them on (Test-WO118Synthetic.lua, (j2) and (e2)).
+if KCD2MP_W225Cfg then KCD2MP_W225Cfg("w225_keep_seat=off,w225_no_clip_bind=off,w225_patience=off") end
 
 -- Part 2: scenarios.
 
@@ -452,6 +456,37 @@ do
     tick("j_auth", 74.2, 74, 0)
     check("j: the authority neither pauses nor detaches", cmdCount("wh_ai_NPCStateResetElement") == 0 and cmdCount("wh_ai_PauseNPC") == 0)
     check("j: no Lua errors", #ERRS == 0, ERRS[1])
+end
+
+-- ---------------------------------------------------------------- (j2) WO-225 (PR11 41): a copy seated at its puppet start keeps its seat
+do
+    reset(); NOW = 760
+    KCD2MP_W225Cfg("w225_keep_seat=on")
+    mkEntity("j2_seat", 76, 76, 0)
+    STATE.j2_seat = "SittingIdle"
+    tick("j2_seat", 76.5, 76, 0)
+    check("j2: keep_seat on -> a seated copy is paused but not reset", cmdCount("wh_ai_PauseNPC j2_seat") == 1 and cmdCount("wh_ai_NPCStateResetElement j2_seat") == 0, table.concat(CMDS, " | "))
+    check("j2: the skip is logged (skipped-seated)", logCount("MP-DETACH npc=j2_seat stance=skipped unstance=skipped result=skipped-seated(SittingIdle)") == 1, lastLog("MP-DETACH"))
+    reset(); NOW = 765
+    mkEntity("j2_eat", 76.5, 76.5, 0)
+    STATE.j2_eat = "EatingMash"
+    tick("j2_eat", 76.7, 76.5, 0)
+    check("j2: a copy eating at a table counts as seated", cmdCount("wh_ai_NPCStateResetElement j2_eat") == 0 and logCount("result=skipped-seated(EatingMash)") == 1, lastLog("MP-DETACH"))
+    reset(); NOW = 770
+    mkEntity("j2_walk", 77, 77, 0)
+    STATE.j2_walk = "MotionIdle"
+    tick("j2_walk", 77.2, 77, 0)
+    check("j2: a standing copy is still reset", cmdCount("wh_ai_NPCStateResetElement j2_walk Stance") == 1)
+    KCD2MP_W225Cfg("w225_keep_seat=off")
+    check("j2: no Lua errors", #ERRS == 0, ERRS[1])
+end
+
+-- ---------------------------------------------------------------- (e2) WO-225: the native writer's patience
+do
+    KCD2MP_W225Cfg("w225_patience=on")
+    check("e2: patience on -> stale after 10 s, a bind re-sent after 8 s", TUNE.NPC_NATIVE_STALE_S == 10.0 and TUNE.NPC_NATIVE_RESEND_S == 8.0, tostring(TUNE.NPC_NATIVE_STALE_S))
+    KCD2MP_W225Cfg("w225_patience=off")
+    check("e2: patience off -> the original 3 s / 3 s", TUNE.NPC_NATIVE_STALE_S == 3.0 and TUNE.NPC_NATIVE_RESEND_S == 3.0, tostring(TUNE.NPC_NATIVE_STALE_S))
 end
 
 -- ---------------------------------------------------------------- (k)

@@ -115,7 +115,7 @@ inline PFam family(uint8_t cls, const char* fragName, uint32_t frag) {
     }
 }
 inline bool posture(PFam f) { return f == PFam::Lying || f == PFam::Sitting || f == PFam::Kneeling || f == PFam::Working; }
-// KUBA 10 (joiner 2026-11-15 15:51-15:58): family() calls every variation a fidget of the standing idle, but most variations on copies
+// PR11 10 (joiner 2026-11-15 15:51-15:58): family() calls every variation a fidget of the standing idle, but most variations on copies
 // are a work posture's own fidget -- GuardVAR, SellerLoop_VAR, LumberJackSawVAR, RepairFenceHammer_VAR, BeggarVAR, Leaning_Left_VAR,
 // CarpenterVAR (the probes of four sessions: only MotionIdleVARdefault is the standing idle's). A copy in its work fidget while the host's
 // NPC works read as "standing (its own)" against "working": a missing posture, reseated every 1-2 s (ttkc_man_21 the guard 27 times,

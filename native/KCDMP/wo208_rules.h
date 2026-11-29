@@ -129,11 +129,11 @@ inline Fam family(const char* cls, uint32_t frag) {
 }
 inline bool is_base(Fam f) { return f == Fam::Empty || f == Fam::Idle || f == Fam::Loco || f == Fam::CombatMove; }
 
-// KUBA 32 (host): the moves a partner's duel copy starts on its own that its NPC here shows as the very same fragment -- attacks, combo
+// PR11 32 (host): the moves a partner's duel copy starts on its own that its NPC here shows as the very same fragment -- attacks, combo
 // swings, feints, dodges, kicks, a failed attack on a perfect block. Reactions (hit, block, death, knockdown) are the host's replay of the
 // partner's verdict; the base (footwork, guard idle, turns, walk) is the NPC's own from its written place; weapon moves are its own; a
 // clinch needs both bodies.
-inline bool kuba_mirror_frag(const char* n) {
+inline bool pr11_mirror_frag(const char* n) {
     if (!n || !*n) return false;
     static const char* const kNo[] = { "CombatHit", "CombatBlock", "CombatPreblock", "CombatPreBlock", "CombatDeath", "CombatKnock", "CombatStagger",
                                        "CombatFall", "CombatSurrender", "CrimeSurrender", "Death", "Knock", "Weapon", "CombatIdle", "CombatTurn",

@@ -3,6 +3,7 @@
 // content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
 // WO-173: the joiner's real hits on the host (wo173.h).
 #include "wo173.h"
+#include "wo225.h"
 #include "wo173_rules.h"
 
 #include <windows.h>
@@ -150,30 +151,11 @@ std::atomic<uint32_t> c_corrRetired{0}, c_noValues{0};   // WO-210 C.4
 // actor the engine's own way for the blow (wo165 Request createVictimCa); a victim that cannot have one (the engine says no) takes the
 // joiner's own numbers the capped raw way when the blow carries any. KCDMP_VICTIM_CA=off in the game's environment is the old behaviour.
 std::atomic<uint32_t> c_victimCaMade{0}, c_victimCaNone{0}, c_noCaRaw{0};
-// KUBA 19 (host): the chance (0-100) an NPC fighting a partner's figure blocks his blow; KCDMP_KUBA_NPC_BLOCK_PCT=0 turns it off (as 0.63.9:
+// PR11 19 (host): the chance (0-100) an NPC fighting a partner's figure blocks his blow; its WO-225 switch (mp_w225_status) (as 0.63.9:
 // the engine never saw a block). Default 55: the guards of the field's fight defended none of 11 blows.
-uint8_t kuba_npc_block_pct() {
-    static int s = -1;
-    if (s < 0) {
-        char b[16] = {};
-        const DWORD n = GetEnvironmentVariableA("KCDMP_KUBA_NPC_BLOCK_PCT", b, sizeof b);
-        const int v = (n > 0 && n < sizeof b) ? std::atoi(b) : 55;
-        s = v < 0 ? 0 : (v > 100 ? 100 : v);
-        logf("KUBA-19 an NPC fighting a partner's figure blocks his blow %d%% of the time it can (KCDMP_KUBA_NPC_BLOCK_PCT; 0 = never, as 0.63.9)", s);
-    }
-    return static_cast<uint8_t>(s);
-}
+uint8_t pr11_npc_block_pct() { return wo225::on(wo225::kBitBlockPct) ? 55 : 0; }   // WO-225: mp_w225_block_pct (PR11 19)
 
-bool victim_ca_fix_on() {
-    static int s = -1;
-    if (s < 0) {
-        char b[16] = {};
-        const DWORD n = GetEnvironmentVariableA("KCDMP_VICTIM_CA", b, sizeof b);
-        s = (n == 3 && (b[0] == 'o' || b[0] == 'O') && (b[1] == 'f' || b[1] == 'F') && (b[2] == 'f' || b[2] == 'F')) ? 0 : 1;
-        if (!s) logf("WO173-HIT the victim combat actor fix is OFF for this game (KCDMP_VICTIM_CA=off): a blow on an NPC with no combat actor is refused as in 0.63.9");
-    }
-    return s == 1;
-}
+bool victim_ca_fix_on() { return wo225::on(wo225::kBitVictimCa); }   // WO-225: mp_w225_victim_ca
 // WO-178 C4 (2): the engine's own stamina cost of a landed blow, per NPC and attack kind, and per kind alone (main thread).
 std::unordered_map<uint64_t, kcdmp::wo178rules::Ring> g_medNpc;
 std::unordered_map<int, kcdmp::wo178rules::Ring> g_medKind;
@@ -409,8 +391,8 @@ uint8_t do_real_hit(const uint8_t* body, size_t len, uint8_t* out, size_t cap, s
         wo165::Request rq{};
         rq.attackerEid = avatarEid; rq.victimEid = veid; rq.fields = f;
         rq.strikeForCall = strikeForCall;
-        rq.npcBlockPct = motion::is_avatar_eid(veid) ? 0 : kuba_npc_block_pct();   // KUBA 19: an NPC defends a partner's blow by chance
-        if (ab[24] & 0x10) rq.kubaVerdict = (ab[24] & 0x20) ? 2 : 1;   // KUBA 30 stage 2: the partner's engine judged it in his local duel
+        rq.npcBlockPct = motion::is_avatar_eid(veid) ? 0 : pr11_npc_block_pct();   // PR11 19: an NPC defends a partner's blow by chance
+        if (ab[24] & 0x10) rq.pr11Verdict = (ab[24] & 0x20) ? 2 : 1;   // PR11 30 stage 2: the partner's engine judged it in his local duel
         rq.flags = wo165::kFlagSkipFilter | wo165::kFlagIntended | (g_reactOn.load() && !g_reactFaulted.load() ? wo165::kFlagReact : 0);
         // the hit fix: a victim with no combat actor yet (not in a fight) gets one the engine's own way for this blow
         bool hadCa = true;

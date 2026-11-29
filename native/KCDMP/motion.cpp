@@ -3,6 +3,7 @@
 // content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
 // WO-121 -- movement and combat on native-written bodies. See motion.h.
 #include "motion.h"
+#include "wo225.h"
 #include "blow_ledger.h"
 #include "wo178.h"
 #include "wo163_rules.h"
@@ -279,7 +280,7 @@ struct Body {
     // WO-187 C2: a figure's last fresh state with the combat bit (a quiet stream keeps it wo187rules::kFigureLingerS)
     State2 lastCombatSt{};
     double lastCombatBitAt = -1;
-    uint32_t kubaHeldLogs = 0;   // KUBA 33: held in combat mode for a partner's duel (one log line per hold)
+    uint32_t pr11HeldLogs = 0;   // PR11 33: held in combat mode for a partner's duel (one log line per hold)
     uint32_t lingers = 0;
 };
 std::unordered_map<uint32_t, Body> g_bodies;
@@ -295,9 +296,9 @@ struct Engage { State2 st{}; double at = 0; };
 std::unordered_map<uint32_t, Engage> g_engage;
 constexpr double kEngageStaleS = 3.0;   // no fresh host state for this long: the hold lets go
 std::atomic<uint32_t> c_engageHolds{0}, c_engageReleases{0};
-// KUBA 33 (host): partners' figures held in combat mode while NPCs here fight their duel copies -- figure eid -> duels. Main thread.
-std::unordered_map<uint32_t, int> g_kubaFigHold;
-bool kuba_figure_held(uint32_t eid) { return !g_kubaFigHold.empty() && g_kubaFigHold.count(eid) != 0; }
+// PR11 33 (host): partners' figures held in combat mode while NPCs here fight their duel copies -- figure eid -> duels. Main thread.
+std::unordered_map<uint32_t, int> g_pr11FigHold;
+bool pr11_figure_held(uint32_t eid) { return !g_pr11FigHold.empty() && g_pr11FigHold.count(eid) != 0; }
 // WO-187 C2: copies whose host NPC fights anyone (not only this player): combat mode held for the fight, no skirmish, no engagement.
 std::unordered_map<uint32_t, Engage> g_guardHold;
 std::atomic<uint32_t> c_guardHolds{0}, c_figureLingers{0}, c_idlePulses{0}, c_idleRequeues{0};
@@ -327,11 +328,11 @@ bool write_tag_inputs(void* actor, float cls, float vx, float vy) {
     });
 }
 
-void kuba_feet_apply(void* actor);   // KUBA 16 (defined with the B9 parameter block helpers below)
-std::atomic<int> g_kubaFeetLive{0};
+void pr11_feet_apply(void* actor);   // PR11 16 (defined with the B9 parameter block helpers below)
+std::atomic<int> g_pr11FeetLive{0};
 // UpdateMannequinTags entry (any thread). Cheap when nothing is driven.
 void on_update_tags(void* actor) {
-    if (g_kubaFeetLive.load(std::memory_order_relaxed) > 0) kuba_feet_apply(actor);
+    if (g_pr11FeetLive.load(std::memory_order_relaxed) > 0) pr11_feet_apply(actor);
     if (g_gaitTable.live() <= 0 || !g_tags.load(std::memory_order_relaxed)) return;
     float cls, vx, vy;
     if (!g_gaitTable.read(actor, g_gaitTick.load(std::memory_order_relaxed), kGaitStaleTicks, &cls, &vx, &vy)) return;
@@ -1270,19 +1271,19 @@ void clear_turn(void* actor) {
     v = 0.0f; std::memcpy(b + at * 4, &v, 4);
     if (call_setparams(fs, anim, b)) c_turnCleared.fetch_add(1, std::memory_order_relaxed);
 }
-// ---- KUBA 16: a fighting copy's feet ------------------------------------------------------------------------------------------------
+// ---- PR11 16: a fighting copy's feet ------------------------------------------------------------------------------------------------
 // The guards' copies (joiner 20:07-20:33): 5,820 probe samples of their own combat footwork (C_CombatAnimActionMovement) while the
 // writer moved the body -- the clip on the skeleton, the legs still: the footwork's blend reads the animated character's desired motion
 // parameters, which the copy's own (held) movement request leaves at zero. Here, at the tag update (after the movement controller wrote
 // its frame), a copy the owner sees in its combat footwork gets TravelSpeed (id 0) and TravelAngle (id 2) from the rendered velocity, in
-// the block B9 already reads and writes (its own verified get / set). KCDMP_KUBA_COMBAT_FEET=off: as before.
-struct KubaFeet { void* actor = nullptr; float speed = 0, angle = 0; uint32_t tick = 0; };
-KubaFeet g_kubaFeet[160];   // KUBA 17: every near copy's locomotion too (the owner's copies, ~80 bound at most)
-std::atomic<uint32_t> c_kubaFeetWrites{0}, c_kubaFeetNoBlock{0};
-void kuba_feet_apply(void* actor) {
+// the block B9 already reads and writes (its own verified get / set). its WO-225 switch (mp_w225_status).
+struct Pr11Feet { void* actor = nullptr; float speed = 0, angle = 0; uint32_t tick = 0; };
+Pr11Feet g_pr11Feet[160];   // PR11 17: every near copy's locomotion too (the owner's copies, ~80 bound at most)
+std::atomic<uint32_t> c_pr11FeetWrites{0}, c_pr11FeetNoBlock{0};
+void pr11_feet_apply(void* actor) {
     if (!g_noTurn || !actor) return;   // the B9 install verified the get / set slots
     const uint32_t now = g_gaitTick.load(std::memory_order_relaxed);
-    for (const KubaFeet& f : g_kubaFeet) {
+    for (const Pr11Feet& f : g_pr11Feet) {
         if (f.actor != actor || now - f.tick > kGaitStaleTicks) continue;
         void* fa = vslot(actor, kActorGetAnimChar);
         void* anim = nullptr;
@@ -1294,7 +1295,7 @@ void kuba_feet_apply(void* actor) {
         uint8_t b[0x20]{};
         for (int i = 0; i < 0x20; ++i) if (!rd(blk, static_cast<size_t>(i), &b[i])) return;
         int count = b[wo201rules::kParamCount];
-        if (count > wo201rules::kParamMax) { c_kubaFeetNoBlock.fetch_add(1, std::memory_order_relaxed); return; }
+        if (count > wo201rules::kParamMax) { c_pr11FeetNoBlock.fetch_add(1, std::memory_order_relaxed); return; }
         const uint8_t ids[2] = {0, 2};
         const float vals[2] = {f.speed, f.angle};
         for (int k = 0; k < 2; ++k) {
@@ -1307,30 +1308,21 @@ void kuba_feet_apply(void* actor) {
             }
             std::memcpy(b + at * 4, &vals[k], 4);
         }
-        if (call_setparams(fs, anim, b)) c_kubaFeetWrites.fetch_add(1, std::memory_order_relaxed);
+        if (call_setparams(fs, anim, b)) c_pr11FeetWrites.fetch_add(1, std::memory_order_relaxed);
         return;
     }
 }
-void kuba_feet_publish(void* actor, float speed, float angle) {
+void pr11_feet_publish(void* actor, float speed, float angle) {
     const uint32_t now = g_gaitTick.load(std::memory_order_relaxed);
-    KubaFeet* freeSlot = nullptr;
-    for (KubaFeet& f : g_kubaFeet) {
+    Pr11Feet* freeSlot = nullptr;
+    for (Pr11Feet& f : g_pr11Feet) {
         if (f.actor == actor) { f.speed = speed; f.angle = angle; f.tick = now; return; }
         if (!freeSlot && (!f.actor || now - f.tick > kGaitStaleTicks * 4)) freeSlot = &f;
     }
     if (freeSlot) { freeSlot->actor = actor; freeSlot->speed = speed; freeSlot->angle = angle; freeSlot->tick = now; }
 }
-std::unordered_set<uint32_t> g_kubaFeetEids;   // main thread: the copies the owner saw in their combat footwork (wo208)
-bool kuba_feet_on() {
-    static int s = -1;
-    if (s < 0) {
-        char v[16] = "";
-        const DWORD n = GetEnvironmentVariableA("KCDMP_KUBA_COMBAT_FEET", v, sizeof v);
-        s = (n > 0 && n < sizeof v && (_stricmp(v, "off") == 0 || std::strcmp(v, "0") == 0)) ? 0 : 1;
-        logf("KUBA-16 a fighting copy's footwork gets its rendered speed and direction: %s (KCDMP_KUBA_COMBAT_FEET=off turns it off)", s ? "on" : "OFF");
-    }
-    return s == 1;
-}
+std::unordered_set<uint32_t> g_pr11FeetEids;   // main thread: the copies the owner saw in their combat footwork (wo208)
+bool pr11_feet_on() { return wo225::on(wo225::kBitCombatFeet); }   // WO-225: mp_w225_combat_feet (PR11 16)
 
 int __fastcall hk_aim_update(void* self, float dt) {
     if (g_cfgNoTurn.load(std::memory_order_relaxed) && g_copyTable.live() > 0) {
@@ -1747,14 +1739,14 @@ void body_frame(const char* key, void* ent, uint32_t eid, float renderSpeedMps, 
         b.cls = cls;
         apply_gait(b, cls);
         publish_gait(b, cls, tvx, tvy);
-        if (!b.avatar && !g_kubaFeetEids.empty() && g_kubaFeetEids.count(eid) && kuba_feet_on()) {   // KUBA 16
+        if (!b.avatar && !g_pr11FeetEids.empty() && g_pr11FeetEids.count(eid) && pr11_feet_on()) {   // PR11 16
             const float yaw = kcdmp::npcdrive::entity_yaw(b.ent);
             const float fx = -std::sin(yaw), fy = std::cos(yaw);           // forward
             const float rx = std::cos(yaw), ry = std::sin(yaw);            // right
             const float lf = b.velX * fx + b.velY * fy, lr = b.velX * rx + b.velY * ry;
             const float sp = std::sqrt(lf * lf + lr * lr);
             const bool moving = sp >= 0.25f;
-            kuba_feet_publish(b.actor, moving ? sp : 0.0f, moving ? std::atan2(-lr, lf) : 0.0f);
+            pr11_feet_publish(b.actor, moving ? sp : 0.0f, moving ? std::atan2(-lr, lf) : 0.0f);
         }
         if (!b.avatar) {   // WO-201 follow-up B9: the copies the AI-movement wrapper may clear a stale turn on
             if (!g_copyTable.holds(b.copySlot, b.actor)) b.copySlot = g_copyTable.insert(b.actor, g_gaitTick.load(std::memory_order_relaxed));
@@ -1818,19 +1810,19 @@ void body_frame(const char* key, void* ent, uint32_t eid, float renderSpeedMps, 
                  wo187rules::kFigureLingerS);
         }
         if (fresh) b.lingers = 0;
-        // KUBA 33 (host, 20.11: "it looked as if the NPC did not know whom to fight"): while an NPC of this world fights this partner's duel
-        // copy (KUBA 32), his figure stays in combat mode -- his own combat mode drops between his swings (the player's lock), and the NPC's
+        // PR11 33 (host, 20.11: "it looked as if the NPC did not know whom to fight"): while an NPC of this world fights this partner's duel
+        // copy (PR11 32), his figure stays in combat mode -- his own combat mode drops between his swings (the player's lock), and the NPC's
         // brain read "target is out of combat" and ended its fight (Requested combat termination: Instant termination, 0.1-1.2 s after
         // every duel start), its weapon away and drawn again by the hold. The held state is his last guard, never a block.
-        if (!(fresh && (st->bits & kBitCombat)) && kuba_figure_held(eid)) {
+        if (!(fresh && (st->bits & kBitCombat)) && pr11_figure_held(eid)) {
             State2 h = b.lastCombatSt;
             h.bits = kBitCombat;
-            if (b.combatHeld && b.kubaHeldLogs++ == 0)
-                logf("KUBA-33 figure=%s kept in combat mode: an NPC here fights his duel copy (his own combat mode dropped)", b.key.c_str());
+            if (b.combatHeld && b.pr11HeldLogs++ == 0)
+                logf("PR11-33 figure=%s kept in combat mode: an NPC here fights his duel copy (his own combat mode dropped)", b.key.c_str());
             apply_combat(b, &h, now);
             return;
         }
-        if (fresh && (st->bits & kBitCombat)) b.kubaHeldLogs = 0;
+        if (fresh && (st->bits & kBitCombat)) b.pr11HeldLogs = 0;
         apply_combat(b, fresh ? st : (linger ? &b.lastCombatSt : nullptr), now);
     }
     else if (b.automationOff || b.combatHeld) release_body(b, "toggle off");
@@ -2127,12 +2119,12 @@ uint8_t drop_fight_holds(uint32_t eid, const char* why) {
 
 void* actor_of(uint32_t eid) { return actor_by_eid(eid); }
 
-// KUBA 23 (host): an NPC's own block held up (or let go) the engine's own way -- the setter the figures' block goes through
+// PR11 23 (host): an NPC's own block held up (or let go) the engine's own way -- the setter the figures' block goes through
 // (combat_SetBlock's unique call, WO-121). Main thread.
-// KUBA 23b (16.11 12:18-12:26: the setter alone was "BLOCK UP" 14 times, yet the guard turned, idled and took the hit -- its combat AI
+// PR11 23b (16.11 12:18-12:26: the setter alone was "BLOCK UP" 14 times, yet the guard turned, idled and took the hit -- its combat AI
 // (the automation) owns the block and overrode it): `automation` = the window's edges -- going up, the NPC's combat automation is
 // switched off first (as the figures' is, whose block does show: CombatBlockGen 900 on kcd2mp_1); going down it is given back.
-bool kuba_npc_set_block(uint32_t eid, bool on, bool automation) {
+bool pr11_npc_set_block(uint32_t eid, bool on, bool automation) {
     if (!g_combat.load() || !A.fnSetBlock) return false;
     void* actor = actor_by_eid(eid);
     void* ca = actor ? combat_actor_of(actor, false) : nullptr;
@@ -2143,9 +2135,9 @@ bool kuba_npc_set_block(uint32_t eid, bool on, bool automation) {
     return ok;
 }
 
-// KUBA 32 (host, main thread): an NPC's own combat automation on or off, the engine's way (combat_EnableAutomation's path) -- given back
+// PR11 32 (host, main thread): an NPC's own combat automation on or off, the engine's way (combat_EnableAutomation's path) -- given back
 // before a partner's duel lets go of it, so its own AI holds the fight when the writer's hold is released (no sheathe and draw again).
-bool kuba_npc_automation(uint32_t eid, bool on) {
+bool pr11_npc_automation(uint32_t eid, bool on) {
     if (!g_combat.load() || !A.fnAuto) return false;
     void* actor = actor_by_eid(eid);
     void* ca = actor ? combat_actor_of(actor, false) : nullptr;
@@ -2283,22 +2275,22 @@ bool is_avatar_eid(uint32_t eid) {
     return it != g_bodies.end() && it->second.avatar;
 }
 
-// KUBA 16 (main thread): the owner's word that this copy's full body runs its combat footwork now (or no longer).
-void kuba_set_combat_feet(uint32_t eid, bool on) {
+// PR11 16 (main thread): the owner's word that this copy's full body runs its combat footwork now (or no longer).
+void pr11_set_combat_feet(uint32_t eid, bool on) {
     if (!eid) return;
-    if (on && !kuba_feet_on()) return;
-    if (on) g_kubaFeetEids.insert(eid); else g_kubaFeetEids.erase(eid);
-    g_kubaFeetLive.store(static_cast<int>(g_kubaFeetEids.size()), std::memory_order_relaxed);
+    if (on && !pr11_feet_on()) return;
+    if (on) g_pr11FeetEids.insert(eid); else g_pr11FeetEids.erase(eid);
+    g_pr11FeetLive.store(static_cast<int>(g_pr11FeetEids.size()), std::memory_order_relaxed);
 }
-void kuba_hold_figure_combat(uint32_t figEid, bool on) {
+void pr11_hold_figure_combat(uint32_t figEid, bool on) {
     if (!figEid) return;
-    if (on) { ++g_kubaFigHold[figEid]; return; }
-    auto it = g_kubaFigHold.find(figEid);
-    if (it != g_kubaFigHold.end() && --it->second <= 0) g_kubaFigHold.erase(it);
+    if (on) { ++g_pr11FigHold[figEid]; return; }
+    auto it = g_pr11FigHold.find(figEid);
+    if (it != g_pr11FigHold.end() && --it->second <= 0) g_pr11FigHold.erase(it);
 }
-int kuba_feet_status(char* out, int n) {
-    return std::snprintf(out, static_cast<size_t>(n), "kuba16 feet=%zu writes=%u no_block=%u b9=%d", g_kubaFeetEids.size(), c_kubaFeetWrites.load(),
-                         c_kubaFeetNoBlock.load(), g_noTurn ? 1 : 0);
+int pr11_feet_status(char* out, int n) {
+    return std::snprintf(out, static_cast<size_t>(n), "pr1116 feet=%zu writes=%u no_block=%u b9=%d", g_pr11FeetEids.size(), c_pr11FeetWrites.load(),
+                         c_pr11FeetNoBlock.load(), g_noTurn ? 1 : 0);
 }
 
 bool body_render_speed(uint32_t eid, float* mps) {
@@ -2423,7 +2415,7 @@ bool pseudo_speed(uint32_t eid, float* ps, int* kind, int* count) {
     return true;
 }
 
-// KUBA 11: layer `layer`'s animation FIFO count only (the same verified path as skel_fifo_text, no names); -1 = unreadable.
+// PR11 11: layer `layer`'s animation FIFO count only (the same verified path as skel_fifo_text, no names); -1 = unreadable.
 // 0 on a living body's layer 0 is the bind pose the player sees (a T-pose), whatever the Mannequin scope says it runs.
 int skel_fifo_count(void* ent, int layer) {
     if (!g_skelReads || !ent || layer < 0 || layer > 15) return -1;

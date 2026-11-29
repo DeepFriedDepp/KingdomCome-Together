@@ -56,6 +56,10 @@ pcall = function(f, ...)
 end
 
 -- @@KDCMP@@
+-- WO-225: pull request #11's Lua rules (a seated copy keeps its seat at its puppet start, no clip of the mod while the bind is asked
+-- or on a seated copy, the native writer's patience) change what this suite's older cases test; they run with those switches off (the
+-- twin). WO-225's own cases turn them on (Test-WO118Synthetic.lua, (j2) and (e2)).
+if KCD2MP_W225Cfg then KCD2MP_W225Cfg("w225_keep_seat=off,w225_no_clip_bind=off,w225_patience=off") end
 
 -- Part 2: scenarios.
 

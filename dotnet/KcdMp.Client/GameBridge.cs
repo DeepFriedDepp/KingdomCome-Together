@@ -1713,9 +1713,9 @@ public partial class GameBridge(ClientConfig config)
                     var (w131Send, w131Health, w131Fatal) = await Wo131GateOutboundAsync(soul, npcName, health, died, judge);
                     if (!w131Send) { _stats.DmgOutDropped++; if (byPlayer) Wo222NoteSend(npcName, false, "not-the-hosts-npc-here", health, stamina); return; }
                     health = w131Health; died = w131Fatal;
-                    byte kubaFlags = byPlayer ? await KubaDuelVerdictFlagsAsync(npcName) : (byte)0;   // KUBA 30 stage 2
+                    byte pr11Flags = byPlayer ? await Pr11DuelVerdictFlagsAsync(npcName) : (byte)0;   // PR11 30 stage 2
                     await SendNpcDamageAsync(stream, npcName, stamina, health, suppressHitReaction: true, fatal: died,
-                                             attributed: byPlayer && _npcAttribution, judgeThere: judge, extraFlags: kubaFlags);   // WO-121 Phase 5; WO-210 E.2
+                                             attributed: byPlayer && _npcAttribution, judgeThere: judge, extraFlags: pr11Flags);   // WO-121 Phase 5; WO-210 E.2
                     if (byPlayer && _npcAttribution) _w121AttribOut++;
                     if (byPlayer) Wo222NoteSend(npcName, true, "sent", health, stamina);
                     Console.WriteLine($"[combat] sent hit {health:F1} on '{npcName}' ({soul}){(died ? " FATAL" : "")}{(judge ? " (not judged here: the host's engine decides)" : "")}");
@@ -1854,6 +1854,7 @@ public partial class GameBridge(ClientConfig config)
         Wo222OnConnect(cts.Token);           // WO-222: the switches
         Wo223OnConnect(cts.Token);           // WO-223: the switches
         Wo224OnConnect(cts.Token);           // WO-224: the switches
+        Wo225OnConnect(cts.Token);           // WO-225: the switches
         Wo147OnConnect(cts.Token);           // WO-147: the joiner fights hostile copies, destructive quest steps checked, the leash's stats
         Wo148OnConnect(cts.Token);           // WO-148: carrying on the other screen (the carrier owns the body; the host's world decides)
         Wo154MenuOnConnect(cts.Token);       // WO-154 7b: the mod menu (the saved choices, the host's levers, fast travel)
@@ -3847,7 +3848,7 @@ public partial class GameBridge(ClientConfig config)
 
     private async Task ApplyRemoteNpcDeathAsync(string npcName, Guid? knownLocalGuid, byte sourceGhostId, string via, CancellationToken ct, bool bypassDedupe = false)
     {
-        Wo207Trace.DeathFirst();   // KUBA 9: the death's own pipe calls in the first lane (scoped to this call)
+        Wo207Trace.DeathFirst();   // PR11 9: the death's own pipe calls in the first lane (scoped to this call)
         var now = DateTime.UtcNow;
         if (!bypassDedupe && _npcDeathAppliedUtc.TryGetValue(npcName, out var lastUtc) && now - lastUtc < NpcDeathDedupeWindow)
         {
@@ -5151,7 +5152,7 @@ public partial class GameBridge(ClientConfig config)
                                 if (ndApplied)
                                     _ = TriggerReactiveAggroAsync(ndSource, ct);
                                 if (ndApplied && !ndFatal && localGuid is not null)
-                                    _ = KubaAggroToPartnerAsync(ndSource, ndName);   // KUBA 33c: his blow landed -- the NPC fights him now
+                                    _ = Pr11AggroToPartnerAsync(ndSource, ndName);   // PR11 33c: his blow landed -- the NPC fights him now
                                 if (ndFatal && _isDamageAuthority && Wo176IsArranged(ndName))
                                     Wo176NoteFatalKept(ndName, ndSource);   // WO-176 A1: a quest's arranged fight decides its own deaths
                                 else if (ndFatal)
@@ -6147,8 +6148,8 @@ public partial class GameBridge(ClientConfig config)
             case "w136_check":
                 Wo136OnEvent(name, arg);
                 return;
-            case "kuba_armed":       // KUBA 37: this player holds a weapon (1) or not (0)
-                KubaOnArmed(arg);
+            case "pr11_armed":       // PR11 37: this player holds a weapon (1) or not (0)
+                Pr11OnArmed(arg);
                 return;
             case "w137_sync":        // WO-137: shared quests
             case "w137_talk":
@@ -6347,6 +6348,9 @@ public partial class GameBridge(ClientConfig config)
                 return;
             case string w224 when w224.StartsWith("w224_", StringComparison.Ordinal):   // WO-224: the switches, the status
                 Wo224OnEvent(name, arg);
+                return;
+            case string w225 when w225.StartsWith("w225_", StringComparison.Ordinal):   // WO-225: the switches, the status
+                Wo225OnEvent(name, arg);
                 return;
             case string w221 when w221.StartsWith("w221_", StringComparison.Ordinal):   // WO-221: the switches, the status, its parts' events
                 Wo221OnEvent(name, arg);
@@ -7205,7 +7209,7 @@ public partial class GameBridge(ClientConfig config)
                     || !ushort.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out ushort ms)) return;
                 Interlocked.Increment(ref _nativeHolds);
                 string holdName = p[0];
-                // KUBA: a swing's hold is due now -- at the pipe's gate it goes before the background polls
+                // PR11: a swing's hold is due now -- at the pipe's gate it goes before the background polls
                 _ = Task.Run(() => { Wo207Trace.CopyFirst(); return _combat.NpcHoldAsync(holdName, ms); });
                 return;
             }
@@ -7238,7 +7242,7 @@ public partial class GameBridge(ClientConfig config)
                 if (p[1] == "off")
                 {
                     _nativeBound.TryRemove(npc, out _);   // WO-118 follow-up: Lua writes it: full rate again
-                    NativeBindInOrder(() => { Wo207Trace.CopyFirst(); return _combat.NpcBindAsync(false, 0, 0, 0, 0, 0, 0, npc); });   // KUBA: before the polls
+                    NativeBindInOrder(() => { Wo207Trace.CopyFirst(); return _combat.NpcBindAsync(false, 0, 0, 0, 0, 0, 0, npc); });   // PR11: before the polls
                     return;
                 }
                 if (p.Length != 8
@@ -7261,7 +7265,7 @@ public partial class GameBridge(ClientConfig config)
                     Console.WriteLine($"[wo121] ghost {bindGhost} entity id 0x{eid:X} learned from its native bind");
                 NativeBindInOrder(async () =>
                 {
-                    Wo207Trace.CopyFirst();   // KUBA: the bind goes before the background polls at the pipe's gate
+                    Wo207Trace.CopyFirst();   // PR11: the bind goes before the background polls at the pipe's gate
                     var (ok, reason) = await _combat.NpcBindAsync(true, eid, wuid, ax, ay, az, delayMs, npc);
                     if (ok) Interlocked.Increment(ref _nativeBindsOk); else Interlocked.Increment(ref _nativeBindsRefused);
                     if (ok) _nativeBound[npc] = 1; else _nativeBound.TryRemove(npc, out _);   // WO-118 follow-up
@@ -7320,7 +7324,7 @@ public partial class GameBridge(ClientConfig config)
         if (Interlocked.Exchange(ref _nativeHeartbeatBusy, 1) == 1) return;
         try
         {
-            Wo207Trace.CopyFirst();   // KUBA: the writer's heartbeat goes before the background polls (scoped to this async method)
+            Wo207Trace.CopyFirst();   // PR11: the writer's heartbeat goes before the background polls (scoped to this async method)
             if (!_combat.IsConnected && !await _combat.EnsureConnectedAsync(ct)) return;
             var st = await _combat.NpcStatusAsync(ct);
             if (st is not { } s) return;
@@ -7441,7 +7445,7 @@ public partial class GameBridge(ClientConfig config)
         if (fatal) ndFlags |= Protocol.NpcDamageFlagFatal;   // WO-86
         if (attributed) ndFlags |= Protocol.NpcDamageFlagAttributed;   // WO-121
         if (judgeThere) ndFlags |= Protocol.NpcDamageFlagJudgeThere;   // WO-210 E.2
-        ndFlags |= extraFlags;   // KUBA 30 stage 2: the local duel's verdict (0x10 | 0x20 blocked)
+        ndFlags |= extraFlags;   // PR11 30 stage 2: the local duel's verdict (0x10 | 0x20 blocked)
         packet[o + 8] = ndFlags;
         await WritePacketAsync(stream, packet);
     }
@@ -7505,7 +7509,7 @@ public partial class GameBridge(ClientConfig config)
     private long _posNativeRefusedAtMs;   // WO-164 TR: when the oracle refused (re-armed after PosNativeRearmMs)
     private const long PosNativeRearmMs = 60_000;
 
-    /// <summary>KUBA 8: the local player's native read, ahead of the background polls at the pipe's gate (the kind is scoped to this call).</summary>
+    /// <summary>PR11 8: the local player's native read, ahead of the background polls at the pipe's gate (the kind is scoped to this call).</summary>
     private async Task<LocalState?> ReadLocalStateFirstAsync(CancellationToken ct)
     {
         Wo207Trace.PosFirst();
