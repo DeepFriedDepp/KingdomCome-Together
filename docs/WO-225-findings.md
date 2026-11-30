@@ -20,6 +20,7 @@ was usable from 09:30; **hour 0 = 09:30** (the stop is not counted against the s
 | 0 — setup | 0–1 | 09:30 | 10:15 | saves backed up and hashed (1,136 files); the control scoreboard run of `main` |
 | 1 — the compatible fixes | 1–8 | 09:43 | 11:44 | every item judged (§3); the proof's counts 0 and 0 (the twin 10 and 84); committed and pushed |
 | 2 — copies carry out the host's seat order | 8–12 | 11:45 | 21:25 | the bar met day and night (§4.2); paused 16:02–17:25 by the maintainer; committed and pushed |
+| 3 — the local duel | 12–15 | 21:27 | 00:20 | left out: no kill reached in nine smoke runs (§5); the scene committed and pushed |
 
 ## 1. Conduct
 
@@ -253,3 +254,48 @@ What the runs found on the way:
   (the committed build, the same scoreboard, 28 minutes) or in the seat runs since; it stays open and goes on this build's known-issues list.
 - The wander count's own false hit: a copy's path to its seat around a table walks it away from the seat first (p2s2, the innkeeper,
   seated at 5.1 s); the walk-off guard measures from the nearest point and did not fire.
+
+## 5. Phase 3 — the local duel (`mp_w225_duel`): left out
+
+**Verdict: the duel is left out of 0.65.6.** It stays as Phase 1 put it in: the pull request's code (items 30-37 and 39) is in the
+build, switched **off** by default (`mp_w225_duel`, off; no menu item). The order's rule: a crash or an unkillable enemy not fixed in
+the phase leaves the duel out. No duel run crashed, but in nine smoke runs no bandit in a duel was killed: every one the joiner's
+blows brought down stayed down, alive, and could not be finished on the bench. The same happens with the duel off (the twin, below),
+so it is not the duel's own fault -- but the duel could not be shown to end in a kill, and its rule is exactly that the host keeps the
+final word on the death, the body and the loot.
+
+### 5.1 What was built for it [code]
+
+Written and built (p3a), kept out of the commit, in the WO's notes as a patch for a later work order:
+- the host's world setting on the mod menu's Gameplay page, near the top: "Local duels (joiner fights run on the joiner's game)",
+  host-only, locked on the joiner, remembered (`mod-settings.json` `LocalDuel`), sent to the joiner as a session setting;
+- turned off during a fight, a running duel ends at once and the stream takes the copy back;
+- never a duel: a quest's arranged fight, a quest skirmish or practice fight, quest mercy or surrender, a scripted scene's body (the
+  host refuses the start and the joiner's game holds that enemy off for 60 s); an enemy the host's player also fights was already
+  taken back by item 32.
+
+### 5.2 The smoke test [bench]
+
+Scene `w225duel` (tools/rig/scen225.py): a bandit camp set on the joiner's figure, the host 40 m off; the joiner swings (keys, his
+window in front) with his weapon kept drawn; rounds by duel, a round passing when any bandit of the camp dies on the host; one round
+the host joins midway, one where the enemy is brought low to break, one where the host turns local duels off, and a save and reload
+after the last kill.
+
+| run | what changed | duels started on the joiner / shown on the host | blows judged on the host | kills | game exits |
+|---|---|---|---|---|---|
+| duel1 | the first scene (host 12 m off) | 5 / 4 | 15 (of 165 swings) | 0 | 0 |
+| duel2-6 | the scene fixed step by step (host 40 m off; the camp's health lowered; weapon kept drawn; the right camp) | 5-10 / 5-12 a run | 5-23 a run | 0 | 0 |
+| duel7 | | 8 / 5 | 18 (bandit 7: 100 -> 10.6 health) | 0 -- three bandits down with health left | 0 |
+| duel7tw | **the twin: the duel off** | **0 / 0** | 14 | **0 -- a bandit down with health left** | 0 |
+| duel8 | the camp's stamina kept up on the host | 1 / 1 | 2 | 0 -- down after one hit | 0 |
+| duel9 | health and stamina set on both copies | 7 / 7 | 13 | 0 -- two down | 0 |
+
+What the logs show: when the joiner's blow brings a bandit low, the joiner's game judges it a **knockdown with no health damage**
+(`joiner_said=hp0.00 knockdown=yes`); the host follows the joiner's verdict and takes its own damage back (WO-173's correction,
+`retired(-4.74)`); the bandit lies down with health left, out of the fight, and the bench's swinger strikes over a body on the ground
+("nothing in front"). A Lua kill on the host does not kill either (`actor:Kill` has no binding; health 0 leaves the body alive). With
+the duel off the same knockdown with health left came up (duel7tw). What the smoke test did show: duels start on the joiner's game for
+every bandit fighting him, the host shows each one (its moves, guard and place from the joiner's copy), the joiner's blows are judged
+on the host, an enemy that also sees the host is handed back to the host (item 32), and no game closed in the ten runs.
+
+Not run: the host joining midway, the break, the off switch and the reload after a kill -- each needed a round to reach a kill.
