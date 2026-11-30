@@ -21,6 +21,7 @@ was usable from 09:30; **hour 0 = 09:30** (the stop is not counted against the s
 | 1 — the compatible fixes | 1–8 | 09:43 | 11:44 | every item judged (§3); the proof's counts 0 and 0 (the twin 10 and 84); committed and pushed |
 | 2 — copies carry out the host's seat order | 8–12 | 11:45 | 21:25 | the bar met day and night (§4.2); paused 16:02–17:25 by the maintainer; committed and pushed |
 | 3 — the local duel | 12–15 | 21:27 | 00:20 | left out: no kill reached in nine smoke runs (§5); the scene committed and pushed |
+| 4 — the re-checks | 15–19 | 00:26 | 04:58 | seats and beds hold (96–98 % against 0.5–5 %); the brawl case found; the host frame-rate reading looked into (§6) |
 
 ## 1. Conduct
 
@@ -299,3 +300,89 @@ every bandit fighting him, the host shows each one (its moves, guard and place f
 on the host, an enemy that also sees the host is handed back to the host (item 32), and no game closed in the ten runs.
 
 Not run: the host joining midway, the break, the off switch and the reload after a kill -- each needed a round to reach a kill.
+
+## 6. Phase 4 — the re-checks
+
+Four scoreboard runs on one bench, one after another (the scoreboard's link plan: the smithy, the village, the tavern at night, low
+settings on both copies): the shipped build (`p4`, the pushed 5e12b21), the control (`ctli`: 0.65.5's code with only the bench's
+seat field added), the shipped build again, the control again. Then WO-223's camp and WO-224's grab drill on the shipped build.
+
+### 6.1 The scoreboards [bench]
+
+| run | build | place | thing | slide | pulls | flips | lane99 | cost95 (host) | the host held | the joiner held |
+|---|---|---|---|---|---|---|---|---|---|---|
+| p4s1 | shipped | 90.2 % | 81.8 % | 14 | 0.22 | 0.015 | 749 ms | 10.55 ms | 42 fps (lowest minute 29) | 64 fps |
+| ctl1 | control | 83.1 % | 63.4 % | 11 | 0.18 | 0.024 | 865 ms | 7.60 ms | 62 fps (41) | 70 fps |
+| p4s2 | shipped | 90.7 % | 82.1 % | 13 | 0.18 | 0.018 | 869 ms | 8.32 ms | 53 fps (39) | 59 fps |
+| ctl2 | control | 80.7 % | 78.9 % | 12 | 0.17 | 0.021 | 807 ms | 7.43 ms | 61 fps (42) | 63 fps |
+
+Seated and lying (the same split as §4.2):
+
+| run | build | same object (day / night) | within 0.5 m | sit-downs within 3 s | leaks (requests / combat / walk-off / awake without order) |
+|---|---|---|---|---|---|
+| p4s1 | shipped | **97.6 %** (99.0 / 94.6) | 99.1 % | 63 of 68 (92.6 %) | 0 / 7 / 2 / 0 |
+| ctl1 | control | 5.0 % (day only: no one sat in its tavern) | 71.7 % | -- | -- |
+| p4s2 | shipped | **96.0 %** (98.2 / 91.5) | 99.0 % | 64 of 67 (95.5 %) | 0 / 0 / 1 / 0 |
+| ctl2 | control | 0.5 % (1.0 / 0.0) | 60.5 % | -- | -- |
+
+- **Seats and beds hold** on both shipped runs: same object 97.6 % and 96.0 % against the control's 5.0 % and 0.5 %; within half a
+  metre 99 % against 72 % and 61 %. At night the same object was 94.6 % and 91.5 %, under Phase 2's 95 %: two bodies in each run carry
+  the shortfall (p4s2: the scribe at 15.6 %, a guest at 9.1 %; p4s1: a guest at 23.1 %, the woodworker at 36.1 %); the other sleepers
+  and guests were at 80-100 %, most at 100 %.
+- **Place and thing** rose on both shipped runs (90.2 / 90.7 % against 83.1 / 80.7 %; thing 82 % against 63 / 79 %). Slide,
+  pulls and flips are level.
+- **The woken copies' own requests**: 73 and 64 asked for (their schedules), all refused by the gate. No copy awake without an
+  order (W225-LEAK 0). Walk-offs: 2 and 1, each frozen by the walk-off guard within a second (4.4 s awake).
+- **Combat, 7 in p4s1: the brawl.** Two villagers fought a fist-fight on the host (an ordinary village brawl, 4 s) and sat down 20 s
+  later. On the joiner, their copies' combat mode -- held for the host's fight since WO-187 -- was not let go when the host's fight
+  ended; the carry-out then woke them to sit with combat mode still on, and one played an attack row from its seat 1.3 s after its
+  freeze. Its host NPC was not fighting then. This is a combat decision under a woken copy, so it counts against the "0 leaked" rule:
+  the carry-out should not wake a copy whose combat mode is still held (or should drop the hold first). Not fixed in this build; it
+  goes on the known-issues list. p4s2 had a brawl of three as well and no such span.
+- **One context fails to write** on every wake (`crime_ignoreCombat`, in every run since Phase 2, p2s3 included); the other 26 are
+  written. Its sibling `crime_ignoreCombatSounds` is written.
+
+### 6.2 The frame rate [bench]
+
+The scoreboard line above reads the host's frame rate lower on the shipped build (42 and 53 fps) than on tonight's controls (62 and
+61). Split by scene (the DLL's FRAME lines inside each scene; fps / our main-thread time a frame):
+
+| run | build | host: smithy | village | tavern | joiner: smithy | village | tavern |
+|---|---|---|---|---|---|---|---|
+| ctl0 (morning) | control, 0.65.5 | 66 / 1.48 ms | 30 / 3.00 | 34 / 2.81 | 89 / 1.34 | 59 / 2.08 | 66 / 2.01 |
+| p2s3 | Phase 2 | 65 / 1.46 | 28 / 3.20 | 42 / 2.18 | 88 / 1.43 | 53 / 2.37 | 67 / 2.45 |
+| p4s1 | shipped | 63 / 1.49 | 30 / 3.04 | 37 / 2.48 | 87 / 1.46 | 52 / 2.44 | 61 / 2.42 |
+| ctl1 | control | 85 / 1.15 | 44 / 1.97 | 63 / 1.40 | 85 / 1.36 | 49 / 2.27 | 79 / 1.29 |
+| p4s2 | shipped | 77 / 1.27 | 40 / 2.26 | 51 / 1.80 | 80 / 1.49 | 47 / 2.39 | 56 / 2.47 |
+| ctl2 | control | 85 / 1.14 | 47 / 1.80 | 58 / 1.59 | 85 / 1.35 | 50 / 2.42 | 62 / 2.11 |
+| p4co | shipped, carry-out off | 66 / 1.44 | 31 / 2.76 | 47 / 1.98 | 90 / 1.42 | 55 / 2.42 | 94 / 1.18 |
+| p4tw | **the twin: every WO-225 switch off** | 70 / 1.37 | 46 / 1.80 | 41 / 2.23 | 90 / 1.31 | 85 / 1.05 | 69 / 1.89 |
+
+- **Not the carry-out, and not WO-225's switches**: with the carry-out off (p4co) the host read 47 fps, with every WO-225 switch off
+  (p4tw) 51 fps; in both the host trails the in-front joiner in the smithy (66 and 70 against 90).
+- **0.65.5 reads as low** in the morning control (ctl0: 66 / 30 / 34), the same code as tonight's controls (85 / 44-47 / 58-63)
+  but for the bench's seat field.
+- **Not our main-thread time**: the host's own mod time differs by about 1 ms a frame between the slow and the fast runs; the frames
+  differ by 10-11 ms in the village and the tavern. Our time grows by about the same factor as the frame (a slower game, not more
+  work of ours).
+- **The host's window [reasoned]**: the bench keeps the joiner's window in front, and the game slows an unfocused window. In every
+  slow run the host is well under the in-front joiner in the quiet smithy (63-77 against 80-90 fps); in the fast runs (ctl1, ctl2)
+  the two read the same (85 and 85). Which state a run lands in is not logged; it came up with 0.65.5 as with this build.
+- **The joiner's game** -- the window in front, the comparable reading -- is level across the runs in the smithy (80-90 fps) and the
+  village (47-59). In the tavern it is lower with carry-out on (56-67 against 62-79 for the controls; 94 with carry-out off, where no
+  one sat at night): the joiner's game now animates the guests who sit and the sleepers instead of holding them frozen, as a
+  single-player game does with its own tavern.
+
+Verdict: no frame-rate regression is shown by a reading that compares like with like; the host's low readings are a bench state that
+0.65.5 shows as well, not attributed to a cause. The maintainer decides before the installer goes to testers.
+
+### 6.3 The fight and grab scenes [bench]
+
+| run | scene | result | why |
+|---|---|---|---|
+| p4sc-camp | WO-223's camp (`w223camp`, 5 runs, 12 s) | **not run**: 0 fights in 5 | the bench could not bring the joiner's window to the front ("refused by the window manager", five times from 02:55); the scene's swings are keys, sent only to a window in front |
+| p4sc-grab | WO-224's grab drill (`w224grab`, the host, 20 grabs) | **not run**: no clinch | the same: the grab is a key |
+
+Windows refused every focus change from 02:55 on (the bench PC, unattended in the night); the earlier scoreboard runs need no keys.
+The camp's and the grab's re-check is left to the testers (the tester script's scene E) and to the next bench session with a window
+that can come to the front. WO-222's and WO-223's scoreboard scenes (the smithy, the village, the tavern) ran in all four runs above.
