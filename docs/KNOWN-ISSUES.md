@@ -1,10 +1,10 @@
-# Known issues (0.65.5)
+# Known issues (0.65.6)
 
 Plain words, for players and testers. Each line says what you may see, what to do about it if anything, and whether a switch changes
-it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-224-findings.md`) have the measurements.
+it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-225-findings.md`) have the measurements.
 
 **Which build is this?** The launcher's status line, the in-game mod menu and a bug report's first lines say "Official build
-0.65.5" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
+0.65.6" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
 runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUILDS.md` explains it.
 
 ## People walking and working
@@ -24,14 +24,27 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
 - **Activities.** Most of what villagers do (working, eating, sleeping) shows on the joiner's copy within a second. Still missing at
   times: **work tied to an object** (a smith at his forge, a cook at her pot) may show the copy standing idle at the place.
 - **Seated guests** jump between seats much less than in 0.64.3, but not never. Press `.` when one jumps.
-- **In 0.65.5 villagers are in the host's place a little less often than in 0.65.2**, mostly people sitting or lying (a guest a
-  seat off, a sleeper a bed off): on our bench the copy was within half a metre of the host's person in 72 % of samples against
-  82 % for 0.65.2 on the same afternoon. The cause is not found; with this build's switches off it read 78 %. What they do (the
-  same activity) is as in 0.65.2. Press `.` and say who, when someone sits or lies somewhere else than on the host's screen.
+- **People who sit, eat or sleep** are now on the host's own seat or bed on the joiner's screen (`mp_w225_carry_out`, on): on our
+  bench 96–98 % of the time (at night 92–98 %). The copy is woken for a moment to sit or lie down and frozen again, its own decisions
+  switched off meanwhile. Still: **a bed or seat the joiner's game refuses** (rare on the bench) leaves the copy standing beside it;
+  a copy whose seat loop will not hold is sat down again up to three times and then left where it is; a copy far from the joiner
+  (beyond 80 m) is seated when he comes near. Press `.` and say who, when someone stands where the host's person sits or lies.
+- **Villagers who sit down right after a brawl** may swing a fist from their seat on the joiner's screen for a moment: the joiner's
+  copy still holds its fight stance from the brawl when it is woken to sit. Seen once on the bench (two neighbours after a village
+  fist-fight). Press `.` and say "brawl" if you see it.
 - **Horses of the animal care** (very long names) may still behave as the joiner's own horse (frozen) rather than the host's.
 
 ## Fights
 
+- **An enemy knocked down by the joiner may stay down, alive.** When the joiner's blows bring an enemy low, his game may knock it
+  down instead of wounding it; the host follows his game's verdict, and the enemy lies there out of the fight with health left. Our
+  bench (WO-225) could not finish such an enemy with the joiner's swings, with the local duel on or off. Press `.` and say "knocked
+  down" if you meet one, and whether a stab on the ground finished it.
+- **The local duel is off** (`mp_w225_duel`): the contributor's duel, where the joiner's own game runs his fight with an ordinary
+  enemy, is in the build but off, because no duel on our bench reached a kill (the knockdown above). Testers may turn it on on both
+  machines.
+- **The joiner's game closed once** on our bench in WO-225 (in the village scene), with no report from the mod and no Windows
+  error; earlier work orders' benches saw the same kind of close. Not reproduced since. Send the bug report if it happens.
 - **The joiner's game can still close after people die near the joiner.** On our bench (a staged massacre: 40 deaths near the
   joiner, one every 15 seconds) 0.65.2's way closed the joiner's game in 2 runs of 7, each time about two seconds after the mod
   threw a dead body down itself, 2.5 seconds after its death. This build no longer does anything to a dead body for its first six
@@ -165,6 +178,15 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
 - **Weapons may pop in** for a moment when a person draws on the joiner's screen.
 - **Playing far apart** (beyond the leash) is not supported: people near the far player may freeze or be missing.
 - **Flying is off** in co-op (`mp_allow_fly on` for testers).
+
+## Fixed in 0.65.6
+
+- **Copies standing (or in a T-pose) where the host's people sit, eat or sleep** (`mp_w225_carry_out`, and the contributor's
+  `mp_w225_seat_engine`, `mp_w225_tpose`, `mp_w225_keep_seat`, on).
+- **Guests stood up by the mod when the joiner arrived; the mod's animation stopping a seated person's own** (`mp_w225_keep_seat`,
+  `mp_w225_no_clip_bind`, on).
+- **Moonwalking feet in fights and walks** (`mp_w225_combat_feet`, `mp_w225_walk_feet`, on).
+- **A quest opponent still attacking on the joiner's screen after the fight ended** (`mp_w225_quest_combat`, on).
 
 ## Fixed in 0.65.5
 
