@@ -22,6 +22,7 @@ was usable from 09:30; **hour 0 = 09:30** (the stop is not counted against the s
 | 2 — copies carry out the host's seat order | 8–12 | 11:45 | 21:25 | the bar met day and night (§4.2); paused 16:02–17:25 by the maintainer; committed and pushed |
 | 3 — the local duel | 12–15 | 21:27 | 00:20 | left out: no kill reached in nine smoke runs (§5); the scene committed and pushed |
 | 4 — the re-checks | 15–19 | 00:26 | 04:58 | seats and beds hold (96–98 % against 0.5–5 %); the brawl case found; the host frame-rate reading looked into (§6) |
+| 5 — the build, the documents, the push | 19–20 | 04:58 | 05:30 | VERSION 0.65.6; gates 103 of 103; the signed release-candidate installer reads "Official build 0.65.6", its live save round trip PASS; pushed |
 
 ## 1. Conduct
 
@@ -386,3 +387,68 @@ Verdict: no frame-rate regression is shown by a reading that compares like with 
 Windows refused every focus change from 02:55 on (the bench PC, unattended in the night); the earlier scoreboard runs need no keys.
 The camp's and the grab's re-check is left to the testers (the tester script's scene E) and to the next bench session with a window
 that can come to the front. WO-222's and WO-223's scoreboard scenes (the smithy, the village, the tavern) ran in all four runs above.
+
+## 7. The installer, and the official check on it
+
+Built from a clean clone of the release commit (`d00eeab`; the maintainer's uncommitted files and untracked folders not in it, the
+start saves copied in), by `tools/Build-Installer.ps1 -Version 0.65.6 -ReleaseCandidate`, with the project's signing key given to
+that one build process only. Local only: no tag, no GitHub release.
+
+- **`KingdomComeTogether-Setup-0.65.6-d00eeab-2611301309.exe`**, 108,369,093 bytes (103.3 MB), SHA-256
+  `d4d0ddedd6cfe30db53b119fef008ac121f728ce9e20ba85f5a9662f9347fc80`. Build id `d00eeab-2611301309`.
+- **A release candidate, not soak-tested** (the build log and the installer's verify file say so).
+- **Every gate of the build passed**: the setup cases 41 of 41, the relay's tests, the relay fault-mode gate (37 of 37), the
+  no-input-tooling, no-screenshot and no-input-capture gates over 1,039 files, the script pak rebuilt from its sources, and the **live
+  save round trip** on one bench copy (a throwaway save; drawn before, drawn after a save and a reload, the save's health ok, no stuck
+  fight): PASS. The real saves' hashes were unchanged after it. The offline gates on the release tree before the commit: 103 of 103.
+- **The official check on the release payload** (the build's own step, then again by hand with the checker's own command): the build
+  signed its 13 files and read back **"Official build 0.65.6 (signed by the project's key; every file as signed)"**. The same payload
+  asked as another build id reads "Unofficial build — not made by Kingdom Come: Together (the signature is for 0.65.6 build
+  d00eeab-2611301309, this is 0.65.6 build 0000000-0000000000)".
+- **Before it goes to testers**: the host's frame-rate reading on the bench (section 6.2) is the maintainer's call; the installer
+  was built as the order says, with it stated here and in the release notes.
+
+
+## 8. README status for 0.65.6 (for the maintainer to paste)
+
+`README.md` is the maintainer's and was not touched. The block below is WO-224's proposed block (section 10 of its findings) with
+this work order's changes; it replaces the README's release badge line, its "Where it's at" table and the "As of" line, and keeps the
+Known Issues link.
+
+The badge (line 11 of the README):
+
+```html
+<a href="https://github.com/DeepFriedDepp/KingdomCome-Together/releases/latest"><img alt="Latest release" src="https://img.shields.io/badge/latest%20release-v0.65.6-8a3324?style=flat-square"></a>
+```
+
+The table and the two lines under it:
+
+```markdown
+| Works well | Works, but rough | Not yet |
+|---|---|---|
+| Joining a friend's world with your own character, or a new one | Joining each other's conversations: you listen in and vote on answers, but the camera and keys can misbehave | Playing far apart (you are kept within about 650 m) |
+| Seeing each other: walking, riding, clothes, weapons | Walking villagers walk on their own feet on the partner's screen, but not always in the same place | Shared chests and shop stock (each player has their own) |
+| Villagers sit, eat and sleep on the same seat or bed on both screens | Some villagers stand idle, or work without their tools, where the host sees them busy | Road encounters matching on both screens |
+| Fighting the same enemies: hits, flinches, knockdowns and deaths show for both | An enemy the joiner knocks down may stay down, alive | Stolen marks on shared items |
+| Enemies notice and fight both players | Grabs in fights: both of you are held and see it; the strike out of a grab is a plain one for the joiner | The regular (non-Modding-Tools) game |
+| Shared quests: either of you can move a quest forward | Enemy combos play as the same chain on both screens; a finisher is sometimes a plain blow, and some blows on the joiner are still the host's call | |
+| Looting bodies and dropping items for each other | Cutscenes play for both, but one can leave the partner on a black screen for a while | |
+| Sleeping together, one shared clock | The joiner's game can close now and then | |
+| Crime: the host's guards judge both of you | Bows and crossbows: the shot shows, the draw and aim don't | |
+| A horse for each player; trading as the partner | Carts follow about a metre off; lip sync, voice chat and dice between players are unpolished | |
+| Every build says whether it is official | | |
+
+<sub>As of release 0.65.6.</sub>
+
+The full, current list lives in **[Known issues](docs/KNOWN-ISSUES.md)**. What changed in each build is on the
+**[releases page](https://github.com/DeepFriedDepp/KingdomCome-Together/releases)**.
+```
+
+What backs each changed line (the others are carried over from WO-224's block and its backing, unchanged by this work order):
+
+| line | backed by |
+|---|---|
+| Villagers sit, eat and sleep on the same seat or bed | section 4.2: on the committed build 98.4 % of seated and lying samples on the same object, 99.5 % within 0.5 m, day and night; the twin 14.6 %; section 6's scoreboard runs |
+| Walking villagers, not always in the same place | section 6's scoreboard runs: "the rest" (not seated or lying) within 0.5 m on the final build beside the control |
+| An enemy the joiner knocks down may stay down, alive | section 5.2 (and the twin there: also with the duel off) |
+| The joiner's game can close now and then | section 4.2 (one close in p2s2; WO-223's runs had the same kind); "after people die near him" dropped: no such close was seen here |
