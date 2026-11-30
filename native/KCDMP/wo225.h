@@ -46,7 +46,7 @@ constexpr uint32_t kBitVictimCa = 1u << 22;    // PR11 (unnumbered): a partner's
 constexpr uint32_t kBitDuel = 1u << 23;        // Phase 3, PR11 30-37 and 39: the local duel (the host's world setting)
 constexpr uint32_t kBitCarryOut = 1u << 24;    // Phase 2: a copy carries out the host's sit / lie order, its own decisions blocked
 constexpr uint32_t kBitsAll = (1u << 25) - 1;
-constexpr uint32_t kBitsDefault = kBitsAll & ~kBitDuel & ~kBitCarryOut;
+constexpr uint32_t kBitsDefault = kBitsAll & ~kBitDuel;
 
 uint8_t role();            // 0 none, 1 the host, 2 a joiner in the host's world
 bool on(uint32_t bit);     // the agent's word, less the bench twin's

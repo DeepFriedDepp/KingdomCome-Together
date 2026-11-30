@@ -36,5 +36,13 @@ bool on(uint32_t bit);       // the agent's word, less the bench twin's
 bool configured();           // the agent told this DLL its word (a joiner or a host in a session)
 
 int status(char* out, int n);
+// WO-225 Phase 2 (carry_out.cpp, main thread): a copy woken for the host's sit / lie order -- exempt from B's census as "ordered" (counted
+// apart), resumed through B's own console path; frozen again by B's own pause. A hidden local body here whose NPC state holds that seat
+// or bed gives it up (its Stance element reset the game's way). ordered_without_order: bodies the last census found awake whose order had
+// ended over 2 s before (the named failure, W225-LEAK).
+void order_wake(uint32_t eid, const char* name);
+void order_freeze(uint32_t eid, const char* name);
+bool release_hidden_holder(uint64_t objGuid, uint32_t exceptEid);
+uint32_t ordered_without_order();
 
 } // namespace kcdmp::wo216

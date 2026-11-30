@@ -78,6 +78,26 @@ bool activity_text(const char* name, char* out, size_t n, uint64_t* objGuid);
 bool object_stance_now(uint32_t eid);
 // WO-225 0 (main thread, the probe's instrument): the seat or bed object this body's own NPC state holds now (0: none), stance 1 sitting, 2 lying
 uint64_t object_stance_obj(uint32_t eid, int* stance);
+// WO-225 Phase 2 (main thread): the seat or bed the HOST's NPC of this copy uses now (WO-141's desired activity): stance 1 sit, 2 lie, and
+// the object's level GUID. False: no activity known for it, or not a seat / bed.
+bool desired_seat(const char* name, int* stance, uint64_t* objGuid);
+// WO-225 Phase 2 (main thread): this copy's host activity is applied again on the next tick -- its pacing, refusals and give-up cleared (the
+// game's planner refuses a seat to a suspended body; a copy woken for the order is asked again while its brain is up)
+void reapply_now(const char* name);
+// WO-225 Phase 2 (main thread): the order itself -- the host's activity for this copy (its seat or bed; stand = no activity) applied now the
+// game's own way (the loaded state + C_NPCContext::ExecuteStateChangeIntoLoadedState). The neutral rule (WO-200 II.4: a copy's loaded
+// state follows its body and asks the planner nothing) stands down while the copy carries out the order. Returns the execute's result
+// (non-zero: the planner took it), 0 refused, -1 nothing known / not possible.
+int order_apply(const char* name, bool stand);
+// WO-225 Phase 2: orders asked again with empty hands (a bowl left in the copy's state from a frozen dinner), and how many the planner took
+void order_hand_counts(uint32_t* tried, uint32_t* taken);
+// WO-225 Phase 2 (main thread): the writer's hold on this copy for its activity (a seat or bed owns its place) let go (false) or taken
+// again (true) -- WO-141's own bookkeeping kept: a copy far from the seat it is ordered to is brought to its host NPC first.
+void order_hold(const char* name, bool on);
+// WO-225 Phase 2 (main thread): this copy's seat or bed cannot be had here (the planner keeps refusing it, or the object is not loaded on
+// this machine): the writer is not held off the copy for it until its host's activity changes -- it stands where its host NPC is, not
+// wherever it was when the hold began
+void order_unplaceable(const char* name, uint64_t objGuid);
 
 // WO-216 C (the host): a body's activity as the wire's 30 bytes, and the item classes in its hands (16 bytes each; zero = empty), read
 // from its NPC-state context now -- the line the host's NpcAnim body carries. Main thread. False when the body has no context.

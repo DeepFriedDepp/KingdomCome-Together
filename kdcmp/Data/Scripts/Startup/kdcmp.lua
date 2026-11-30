@@ -37707,7 +37707,7 @@ do
         w225_death_wait = "PR11 9: (joiner) a death's calls go first, and a second death route waits for the first one's guard lift",
         w225_quest_combat = "PR11 38: (host) an NPC whose fight the host stops watching is told to the joiner as out of combat",
     }
-    W225.OFF_BY_DEFAULT = { w225_duel = true, w225_carry_out = true }
+    W225.OFF_BY_DEFAULT = { w225_duel = true }
     -- the mod file's own switches: what each one sets here
     W225.APPLY = {
         w225_keep_seat = function(v) KCD2MP.pr11KeepSeat = v end,

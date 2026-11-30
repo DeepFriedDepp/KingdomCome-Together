@@ -10,6 +10,8 @@
 #include "wo163.h"
 #include "wo203.h"
 #include "log.h"
+#include "carry_out.h"
+#include "npc_drive.h"
 #include <windows.h>
 #include <atomic>
 #include <cstdio>
@@ -130,7 +132,10 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
 }
 
 int status_reg(char* out, int n) { return status(out, n); }
-const bool kReg = wo203::reg_op(kOpConfig, &op) && wo203::reg_op(kOpStatus, &op) && wo203::reg_status("w225", &status_reg);
+void tick_reg() { carryout::tick(npcdrive::now_s()); }
+int status_carry(char* out, int n) { return carryout::status(out, n); }
+const bool kReg = wo203::reg_op(kOpConfig, &op) && wo203::reg_op(kOpStatus, &op) && wo203::reg_status("w225", &status_reg) && wo203::reg_tick("w225", &tick_reg);
+const bool kRegCarry = add_status("Phase 2 carry-out", &status_carry);
 
 } // namespace
 

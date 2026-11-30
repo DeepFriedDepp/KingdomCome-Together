@@ -18,7 +18,8 @@ was usable from 09:30; **hour 0 = 09:30** (the stop is not counted against the s
 | phase | planned (hours) | started | ended | result |
 |---|---|---|---|---|
 | 0 — setup | 0–1 | 09:30 | 10:15 | saves backed up and hashed (1,136 files); the control scoreboard run of `main` |
-| 1 — the compatible fixes | 1–8 | 09:43 | 11:55 | every item judged (§3); the proof's counts 0 and 0 (the twin 10 and 84); committed and pushed |
+| 1 — the compatible fixes | 1–8 | 09:43 | 11:44 | every item judged (§3); the proof's counts 0 and 0 (the twin 10 and 84); committed and pushed |
+| 2 — copies carry out the host's seat order | 8–12 | 11:45 | 21:25 | the bar met day and night (§4.2); paused 16:02–17:25 by the maintainer; committed and pushed |
 
 ## 1. Conduct
 
@@ -143,3 +144,112 @@ What the phase does NOT do yet: a copy whose host NPC sits or sleeps but whose o
 or lie -- no T-pose any more, but not seated either. In p1b-seat2 the house's three sleepers' copies stood beside their beds the
 whole window (same seat or bed 0 %), and in the tavern 34.5 % of the seated samples had the copy on the host's seat (63.0 % within
 0.5 m). That is Phase 2's work.
+
+## 4. Phase 2 — the seat wake on the new rule (`mp_w225_carry_out`)
+
+Rule 1 (`AGENTS.md`, rule 4): the host decides; a copy on the joiner may carry out an order from the host, its brain awake only for
+that order with every one of its own decisions blocked, and frozen again when the order is done. The pull request's item 42 woke a
+standing copy's whole brain for 12 s; this phase rebuilds it on that rule (`native/KCDMP/carry_out.cpp`).
+
+### 4.1 How it works [code]
+
+- **The order.** When the host's NPC sits, lies or sleeps at a smart object, the host's activity line names that object (WO-141: the
+  stance and the object's level GUID). WO-141 already puts the copy's NPC state on that object the game's own way (the loaded-state
+  change). What a frozen copy cannot do is play the seat's own loop -- and the game's planner refuses a seat to a suspended body (it
+  is asked again only paced). The copy gets that one order: that exact object. WO-141's apply is asked again 0.3 s after the wake
+  (and at 3 s), while the brain is up.
+- **A hidden local body holding the seat.** A body this machine hid (WO-216: not streamed by the host) whose own NPC state still holds
+  the same object gives it up first: its Stance element is reset the game's own way (`wh_ai_NPCStateResetElement <name> Stance`).
+- **Awake only for the order -- its own decisions blocked at their source, before its brain runs a frame:**
+  - *its scheduler and quest jobs*: every NPC-state request its own brain makes (a requester under its `(NPC)` name: the scheduler's
+    `npc_basic_scheduler` jobs, quest behaviours) is refused at the request's entry, the engine's own refusal (WO-143's detour, the
+    way WO-221 B holds a talking copy's schedule). Requests that are not its brain's (the mod's own one-shots) pass and are counted;
+  - *perception*: the soul's own script contexts `switch_disabledPerceptionReaction`, `switch_disabledHearingReaction`,
+    `switch_disabledInformationReaction`, `switch_disabledNearMissReaction`, `crime_ignorePlayerPerception`;
+  - *combat entry*: `crime_doNotReactToEnemiesOnSight`, `combat_indifference`, `crime_ignoreCombat`, `crime_ignoreCombatSounds`,
+    `switch_disabledHitBehavioralReaction`;
+  - *crime and assault*: `crime_disableReport`, `crime_disableCrimeInformationEmit`, `crime_suppressBehavioralReaction`,
+    `crime_ignoreThefts`, `crime_ignoreCorpses`, `crime_ignoreUnconsciousBodies`, `crime_ignorePlayersDrawnWeapon`,
+    `switch_disabledPickpocketReaction`, `crime_ignoreNPCHitVolumes`, `crime_disableHitFromPlayerReaction`, `crime_ignorePlayersSounds`;
+  - *its own barks*: `crime_dontGreetPlayer`, `crime_suppressAllPlayerCollisionBarks`, `combat_disableAllSkirmishBarks`,
+    `crime_dontCommentPlayersHorse`, `crime_dontCommentPlayersDog`, `crime_suppressFightStartBark`.
+  The contexts are the game's own (`Libs/Tables/ai/ScriptContext.xml` [binary]); the same setter PR11 33's duel uses (WO-68). Only
+  the ones this wrote are put back at the freeze.
+- **The wake** is WO-216 B's own console path (`wh_ai_ResumeNPC`), and the copy is exempt from B's census as *ordered* (counted apart).
+- **Frozen again** once its own NPC state holds that object and its own seat or bed loop has played 1 s (`wh_ai_PauseNPC`, B's path).
+  If the loop does not hold under the frozen brain (its full body empty or back in standing motion), **the same order is given
+  again** -- woken, sat down, frozen -- at most three times; then the copy is left frozen and the writer places it. (A first build held
+  such a copy awake, decisions blocked, until its host NPC stood: its brain still walked it off -- 2 minutes, 25 m, another guest's
+  part played -- so holding awake was dropped.)
+- **A woken copy walking away from its seat or bed** (2 m farther than the nearest it has been while woken) is its own brain -- an
+  in-flight walk it took up again at the wake -- and is frozen at once; the count is reported (`walked_off`).
+- **A dinner bowl in the hand.** A copy frozen at its supper keeps the bowl in its own NPC state after its host NPC put it down; the
+  planner finds no way into a bed (or some seats) with it ("Couldn't find actions to get NPC into game loaded state", the bowl in the
+  required state: 1,022 of 1,025 lie requests in one run). A refused order is asked once more with empty hands, and the planner then
+  puts the bowl down its own way.
+- **The stand-up is an order too**: the host's NPC leaves the object -- the copy is woken the same way until its own NPC state has
+  left the object, then frozen.
+- **The census.** WO-216's once-a-second census counts these copies apart (`ordered_running`); a copy it finds awake whose order
+  ended over 2 s before is the named failure `W225-LEAK` (and is suspended as any other).
+- **The order itself is delivered by this phase.** WO-141 applies the host's activity to a copy only through its neutral rule
+  (WO-200 II.4), which never asks the planner anything for a copy of a host NPC: the copy keeps what its body is. So the order calls
+  WO-141's own apply for that one copy (`wo141::order_apply`) 0.3 s after the wake and then every 0.8 s, up to 7 times; WO-141's neutral
+  pass skips a copy under an order.
+- **A copy far from its seat or bed** (over 2.5 m from a seat, 2.0 m from a bed, in 3D -- a bed upstairs) is first brought to its host
+  NPC (WO-141's activity hold lifted so the writer places it), up to 4 s, then given the order. A seat with the host's dialogue pose
+  is taken alone when the pose is refused.
+- **A stand-up waits 1 s** of the host's activity off the object (a guest's activity flickers between its drinks).
+- Sitting and sleeping only; within 80 m of the joiner; at most 8 copies awake at once; a copy not seated in
+  8 s is frozen and left alone for 6 s, doubling at each further miss of the same copy.
+
+**Calls audit** (the work order's rule: on the engine's thread, at the engine's point; no lock-taking call under our fault guard):
+the wake, the freeze and a holder's release are console commands on the main thread through `IConsole::ExecuteString`, outside the
+fault guard (they may take an engine lock), as WO-216 B issues them; the contexts are WO-68's setter, main thread. The order
+itself (`wo141::order_apply`, from carry-out's main-thread tick) builds the loaded state as WO-141's apply does (its memory reads and
+the state's own element calls, guarded as WO-141 has always done them) and then calls the planner's execute
+(`C_NPCContext::ExecuteStateChangeIntoLoadedState`) **directly, not under the fault guard** -- it may take the NPC manager's locks; the
+context is read the same frame for a bound copy. WO-141's own tick is unchanged. The request gate answers inside the engine's own
+request entry on whatever thread asks, reading two atomics and counting -- no engine call. Positions and the object lookup
+(`entity_by_guid`, `entity_world_pos`) are reads on the main thread.
+
+### 4.2 Results [bench]
+
+The order's bar: where the host's NPC sits or lies, its copy on the same object in at least 95 % of samples and within 0.5 m in at
+least 90 %, by day and at night; the copy seated within 3 s of its host NPC in at least 90 % of sit-downs; no decision of a woken copy
+leaked, counted per kind (the tools in the WO's notes: the same-object split and the carry-out counter).
+
+| run | build | scene | seated or lying: same object | within 0.5 m | sit-downs within 3 s | leaks (requests / combat / walk-off / awake without order) |
+|---|---|---|---|---|---|---|
+| ctl0 | `main` | scoreboard | not measurable (no field) | 61.6 % (day 69.7, night 50.6) | -- | -- |
+| p1b-seat2 | Phase 1 | `w225seat` | 34.5 % (tavern) | 63.0 % | -- | -- |
+| p2c-seat5 | Phase 2, the order first delivered | `w225seat` | 42.4 % | | 16 of 21 (76.2 %) | 0 / 0 / -- / 0 |
+| p2l-seat12 | + the stand-up settle | `w225seat`, the eight-sleeper house | 41.1 % | 61.5 % | 11 of 19 (57.9 %) | 0 / 0 / 9 / 0 |
+| p2ltw-seat12tw | the same, **carry-out off (the twin)** | `w225seat` | **14.6 %** | 49.5 % | **0 of 18** | -- |
+| p2m2-seat14 | + empty hands | the eight-sleeper house | 93.4 % | 96.5 % | 15 of 18 (83.3 %) | 0 / 0 / 10 / 0 |
+| p2n-seat15 | + the order again, never held awake | the eight-sleeper house | 99.4 % | 99.6 % | 18 of 19 (94.7 %) | 0 / 0 / 1 / 0 |
+| p2o-seat16 | + the walk-off guard | the eight-sleeper house | 99.0 % | 99.7 % | 12 of 13 (92.3 %) | 0 / 0 / 0 / 0 |
+| **p2s3** | **as committed** | **scoreboard, day** | **98.4 %** | **99.5 %** | | |
+| **p2s3** | | **scoreboard, night** | **98.3 %** | **99.6 %** | | |
+| **p2s3** | | **both** | **98.4 %** (4,738 samples) | **99.5 %** | **65 of 69 (94.2 %)** | **0 / 0 / 0 / 0** |
+
+p2s3's scoreboard line: place 92.7 %, thing 83.8 %, slide 16, pulls 0.15, flips 0.004 per body-minute, lane99 756 ms, cost95 10.4 ms
+(ctl0, `main`: 71.4 %, 71.9 %, 17, 0.17, 0.032, 953 ms, 11.6 ms). The frame cost did not rise. In p2s3 the woken copies' own brains
+asked for 77 state changes (their schedules: a bed, a tavern customer's job); the gate refused all 77, and no woken copy entered
+combat, walked off or stayed awake without an order (385 woken spans).
+
+The bar is met by day and at night on the committed build; the twin (carry-out off, Phase 1 alone) fails it.
+
+What the runs found on the way:
+- **The order was never delivered** in the first two builds (WO-200's neutral rule, §4.1): same object 12 % and 28 %.
+- **A dangling `else`** in the census patch suspended each ordered copy within a second of its wake (p2a).
+- **The dinner bowl** (§4.1): in the house with eight sleepers, 1,022 of 1,025 lie requests carried a bowl from supper in the copy's
+  hand; with empty hands asked again, all eight lay in their own beds.
+- **Held awake, a copy walked off.** A copy whose seat loop ended under the frozen brain (its own engine stood it up 5-40 s after the
+  freeze while its host NPC stayed seated) was first held awake with its decisions blocked: its brain still walked it 25 m in 2
+  minutes and played another guest's part. Since p2n it gets the same order again instead (at most three times), and since p2o a woken
+  copy walking away from its seat is frozen at once.
+- **One game exit** (p2s2, on p2o, the joiner's game in the village window): no report from the mod's DLL, no Windows error event, 40
+  ms after carry-out froze a seated copy. WO-223's runs have exits of the same kind on builds without carry-out. Not reproduced in p2s3
+  (the committed build, the same scoreboard, 28 minutes) or in the seat runs since; it stays open and goes on this build's known-issues list.
+- The wander count's own false hit: a copy's path to its seat around a table walks it away from the seat first (p2s2, the innkeeper,
+  seated at 5.1 s); the walk-off guard measures from the nearest point and did not fire.

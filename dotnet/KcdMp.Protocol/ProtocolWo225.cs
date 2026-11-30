@@ -36,7 +36,7 @@ public static class W225Switch
     public static readonly string[] Names = [.. NativeNames, .. LuaNames, .. AgentNames];
 
     /// <summary>Off until their phase has built them (a build of Phase 1 ships them off); the order's "ship on" applies once they exist.</summary>
-    public static readonly HashSet<string> DefaultOff = ["w225_duel", "w225_carry_out"];
+    public static readonly HashSet<string> DefaultOff = ["w225_duel"];
 
     public static bool Default(string name) => !DefaultOff.Contains(name);
 

@@ -2,6 +2,7 @@
 // GPLv3 section 7 additional terms: NOTICE. This project's own code only; Kingdom Come: Deliverance II and its
 // content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
 #include "wo141.h"
+#include "carry_out.h"
 #include "wo208.h"
 #include "wo209.h"
 #include "wo209_rules.h"
@@ -257,6 +258,8 @@ std::atomic<uint64_t> c_equipKept{0};
 //       unreachable demand). With the stance/unstance released first (the Lua side, KCD2MP_W160Release) the planner placed 13 of
 //       13 solo bodies with no error and every shop kept
 std::atomic<int> g_loadedMode{4};
+bool g_orderExecDirect = false;   // WO-225 Phase 2 (main thread): the order's execute is called directly (not under the fault guard)
+bool g_orderEmptyHands = false;   // WO-225 Phase 2 (main thread): this build asks for empty hands (a bowl left from a frozen dinner)
 // WO-160 (wake): a copy shown awake whose state still holds the game's sleep undress is placed from a cleared state with no
 // equipment element (wo141_rules.h, sleep_outfit_text); research verb `wake 0|1`
 std::atomic<bool> g_wakeDress{true};
@@ -611,7 +614,8 @@ uint8_t build_loaded(uint32_t eid, const R::Activity& want, const KH::Hands* han
                 if (sl == 3) continue;
                 if ((sl == KH::kSlotLeft && hl.p) || (sl == KH::kSlotRight && hr.p)) continue;
                 SharedPtr sp{};
-                if (sl < cn && (sl != 5) && !(wake && sl == kSlotEquipment)) {
+                const bool emptyHand = g_orderEmptyHands && (sl == KH::kSlotLeft || sl == KH::kSlotRight);
+                if (sl < cn && (sl != 5) && !(wake && sl == kSlotEquipment) && !emptyHand) {
                     rd(static_cast<char*>(cb) + sl * 16, 0, &sp.p);
                     rd(static_cast<char*>(cb) + sl * 16, 8, &sp.ctrl);
                     if (!(sp.p && sp.ctrl && ilock_add(static_cast<char*>(sp.ctrl) + 8, 1))) sp = {};
@@ -632,6 +636,7 @@ uint8_t build_loaded(uint32_t eid, const R::Activity& want, const KH::Hands* han
                 const unsigned sl = keep[k];
                 if (sl >= cn) continue;
                 if ((sl == KH::kSlotLeft && hl.p) || (sl == KH::kSlotRight && hr.p)) continue;
+                if (g_orderEmptyHands && sl != 5u) continue;
                 SharedPtr sp{};
                 rd(static_cast<char*>(cb) + sl * 16, 0, &sp.p);
                 rd(static_cast<char*>(cb) + sl * 16, 8, &sp.ctrl);
@@ -676,7 +681,12 @@ uint8_t apply_now(uint32_t eid, const R::Activity& want, uint8_t* execResult, co
     const uint8_t b = build_loaded(eid, want, hands, name, missing, &ctx);
     if (b != kApOk) return b;
     uint8_t res = 0;
-    if (!fcall(g_execLoaded, &res, ctx)) return kApExec;
+    if (g_orderExecDirect) {
+        // WO-225 Phase 2's order: the planner's execute may take the NPC manager's locks -- called directly on the main thread, never
+        // under our fault guard (the work order's rule); the context was read this frame for a bound copy
+        if (!g_execLoaded) return kApExec;
+        res = reinterpret_cast<uint8_t (*)(void*)>(g_execLoaded)(ctx);
+    } else if (!fcall(g_execLoaded, &res, ctx)) return kApExec;
     *execResult = res;
     return kApOk;
 }
@@ -718,6 +728,7 @@ struct Desired {
     double dressCheckAt = -1e9, dressNextAt = -1e9;
     int sitRefusals = 0;         // WO-164 S1: an avatar's seat / bed refused by the planner (exec 0, body not in step)
     R::Activity refusedSit;      // ... the seat it fell back from (stands beside it while the same seat is asked again)
+    uint64_t unplaceable = 0;    // WO-225 Phase 2: a seat / bed the carry-out could not have here -- no activity hold for it
     double refusedSitAt = -1e9;
     float seatPos[3]{};          // WO-204 II.3: where the copy sat down (its moves while seated are measured: WO204-SEATMOVE)
     bool seatPosHave = false;
@@ -827,6 +838,7 @@ void neutralise_loaded(uint32_t eid, const char* name) {
 }
 
 std::unordered_map<std::string, double> g_neutralAt;   // WO-200 II.4: copy -> when its loaded state was last made what it is
+std::atomic<uint32_t> c_orderApplies{0};   // WO-225 Phase 2
 std::atomic<uint32_t> c_neutralAlways{0}, c_neutralSame{0};
 // WO-201 B9: what the neutral write last left in a copy's loaded state. Rebuilding that state out of new elements every 0.5 s (the
 // same stance, new objects) made the planner see a changed demand each time and re-plan: the look pose was queued again on every
@@ -859,7 +871,8 @@ void reconcile_tick(double now) {
             // WO-201 B9: an activity of the host's that owns its body's place (a workstation, a seat, a bed) keeps the writer off the
             // copy, as without the neutral rule: written every row, a woodcutter's copy turned in place with every swing of the host's
             // body (about 100 degrees a second) and queued its look pose again at each turn -- ~12 overflows a second on that one copy
-            const bool ownsHere = R::owns_position(d.a);
+            const bool ownsHere = R::owns_position(d.a) && !(d.unplaceable && d.unplaceable == d.a.stanceObj);   // WO-225: not for a seat that cannot be had here
+            if (d.eid && carryout::ordered(d.eid)) { ++it; continue; }   // WO-225 Phase 2: carrying out the host's order -- its hold and loaded state are the order's
             if (d.eid && ownsHere != d.held) { npcdrive::set_activity_hold(d.eid, ownsHere); d.held = ownsHere; }
             double& at = g_neutralAt[it->first];
             if (d.eid && now - at >= 0.5) {
@@ -1401,6 +1414,82 @@ uint64_t object_stance_obj(uint32_t eid, int* stance) {
     if ((a.stance != R::kSitting && a.stance != R::kLying) || a.stanceObj == 0) return 0;
     if (stance) *stance = a.stance == R::kSitting ? 1 : 2;
     return a.stanceObj;
+}
+void order_unplaceable(const char* name, uint64_t objGuid) {
+    if (!name || !*name) return;
+    auto it = g_desired.find(lower(name));
+    if (it == g_desired.end()) return;
+    it->second.unplaceable = objGuid;
+    if (it->second.eid && it->second.held) { npcdrive::set_activity_hold(it->second.eid, false); it->second.held = false; }
+}
+void order_hold(const char* name, bool on) {
+    if (!name || !*name) return;
+    auto it = g_desired.find(lower(name));
+    if (it == g_desired.end() || !it->second.eid) return;
+    if (it->second.held != on) { npcdrive::set_activity_hold(it->second.eid, on); it->second.held = on; }
+}
+std::atomic<uint32_t> c_orderEmptyHands{0}, c_orderEmptyHandsOk{0};
+bool g_orderHandsRetry = true;
+void order_hand_counts(uint32_t* tried, uint32_t* taken) { *tried = c_orderEmptyHands.load(); *taken = c_orderEmptyHandsOk.load(); }
+int order_apply(const char* name, bool stand) {
+    if (!name || !*name || !g_applyArmed) return -1;
+    auto it = g_desired.find(lower(name));
+    void* e = entity_by_name(name);
+    const uint32_t eid = e ? engine::entity_id(e) : 0;
+    if (!eid) return -1;
+    R::Activity want;                                   // stand: no stance, no unstance
+    if (!stand) { if (it == g_desired.end()) return -1; want = R::normalised(it->second.a); }
+    uint8_t res = 0;
+    struct Direct { Direct() { g_orderExecDirect = true; } ~Direct() { g_orderExecDirect = false; } } direct;
+    uint8_t r = apply_now(eid, want, &res, nullptr, name);
+    // a seat with the host's dialogue pose on it (a guest in a conversation): the planner refuses the pose to a copy that is in no
+    // conversation here -- the seat alone is the order then
+    bool seatOnly = false;
+    if (!stand && r == kApOk && res == 0 && want.unstance != R::kNoUnstance && want.stanceObj) {
+        R::Activity seat = want;
+        seat.unstance = R::kNoUnstance; seat.unstanceObj = 0;
+        r = apply_now(eid, seat, &res, nullptr, name);
+        seatOnly = true;
+    }
+    // a copy frozen at its dinner still holds the bowl in its own NPC state (the host's NPC put it down with its brain): the planner
+    // finds no way into a bed with it ("Couldn't find actions to get NPC into game loaded state", the bowl in the required state) --
+    // asked once more with empty hands, the planner's own way to put it down
+    bool emptyHands = false;
+    if (!stand && r == kApOk && res == 0 && want.stanceObj && g_orderHandsRetry) {
+        R::Activity w2 = want;
+        if (seatOnly) { w2.unstance = R::kNoUnstance; w2.unstanceObj = 0; }
+        g_orderEmptyHands = true;
+        r = apply_now(eid, w2, &res, nullptr, name);
+        g_orderEmptyHands = false;
+        emptyHands = true;
+        c_orderEmptyHands.fetch_add(1, std::memory_order_relaxed);
+        if (r == kApOk && res != 0) c_orderEmptyHandsOk.fetch_add(1, std::memory_order_relaxed);
+    }
+    g_neutralMark.erase(lower(name));                   // the neutral pass reads the body afresh once the order is done
+    const uint32_t k = c_orderApplies.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (k <= 200 || k % 50 == 0)
+        logf("W225-ORDER %s %s%s%s: %s (exec %u) [n=%u]", name, stand ? "stand up" : describe(want).c_str(), seatOnly ? " (the seat alone)" : "",
+             emptyHands ? " (again with empty hands)" : "", applied_name(r), res, k);
+    return r == kApOk ? static_cast<int>(res) : 0;
+}
+void reapply_now(const char* name) {
+    if (!name || !*name) return;
+    auto it = g_desired.find(lower(name));
+    if (it == g_desired.end()) return;
+    Desired& d = it->second;
+    d.pace = {}; d.refusals = 0; d.gaveUpAt = -1e9; d.matched = false; d.sitRefusals = 0;
+}
+bool desired_seat(const char* name, int* stance, uint64_t* objGuid) {
+    if (stance) *stance = 0;
+    if (objGuid) *objGuid = 0;
+    if (!name || !*name) return false;
+    auto it = g_desired.find(lower(name));
+    if (it == g_desired.end()) return false;
+    const R::Activity a = R::normalised(it->second.a);
+    if ((a.stance != R::kSitting && a.stance != R::kLying) || a.stanceObj == 0 || a.cart) return false;
+    if (stance) *stance = a.stance == R::kSitting ? 1 : 2;
+    if (objGuid) *objGuid = a.stanceObj;
+    return true;
 }
 bool activity_text(const char* name, char* out, size_t n, uint64_t* objGuid) {
     if (objGuid) *objGuid = 0;

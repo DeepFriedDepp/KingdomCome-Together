@@ -4,6 +4,7 @@
 // WO-216: the rest of the body -- the native half's switch word, status and B's census (wo216.h). A's read and replay live beside the
 // route they extend (wo215.cpp: the AI update's entry, the per-copy route).
 #include "wo216.h"
+#include "wo141.h"
 #include "wo203.h"
 #include "wo163.h"
 #include "wo215.h"
@@ -225,6 +226,11 @@ struct BBody {
 };
 std::unordered_map<uint32_t, BBody> g_bodies;           // main thread
 std::unordered_map<std::string, double> g_exempt;       // name -> until (s)
+std::unordered_map<uint32_t, std::string> g_ordered;     // WO-225 Phase 2: copies awake for the host's order (eid -> name)
+std::unordered_map<uint32_t, double> g_orderEnded;       // WO-225 Phase 2: eid -> when its order ended (the leak check)
+std::vector<std::string> g_resumeQ, g_resetQ;            // WO-225 Phase 2: wh_ai_ResumeNPC / wh_ai_NPCStateResetElement <name> Stance
+std::atomic<uint32_t> c_oWakes{0}, c_oFreezes{0}, c_oResets{0}, c_oRunning{0}, c_oLeakTotal{0};
+uint32_t g_oLeakNow = 0;
 std::vector<uint32_t> g_pauseQ, g_hideQ, g_showQ;       // main thread: the actions, at most kPerFrame a frame
 constexpr int kPerFrame = 24;
 std::mutex g_spawnMu;
@@ -345,7 +351,7 @@ void b_queue_pause(uint32_t eid, BBody& b, double now) {
     g_pauseQ.push_back(eid);
 }
 
-struct CensusCtx { double now; bool layerOn = false; uint32_t layerCaught = 0; std::string layerNames; uint32_t bodies = 0, running = 0, exemptRunning = 0, hidden = 0, bound = 0, nearRunning = 0, nearN = 0, deadRunning = 0; std::string names;
+struct CensusCtx { double now; bool layerOn = false; uint32_t layerCaught = 0; std::string layerNames; uint32_t orderedRunning = 0, leaks = 0; std::string leakNames; uint32_t bodies = 0, running = 0, exemptRunning = 0, hidden = 0, bound = 0, nearRunning = 0, nearN = 0, deadRunning = 0; std::string names;
                    const std::unordered_set<uint32_t>* fresh = nullptr; uint32_t freshRunning = 0; std::string freshNames;   // WO-217 B.4
                    std::unordered_set<uint32_t> seen; bool havePlayer = false; float player[3]{}; };
 bool census_visit(void* e, void* ctx) {
@@ -364,7 +370,8 @@ bool census_visit(void* e, void* ctx) {
     if (b.name.empty()) { b.name = nm; b.kind = kind; }
     const bool bound = npcdrive::is_bound_eid(eid);
     // PR11 30 (0.65 merge): a copy in this player's local duel fights with its own brain -- exempt while the duel lasts
-    const bool ex = exempt(b.name, c->now) || wo208::pr11_in_duel(eid);
+    const bool ordered = g_ordered.count(eid) != 0;   // WO-225 Phase 2: awake for the host's order -- counted apart
+    const bool ex = exempt(b.name, c->now) || wo208::pr11_in_duel(eid) || ordered;
     if (bound) ++c->bound;
     bool nearMe = false;   // within 150 m of this player (the bodies a player here could see)
     if (c->havePlayer) {
@@ -379,7 +386,15 @@ bool census_visit(void* e, void* ctx) {
         bool dead = false;
         void* soul = hits::soul_of_eid(eid);
         if (soul && rttr::soul_bool(soul, "IsDead", &dead) && dead) { ++c->deadRunning; return false; }   // a corpse: nothing to freeze
-        if (ex) ++c->exemptRunning;
+        if (!ex) {   // WO-225 Phase 2: awake with no order, its order ended over 2 s ago -- the named failure (suspended below as any)
+            auto oe = g_orderEnded.find(eid);
+            if (oe != g_orderEnded.end() && c->now - oe->second > 2.0 && c->now - oe->second < 30.0) {
+                ++c->leaks;
+                if (c->leakNames.size() < 300) { if (!c->leakNames.empty()) c->leakNames += ","; c->leakNames += b.name; }
+            }
+        }
+        if (ordered) ++c->orderedRunning;   // WO-225 Phase 2: awake for the host's order -- counted apart, never suspended here
+        else if (ex) ++c->exemptRunning;
         else if (c->layerOn && g_layerBorn.count(eid) && c->now - g_layerBorn[eid] <= kLayerBurstS) {
             // WO-217 B.4: a body a layer switched on, its brain started inside the layer's watch -- caught at the activation, suspended
             ++c->layerCaught;
@@ -475,6 +490,12 @@ void b_census(double now) {
         return;   // the contract's samples start after the sweep
     }
     ++g_cen.samples;
+    c_oRunning.store(c.orderedRunning, std::memory_order_relaxed);
+    g_oLeakNow = c.leaks;
+    if (c.leaks) {
+        c_oLeakTotal.fetch_add(c.leaks, std::memory_order_relaxed);
+        logf("W225-LEAK %u copy/copies awake with no order (their order ended over 2 s ago): %s -- suspended now", c.leaks, c.leakNames.c_str());
+    }
     g_cen.lastRunning = c.running; g_cen.lastExemptRunning = c.exemptRunning; g_cen.lastBodies = c.bodies; g_cen.lastHidden = c.hidden; g_cen.lastBound = c.bound;
     g_cen.lastCostMs = ms;
     if (ms > g_cen.maxCostMs) g_cen.maxCostMs = ms;
@@ -529,7 +550,7 @@ void b_spawns(double now) {
         if (!e) { b.spawnAt = -1; continue; }
         uint64_t w = 0; int st = -1, mask = -1;
         if (!actions::brain_state(e, &w, &st, &mask) || st < 0) continue;
-        if (g_act && st == 0 && !exempt(b.name, now) && !wo208::pr11_in_duel(kv.first)) b_queue_pause(kv.first, b, now);
+        if (g_act && st == 0 && !exempt(b.name, now) && !wo208::pr11_in_duel(kv.first) && !g_ordered.count(kv.first)) b_queue_pause(kv.first, b, now);
         b.spawnAt = -1;
     }
 }
@@ -544,6 +565,20 @@ void b_actions() {
         if (it == g_bodies.end() || !engine::entity_by_id(eid)) continue;
         std::snprintf(cmd, sizeof cmd, "wh_ai_PauseNPC %s", it->second.name.c_str());
         if (b_exec(cmd)) { it->second.pausedByUs = true; c_bPauses.fetch_add(1, std::memory_order_relaxed); }
+        --budget;
+    }
+    while (budget > 0 && !g_resetQ.empty()) {   // WO-225 Phase 2: a hidden holder gives its seat up
+        const std::string nm = g_resetQ.back();
+        g_resetQ.pop_back();
+        std::snprintf(cmd, sizeof cmd, "wh_ai_NPCStateResetElement %s Stance", nm.c_str());
+        if (b_exec(cmd)) c_oResets.fetch_add(1, std::memory_order_relaxed);
+        --budget;
+    }
+    while (budget > 0 && !g_resumeQ.empty()) {   // WO-225 Phase 2: a copy woken for the host's order
+        const std::string nm = g_resumeQ.back();
+        g_resumeQ.pop_back();
+        std::snprintf(cmd, sizeof cmd, "wh_ai_ResumeNPC %s", nm.c_str());
+        if (b_exec(cmd)) c_oWakes.fetch_add(1, std::memory_order_relaxed);
         --budget;
     }
     while (budget > 0 && !g_hideQ.empty()) {
@@ -758,6 +793,40 @@ const bool kReg = wo203::reg_op(kOpConfig, &op) && wo203::reg_op(kOpStatus, &op)
 
 bool on(uint32_t bit) { return (g_bits.load(std::memory_order_relaxed) & ~twin_off() & bit) != 0; }
 bool configured() { return g_configured.load(std::memory_order_relaxed); }
+
+void order_wake(uint32_t eid, const char* name) {
+    if (!eid || !name || !*name) return;
+    g_ordered[eid] = name;
+    g_orderEnded.erase(eid);
+    BBody& b = g_bodies[eid];
+    if (b.name.empty()) b.name = name;
+    b.pausedByUs = false;
+    g_resumeQ.push_back(name);
+}
+void order_freeze(uint32_t eid, const char* name) {
+    if (!eid) return;
+    g_ordered.erase(eid);
+    const double now = now_s();
+    g_orderEnded[eid] = now;
+    BBody& b = g_bodies[eid];
+    if (b.name.empty() && name) b.name = name;
+    if (!b.name.empty() && engine::entity_by_id(eid)) { g_pauseQ.push_back(eid); b.pauseAt = now; c_oFreezes.fetch_add(1, std::memory_order_relaxed); }
+}
+bool release_hidden_holder(uint64_t objGuid, uint32_t exceptEid) {
+    if (!objGuid) return false;
+    bool any = false;
+    for (auto& kv : g_bodies) {
+        if (kv.first == exceptEid || !kv.second.hidden || kv.second.name.empty() || !engine::entity_by_id(kv.first)) continue;
+        int st = 0;
+        if (wo141::object_stance_obj(kv.first, &st) != objGuid) continue;
+        g_resetQ.push_back(kv.second.name);
+        logf("W225-CARRY hidden local body %s holds the seat %016llX here -- its Stance reset the game's way first", kv.second.name.c_str(),
+             static_cast<unsigned long long>(objGuid));
+        any = true;
+    }
+    return any;
+}
+uint32_t ordered_without_order() { return g_oLeakNow; }
 
 int status(char* out, int n) {
     if (!out || n <= 0) return 0;

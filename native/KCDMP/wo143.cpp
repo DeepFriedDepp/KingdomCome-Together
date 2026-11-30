@@ -3,6 +3,7 @@
 // content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
 #include "wo143.h"
 #include "talk_hold.h"
+#include "carry_out.h"
 #include "wo208.h"
 #include "wo209.h"
 #include "wo209_rules.h"
@@ -482,14 +483,14 @@ bool on_request(void* ctx, void* req) {
     // state request is refused here, at the function's entry, with the function's own refusal value (the gate answers -1), so the
     // body's state stays free for the dialogue's own requests (0.65.0: the woken copy's job asked first, failed on a body it does
     // not move, and the dialogue never got its turn: "the talk that never starts").
-    if (talkhold::any_held() && ctx && req) {
+    if ((talkhold::any_held() || carryout::any_woken()) && ctx && req) {   // WO-225 Phase 2: a copy woken for an order too
         uint64_t w = 0;
         void* rn = nullptr;
         char who[200] = "";
         rd64(static_cast<char*>(ctx) - kObjCtx, kObjWuid, &w);
         if (w && rd(req, kReqName, &rn) && rn) {
             rdstr(static_cast<const char*>(rn), who, sizeof who);
-            if (talkhold::refuses_request(w, who)) return true;
+            if (talkhold::refuses_request(w, who) || carryout::refuses_request(w, who)) return true;
         }
     }
     const bool wantShots = (g_capture.load(std::memory_order_relaxed) & kBitOneShots) != 0;
