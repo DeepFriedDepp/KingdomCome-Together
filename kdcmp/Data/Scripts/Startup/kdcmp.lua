@@ -34939,6 +34939,8 @@ do
         figure_band = "mp_figure_band",
         line_latency = "mp_line_latency",
         link_toast = "mp_link_toast",
+        scan_nearest = "mp_scan_nearest",
+        figure_room = "mp_figure_room",
     }
     W213.HELP = {
         link_sched = "C: (both) a body's newer state replaces its older unsent one; events first, in order (next connection)",
@@ -34954,6 +34956,8 @@ do
         figure_band = "D.4: (both) the figures in the top band: this player's position is read every frame it moves, never behind NPC states",
         line_latency = "E.4: (both) a joined conversation's late line keeps its voice inside its window and never cuts the one before",
         link_toast = "G: (joiner) a plain word when the link to the host is poor for 10 s",
+        scan_nearest = "(host) the NPC scan's byte budget (about 210 bodies) holds the ones nearest the players, not the engine's walk order",
+        figure_room = "(both) a player's figure is never refused a writer row because the table is full of NPC copies",
     }
     W213.on = W213.on or {}
     local function w213_is_on(k) if W213.on[k] == nil then return true end return W213.on[k] end
