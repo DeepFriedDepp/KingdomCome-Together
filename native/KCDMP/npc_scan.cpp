@@ -10,6 +10,8 @@
 #include <cmath>
 #include <cstring>
 #include <cctype>
+#include <vector>
+#include "wo213.h"
 
 namespace kcdmp::npcscan {
 namespace {
@@ -220,6 +222,9 @@ bool scan(const Anchor* anchors, int anchorCount, float radius, ScanResult* out)
 
     uint32_t total = 0, vptrOk = 0, vptrBad = 0, nameRejects = 0, droppedCount = 0;
     size_t budget = kMaxReplyBytes;
+    std::vector<NpcEntry> matches;
+    std::vector<wo213rules::ScanCand> cands;
+    matches.reserve(256); cands.reserve(256);
     bool truncated = false;
     bool trustDecided = false;
 
@@ -247,33 +252,38 @@ bool scan(const Anchor* anchors, int anchorCount, float radius, ScanResult* out)
         float x, y, z, yaw;
         if (!read_pos_yaw(entity, &x, &y, &z, &yaw)) continue;
 
-        bool inRange = false;
+        float nearest = -1.0f;   // squared XY distance to the nearest anchor (scan_nearest's order)
         for (int i = 0; i < anchorCount; ++i) {
             const float dx = x - anchors[i].x, dy = y - anchors[i].y;
-            if (dx * dx + dy * dy <= radius * radius) { inRange = true; break; }
+            const float d2 = dx * dx + dy * dy;
+            if (d2 <= radius * radius && (nearest < 0.0f || d2 < nearest)) nearest = d2;
         }
-        if (!inRange) continue;
+        if (nearest < 0.0f) continue;
 
         char name[60]{};
         if (!read_name_safe(entity, name, sizeof(name))) { ++nameRejects; continue; }
 
-        // WO-103 Phase 1: once the byte budget is spent, keep walking (the
-        // iterator is already walking every entity regardless -- an early
-        // `break` here used to also cut totalWalked/vptrOk/nameRejects short
-        // for a truncated scan, silently under-reporting them) and count
-        // every further match instead of dropping it silently.
-        const size_t entryBytes = 1 /*nameLen*/ + std::strlen(name) + 16 /*x,y,z,yaw*/ + 1 /*isHorse*/;
-        if (truncated || entryBytes > budget) { truncated = true; ++droppedCount; continue; }
-        budget -= entryBytes;
-
+        // WO-103 Phase 1: every match is collected and counted; scan_nearest decides below which fit the byte budget.
         NpcEntry e{};
         std::strncpy(e.name, name, sizeof(e.name) - 1);
         e.x = x; e.y = y; e.z = z; e.yaw = yaw;
         e.isHorse = isHorse ? 1 : 0;
-        out->entries.push_back(e);
+        matches.push_back(e);
+        cands.push_back({ nearest, 1 /*nameLen*/ + std::strlen(name) + 16 /*x,y,z,yaw*/ + 1 /*isHorse*/ });
     }
 
     release_iter();
+
+    // scan_nearest (WO-213 word, default on): the budget holds the bodies nearest the players; off = the engine's walk order
+    if (!matches.empty()) {
+        std::vector<char> keep(matches.size());
+        std::vector<size_t> order(matches.size());
+        static_assert(sizeof(bool) == sizeof(char), "keep is read as bool");
+        droppedCount += static_cast<uint32_t>(wo213rules::scan_fill(cands.data(), cands.size(), budget, wo213::on(wo213rules::kBitScanNearest),
+                                                                    reinterpret_cast<bool*>(keep.data()), order.data()));
+        truncated = droppedCount > 0;
+        for (size_t k = 0; k < matches.size(); ++k) if (keep[k]) out->entries.push_back(matches[k]);
+    }
 
     if (!trustDecided) return fail(kGEnvUnmapped);   // iterator produced nothing at all -- cannot validate, refuse rather than report an empty world as truth
 

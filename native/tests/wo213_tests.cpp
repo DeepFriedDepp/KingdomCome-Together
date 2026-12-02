@@ -23,6 +23,28 @@ int wo213_tests(int* passed) {
     WCHECK(twin_off_bits("all") == kBitsDefault && twin_off_bits("link_sched") == 0 && twin_off_bits(nullptr) == 0, "all, and the agent's own names are not native");
 
     WCHECK(twin_off_bits("figure_band") == kBitFigureBand, "D.4's twin");
+    WCHECK((kBitsDefault & kBitScanNearest) && (kBitsDefault & kBitFigureRoom), "scan_nearest and figure_room ship on");
+    WCHECK(twin_off_bits("scan_nearest") == kBitScanNearest && twin_off_bits("figure_room") == kBitFigureRoom, "their twins");
+
+    // ---- scan_nearest: a crowded city, 400 bodies of 38 bytes, budget 8000 (210 fit); the engine walks them far ones first
+    {
+        ScanCand c[400]; bool keep[400]; size_t order[400];
+        for (int i = 0; i < 400; ++i) { const float d = 300.0f - 0.7f * i; c[i] = { d * d, 38 }; }   // walk order: 300 m down to 20 m
+        auto nearSent = [&](float within) { int n = 0, of = 0; for (int i = 0; i < 400; ++i) if (c[i].d2 <= within * within) { ++of; if (keep[i]) ++n; } return of > 0 && n == of; };
+        size_t dropped = scan_fill(c, 400, 8000, true, keep, order);
+        WCHECK(dropped == 190 && nearSent(100.0f), "on: the 210 nearest are sent, everything within 100 m among them (dropped %zu)", dropped);
+        dropped = scan_fill(c, 400, 8000, false, keep, order);
+        WCHECK(dropped == 190 && !nearSent(100.0f), "the twin (off): the engine's order sends the far ones and drops bodies within 100 m");
+        ScanCand few[3] = { {900, 38}, {100, 38}, {400, 38} }; bool k3[3]; size_t o3[3];
+        WCHECK(scan_fill(few, 3, 8000, true, k3, o3) == 0 && k3[0] && k3[1] && k3[2], "a reply that fits: everything, either way");
+    }
+    // ---- figure_room
+    WCHECK(figure_name("kcd2mp_0") && figure_name("kcd2mp_12") && !figure_name("kcd2mp_horse_1") && !figure_name("kcd2mp_") && !figure_name("kkut_man_1"),
+           "a player's figure is kcd2mp_<digits>; the stand-in horse and NPCs are not");
+    WCHECK(!table_refuses(159, 160, false, "kkut_man_1", true) && table_refuses(160, 160, false, "kkut_man_1", true) && !table_refuses(160, 160, true, "kkut_man_1", true),
+           "an NPC copy: refused only when the table is full and it is not in it yet");
+    WCHECK(!table_refuses(160, 160, false, "kcd2mp_0", true), "on: the partner's figure is bound even when the table is full");
+    WCHECK(table_refuses(160, 160, false, "kcd2mp_0", false), "the twin (off): the partner's figure is refused like a copy");
 
     // ---- D.4 the local player's state, read each frame while the agent asks, answered at once while fresh
     WCHECK(local_wanted(10.0, 9.5) && !local_wanted(10.0, 8.9) && !local_wanted(10.0, 0), "read each frame only while the agent asked within 1 s");
