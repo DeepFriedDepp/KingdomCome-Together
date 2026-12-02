@@ -18395,7 +18395,11 @@ end
 -- The agent asks which soul is the live avatar's: its entity GUID's four 16-bit parts, as the last
 -- 8 bytes of the soul's key read them (little-endian, observed: b659fc773649cb90 for value0..3 =
 -- 0x59B6 0x77FC 0x4936 0x90CB). A saved soul of the same name answers SoulsByName instead.
---   -> w144_avatar <id> <16 hex>
+-- mp_avatar_soul_body on (default): the body's entity id goes with it, and the agent asks the DLL for the soul that body holds
+-- (WO-147 op 3) instead of reading the game's whole soul list -- that read is the full SoulsByGuid dictionary, every soul with its
+-- attributes (38 MB in the first region, 148 MB in the city, not "keys only"), built on the game's main thread: 2.5-9 s frozen
+-- per read, retried every 10 s where it takes longer than the agent's 10 s timeout.
+--   -> w144_avatar <id> <16 hex> [<entity id hex>]
 function KCD2MP_W144AvatarKey(id)
     id = tostring(id)
     local g = KCD2MP.ghosts and KCD2MP.ghosts[id]
@@ -18405,7 +18409,12 @@ function KCD2MP_W144AvatarKey(id)
     pcall(function() guid = e:GetGUID() end)
     if type(guid) ~= "table" then return false end
     local function le(v) v = tonumber(v) or 0; return string.format("%02x%02x", v % 256, math.floor(v / 256) % 256) end
-    KCD2MP_EmitEvent("w144_avatar", id .. " " .. le(guid.value0) .. le(guid.value1) .. le(guid.value2) .. le(guid.value3))
+    local body = ""
+    if KCD2MP.w144.soulBody ~= false then
+        local eid = string.match(tostring(e.id), "(%x+)%s*$")
+        if eid then body = " " .. eid end
+    end
+    KCD2MP_EmitEvent("w144_avatar", id .. " " .. le(guid.value0) .. le(guid.value1) .. le(guid.value2) .. le(guid.value3) .. body)
     return true
 end
 
@@ -18537,6 +18546,15 @@ function KCD2MP_W144Set(key, arg)
     return true
 end
 function KCD2MP_SetAvatarDress(arg) return KCD2MP_W144Set("dress", arg) end
+-- mp_avatar_soul_body on|off (default on): the live avatar's soul comes from its body (the DLL), not from the game's whole soul list.
+function KCD2MP_SetAvatarSoulBody(arg)
+    local v = KCD2MP_Wo122ParseBool(arg)
+    if v == "bad" then mp_log("mp_avatar_soul_body: expected on|off, got '" .. tostring(arg) .. "'"); return false end
+    if v ~= nil then KCD2MP.w144.soulBody = v end
+    mp_log("WO144-SWITCH mp_avatar_soul_body " .. (KCD2MP.w144.soulBody ~= false and "on -- the avatar's soul is asked of its body (the DLL), no soul-list read"
+        or "off -- the avatar's soul is found in the game's whole soul list (a main-thread read of 38-148 MB)"))
+    return true
+end
 function KCD2MP_SetAvatarLights(arg) return KCD2MP_W144Set("lights", arg) end
 
 -- The agent asks every few seconds (a switch typed before it connected still counts).
@@ -29826,6 +29844,7 @@ local ok, err = pcall(function()
     System.AddCCommand("mp_avatar_herbs", 'KCD2MP_SetAvatarHerbs(%line)', "WO-153/160: the partner's avatar bends and picks with a plain clip while its player gathers herbs (default ON; never the minigame's own fragment, which ended both 0.43.0 joiner crashes; off: the avatar stands): mp_avatar_herbs on|off")
     System.AddCCommand("mp_avatar_dress", 'KCD2MP_SetAvatarDress(%line)', "WO-144: a partner's avatar wears pieces from its own inventory, equipped through the actor (default on; off = 0.42.0's REST EquipItem): mp_avatar_dress on|off")
     System.AddCCommand("mp_show_animals", 'KCD2MP_SetShowAnimals(%line)', "WO-144: a horse or animal the host streams is shown here even where this world keeps it hidden (default on): mp_show_animals on|off")
+    System.AddCCommand("mp_avatar_soul_body", 'KCD2MP_SetAvatarSoulBody(%line)', "A partner's avatar's own soul is asked of its body (the DLL), not found by reading the game's whole soul list, which froze the game for seconds (default on): mp_avatar_soul_body on|off")
     System.AddCCommand("mp_avatar_lights", 'KCD2MP_SetAvatarLights(%line)', "WO-144: a partner's avatar holds a light only while its player does -- its own NPC lamps and torches are taken out (default on): mp_avatar_lights on|off")
     System.AddCCommand("mp_activity2_status", "KCD2MP_W143Status()", "WO-143: hands, gaits, one-shots, minigames, looks (WO143-STATUS here, MP-W143 stats and the DLL's line in agent.log)")
     System.AddCCommand("mp_sleep_status", "KCD2MP_W140Status()", "WO-140: sleeping together -- the bed hold, the prompt, the own-world line (WO140-STATUS here, MP-WO140-STATS and WO140-NATIVE in agent.log)")
