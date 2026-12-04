@@ -180,6 +180,12 @@ inline constexpr uint8_t kComboInput[15] = {
     0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0x8B, 0xFA,
 };
 
+// wo226_sched.cpp (WO-226, field fix 5): XGenAIModule C_SchedulerSubbrain::Update (found by its own name string).
+// mov rax,rsp; push rbp; lea rbp,[rax-5Fh]; sub rsp,0A0h; mov [rax-10h],rbx
+inline constexpr uint8_t kSchedulerUpdate[19] = {
+    0x48, 0x8B, 0xC4, 0x55, 0x48, 0x8D, 0x68, 0xA1, 0x48, 0x81, 0xEC, 0xA0, 0x00, 0x00, 0x00, 0x48, 0x89, 0x58, 0xF0,
+};
+
 struct Entry { const char* name; const uint8_t* bytes; size_t len; };
 inline constexpr Entry kAll[] = {
     {"motion UpdateMannequinTags", kMotionTags, sizeof kMotionTags},
@@ -202,6 +208,7 @@ inline constexpr Entry kAll[] = {
     {"wo194 EnqueueCutscene", kEnqueueCutscene, sizeof kEnqueueCutscene},
     {"wo200 C_Node::Execute", kNodeExecute, sizeof kNodeExecute},
     {"wo201 per-soul save", kSaveSoul, sizeof kSaveSoul},
+    {"wo226 C_SchedulerSubbrain::Update (field fix 5)", kSchedulerUpdate, sizeof kSchedulerUpdate},
     {"wo201 C_DistanceTrigger::Evaluate", kDistEvaluate, sizeof kDistEvaluate},
     {"wo201 C_ActorSpeakMan::Speak", kActorSpeak, sizeof kActorSpeak},
     {"wo201 C_UIHudInteractiveDialog::SetDialogSequences", kSetDialogSequences, sizeof kSetDialogSequences},

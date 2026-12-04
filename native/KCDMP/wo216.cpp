@@ -20,6 +20,7 @@
 #include "hits.h"
 #include "wo138.h"
 #include "wo217.h"
+#include "wo226.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -675,6 +676,13 @@ std::vector<std::pair<uint32_t, std::string>> g_wornList;
 size_t g_wornRR = 0;
 double g_wornListAt = -1e9, g_wornAt = 0;
 std::atomic<uint32_t> c_dReads{0}, c_dChanged{0}, c_dTaken{0}, c_dUnread{0}, c_dOfReads{0};
+// WO-226 field fix 1 (mp_w226_order_dress): a body new to the stream is read before the round's turn (the round reads ten bodies a
+// second over every streamed body: the bench's control had a newly seen copy wait 10 s at the median, 87 s at the 90th percentile, for
+// its host NPC's clothes); and a joiner that has just joined is sent every body's set again (d_read's high bit: what the last joiner was
+// sent is no reason not to send it to this one).
+std::vector<std::pair<uint32_t, std::string>> g_wornNew;
+std::atomic<uint32_t> c_dNewFirst{0}, c_dForgets{0};
+constexpr uint8_t kWornUnread = 0xFF;   // a body whose set could not be read yet: not new again every round, and never equal to a read set
 
 int worn_of_eid(uint32_t eid, Worn* w) {
     void* soul = hits::soul_of_eid(eid);
@@ -709,12 +717,22 @@ void d_tick(double now) {
             for (const auto& b : g_wornList) if (b.first == it->first) { in = true; break; }
             if (!in) it = g_wornSent.erase(it); else ++it;
         }
+        g_wornNew.clear();
+        if (wo226::on(wo226::kBitOrderDress))
+            for (const auto& b : g_wornList) if (g_wornSent.find(b.first) == g_wornSent.end()) g_wornNew.push_back(b);
     }
-    if (g_wornList.empty() || now - g_wornAt < 0.1) return;
+    const bool fresh = !g_wornNew.empty();
+    if (g_wornList.empty() || now - g_wornAt < (fresh ? 0.03 : 0.1)) return;
     g_wornAt = now;
-    const auto& b = g_wornList[g_wornRR++ % g_wornList.size()];
+    std::pair<uint32_t, std::string> b;
+    if (fresh) { b = g_wornNew.back(); g_wornNew.pop_back(); c_dNewFirst.fetch_add(1, std::memory_order_relaxed); }
+    else b = g_wornList[g_wornRR++ % g_wornList.size()];
     Worn w;
-    if (worn_of_eid(b.first, &w) < 0) { c_dUnread.fetch_add(1, std::memory_order_relaxed); return; }
+    if (worn_of_eid(b.first, &w) < 0) {
+        c_dUnread.fetch_add(1, std::memory_order_relaxed);
+        if (fresh) { Worn u; u.n = kWornUnread; g_wornSent[b.first] = {b.second, u}; }   // the round tries it again; sent once it reads
+        return;
+    }
     c_dReads.fetch_add(1, std::memory_order_relaxed);
     auto it = g_wornSent.find(b.first);
     if (it != g_wornSent.end() && same(it->second.second, w)) return;
@@ -724,6 +742,14 @@ void d_tick(double now) {
 }
 
 uint8_t d_read(uint8_t maxN, uint8_t* out, size_t cap, size_t* outLen) {
+    if (maxN & 0x80) {   // WO-226: a joiner has just joined -- every streamed body's set is read and handed out again
+        maxN &= 0x7F;
+        g_wornSent.clear();
+        g_wornNew.clear();
+        g_wornListAt = -1e9;
+        const uint32_t n = c_dForgets.fetch_add(1, std::memory_order_relaxed) + 1;
+        logf("W226-DRESS a joiner joined: every streamed body's worn set is sent again (%zu bodies) [n=%u]", g_wornList.size(), n);
+    }
     size_t k = 1;
     uint8_t cnt = 0;
     for (auto it = g_wornOut.begin(); it != g_wornOut.end() && cnt < maxN;) {
@@ -768,9 +794,10 @@ uint8_t d_of(const char* name, uint8_t* out, size_t cap, size_t* outLen) {
 }
 
 int d_status(char* out, int n) {
-    return std::snprintf(out, static_cast<size_t>(n), "D outfits=%s reads=%u unread=%u changed=%u taken=%u pending=%zu streamed=%zu joiner_reads=%u",
+    return std::snprintf(out, static_cast<size_t>(n), "D outfits=%s reads=%u unread=%u changed=%u taken=%u pending=%zu streamed=%zu joiner_reads=%u "
+                         "new_read_first=%u sent_again_for_a_joiner=%u",
                          on(kBitOutfits) ? "on" : "off", c_dReads.load(), c_dUnread.load(), c_dChanged.load(), c_dTaken.load(), g_wornOut.size(),
-                         g_wornList.size(), c_dOfReads.load());
+                         g_wornList.size(), c_dOfReads.load(), c_dNewFirst.load(), c_dForgets.load());
 }
 
 double g_lastLine = 0;

@@ -1181,6 +1181,7 @@ function KCD2MP_DrawInteractionUI()
     if KCD2MP_JoinDrawUI then pcall(KCD2MP_JoinDrawUI) end   -- WO-123: "<partner> is joining..."
     if KCD2MP_Wo114DrawUI then pcall(KCD2MP_Wo114DrawUI) end -- WO-114: "Bringing you back to your host in N..."
     if KCD2MP_W140DrawUI then pcall(KCD2MP_W140DrawUI) end   -- WO-140: "Waiting for other players...", the sleep prompt, the own-world line
+    if KCD2MP_W226DuelFrame then pcall(KCD2MP_W226DuelFrame) end   -- WO-226 Phase 3: the challenge's waiting line, what calls a duel off
     if KCD2MP_W154MenuBackstop then pcall(KCD2MP_W154MenuBackstop) end   -- WO-154: a queued line; fast travel back if the agent went silent
     mp_screen_frame_end()   -- WO-98 Phase 6: rows that vanished this frame log text=""
 end
@@ -6566,7 +6567,9 @@ function KCD2MP_W131StandIn(name, x, y, z, rot, flags)
     local n = 0
     for _ in pairs(w.standins) do n = n + 1 end
     local now = os.clock()
-    if n >= w.standinMax or (now - w.standinLastAt) < 0.5 then return nil end
+    -- WO-226: horses count too now (a caravan is eleven of them with its people): room for them beside the twelve
+    local max = w.standinMax + ((KCD2MP_W226On and KCD2MP_W226On("w226_horses")) and 12 or 0)
+    if n >= max or (now - w.standinLastAt) < 0.5 then return nil end
     w.standinLastAt = now
     local st = KCD2MP.w136.stats
     if kind == "exact" then st.exact = st.exact + 1 elseif kind == "animal" then st.animal = st.animal + 1 else st.guess = st.guess + 1 end
@@ -7331,7 +7334,16 @@ function KCD2MP_W136StandInSpec(name, notHuman)
         if notHuman or (now - asked) < w.soulWaitS then return nil end
     end
     if known then
-        if known.cls == "Horse" then return nil end
+        if known.cls == "Horse" then
+            -- WO-226 field fix 9 ("missing horses"): WO-136 gave a horse no stand-in ("both worlds have the host's horses"). A horse the
+            -- host's game spawned (a caravan's: the field's joiner had 4 of the host's 11) is in the host's world only -- it stands in
+            -- here with its own soul, as a spawned wolf does. mp_w226_horses off = as 0.65.6.
+            if KCD2MP_W226On and KCD2MP_W226On("w226_horses") then
+                KCD2MP.w136.horseStandIns = (KCD2MP.w136.horseStandIns or 0) + 1
+                return known.guid, known.cls, "animal"
+            end
+            return nil
+        end
         if KCD2MP_W136IsAnimalClass(known.cls) or (known.cls == "Dog" and KCD2MP.dogSync and KCD2MP.dogSync.on) then return known.guid, known.cls, "animal" end
         if known.cls == "NPC" or known.cls == "NPC_Female" then return known.guid, known.cls, "exact" end
         return nil
@@ -17053,6 +17065,7 @@ function KCD2MP_ItemSyncTick()
             mp_log("ITEM-SYNC restart sweep: reload detected, re-baselined")
             if KCD2MP_W174AfterLoad then pcall(KCD2MP_W174AfterLoad, "reload") end   -- WO-174: Lua's own load detector (no agent needed)
             if KCD2MP_W175AfterLoad then pcall(KCD2MP_W175AfterLoad, "reload") end   -- WO-175: the save-lock chain restarts, the agent checks the file
+            if KCD2MP_W226DuelOnLoad then pcall(KCD2MP_W226DuelOnLoad) end   -- WO-226 Phase 3: nothing of a duel outlives a load
         end
         -- else: a menu/pause gap -- the world is intact, prev counts are
         -- still valid, and a drop made INSIDE the inventory screen is about
@@ -18971,9 +18984,9 @@ function KCD2MP_W140Waiting(on, text)
     end
 end
 
-function KCD2MP_W140Prompt(id, text, secs)
+function KCD2MP_W140Prompt(id, text, secs, kind)
     local w = KCD2MP.w140
-    w.prompt = { id = tonumber(id) or 0, text = tostring(text), deadline = os.clock() + (tonumber(secs) or 30) }
+    w.prompt = { id = tonumber(id) or 0, text = tostring(text), deadline = os.clock() + (tonumber(secs) or 30), kind = kind }   -- kind "duel": WO-226's challenge
     w.stats.prompts = w.stats.prompts + 1
     mp_log(string.format('WO140-PROMPT %.0f "%s" (F11 yes / F12 no)', w.prompt.id, w.prompt.text))
     KCD2MP_ShowNativeToast(w.prompt.text)
@@ -18993,6 +19006,10 @@ function KCD2MP_W140Answer(yes)
         return false
     end
     w.prompt = nil
+    if p.kind == "duel" then   -- WO-226 Phase 3: the same prompt, the duel's answer
+        if KCD2MP_W226DuelAnswered then pcall(KCD2MP_W226DuelAnswered, p.id, yes) end
+        return true
+    end
     w.stats.answers = w.stats.answers + 1
     mp_log(string.format("WO140-ANSWER %.0f %s", p.id, yes and "yes" or "no"))
     KCD2MP_EmitEvent("w140_answer", string.format("%.0f %s", p.id, yes and "yes" or "no"))
@@ -19077,7 +19094,7 @@ function KCD2MP_W140DrawUI()
             w.prompt = nil
         else
             mp_draw_row("w140_prompt", 10, 236, p.text .. "  (" .. left .. "s)", 2, p.text)
-            mp_draw_row("w140_prompt_keys", 10, 262, "F11 yes / F12 no  (or mp_sleep_yes / mp_sleep_no)", 1.6)
+            mp_draw_row("w140_prompt_keys", 10, 262, p.kind == "duel" and "F11 yes / F12 no  (or mp_duel_yes / mp_duel_no)" or "F11 yes / F12 no  (or mp_sleep_yes / mp_sleep_no)", 1.6)
         end
     end
     if w.sep then
@@ -23247,6 +23264,7 @@ do   -- WO-175's do-block
         if w170 and (tonumber(w170.sceneRunning) or 0) > 0 then return "scene", false end
         if w175_soulFlag("IsInCombatDanger") or w175_soulFlag("IsInCombatMode") then return "combat", false end
         if w175_context("combat_arrangedFight") or w175_context("combat_forceUnarmedWhileInUnarmedSkirmish") then return "arranged-fight", false end
+        if W226 and W226.duel and W226.duel.phase == "running" then return "duel", false end   -- WO-226 Phase 3: a duel in progress is never saved
         return nil, false
     end
 
@@ -28489,6 +28507,20 @@ do
         { id = "marker_style", group = "Display", label = "Marker style (knight)", kind = "onoff", save = "PartnerMarkerArt",
           cmd = "mp_partner_marker_style", fn = "KCD2MP_W171SetStyle", get = function() return KCD2MP.w171 ~= nil and KCD2MP.w171.style ~= "companion" end,
           help = "On: your partner is the artist's knight on the map, in their colour, turning with them. Off: the game's plain pin." },
+        { id = "player_duels", group = "Gameplay", label = "Duels between players", kind = "onoff", host = true, save = "PlayerDuels",
+          cmd = "mp_w226_pduel", fn = "KCD2MP_W226Set_w226_pduel",
+          get = function() return KCD2MP_W226On ~= nil and KCD2MP_W226On("w226_pduel") end,
+          session = function() if not (W226 and W226.duel) or W226.duel.hostOn == nil then return nil end return W226.duel.hostOn end,
+          help = "Either of you can challenge the other to a duel: face your partner and use the prompt on them, or the action below. To a knockout or a yield -- nobody dies, and both get their health back." },
+        { id = "duel_ask", group = "Gameplay", label = "Challenge your partner to a duel", kind = "action", cmd = "mp_duel", fn = "KCD2MP_W226DuelAsk", arg = "menu",
+          help = "Stand in front of your partner, within four metres. They have 15 seconds to answer." },
+        { id = "duel_yield", group = "Gameplay", label = "Yield the duel", kind = "action", cmd = "mp_duel_yield", fn = "KCD2MP_W226DuelYield",
+          help = "Gives up the duel you are in." },
+        { id = "local_fights", group = "Gameplay", label = "Local fights (the joiner's game runs his own fights)", kind = "onoff", host = true, save = "LocalFights",
+          cmd = "mp_w225_duel", fn = "KCD2MP_W225Set_w225_duel",
+          get = function() return KCD2MP_W225On ~= nil and KCD2MP_W225On("w225_duel") end,
+          session = function() if not (W226 and W226.duel) or W226.duel.hostLocal == nil then return nil end return W226.duel.hostLocal end,
+          help = "An ordinary enemy fighting only the joiner is run by the joiner's own game, so its blocks and blows answer him at once. The host's world still decides the death, the body and the loot." },
         { id = "friendly_fire", group = "Gameplay", label = "Friendly fire", kind = "onoff", host = true, save = "FriendlyFire",
           cmd = "mp_friendly_fire", fn = "KCD2MP_Wo121SetFriendlyFire",
           get = function() return KCD2MP.w121 ~= nil and KCD2MP.w121.friendlyFire end,
@@ -33680,7 +33712,13 @@ end
                             return out
                         end
                     end
-                    return orig(self, user, firstFast)
+                    local res = orig(self, user, firstFast)
+                    -- WO-226 Phase 3: a partner's figure offers "Challenge to a duel" while a challenge is possible
+                    if user and user == player and KCD2MP_W226DuelAction and type(res) == "table" then
+                        local okd, first = pcall(KCD2MP_W226DuelAction, self, user, firstFast, res)
+                        if okd and first and firstFast then return res end
+                    end
+                    return res
                 end
                 cls.GetActions = W3C["wrap_" .. cname]
                 n = n + 1
@@ -34891,6 +34929,21 @@ do
         w.flyCheckAt = now
         local mm = KCD2MP.w154menu
         local inSession = w.holding or (mm and mm.roleNow and mm.roleNow() ~= "none")
+        -- WO-226 field fix 6 (mp_w226_fly): the flight is the game's own debug key (its "debug" action map is live under -devmode: F3
+        -- flight, F4, F10, F11, 7, J, F8). The field (0.65.6): a tester flying pressed it again after each reset, one line a press, 281
+        -- and 357 lines a session. In a session that key map is turned off the game's own way (its player script does the same for its
+        -- cheat menu) and on again when the session ends or mp_allow_fly is given; nothing here reads a key.
+        local wantOff = (inSession and (not w211_is_on("allow_fly")) and KCD2MP_W226On ~= nil and KCD2MP_W226On("w226_fly")) and true or false
+        if ActionMapManager and ActionMapManager.EnableActionMap and (w.dbgMapOff ~= wantOff or (wantOff and (now - (w.dbgMapAt or 0)) >= 2.0)) then
+            local okM = pcall(function() ActionMapManager.EnableActionMap("debug", not wantOff) end)
+            if w.dbgMapOff ~= wantOff and (wantOff or w.dbgMapOff ~= nil) then
+                w.dbgMapEdges = (w.dbgMapEdges or 0) + 1
+                mp_log(string.format("W226-FLY the game's debug keys (its \"debug\" action map: flight, god mode, the debug drawings) are %s%s [n=%d]",
+                    wantOff and "OFF in this session (mp_allow_fly on turns them on)" or "on again (no session, or allowed)", okM and "" or " -- the call FAILED", w.dbgMapEdges))
+            end
+            w.dbgMapOff = wantOff
+            w.dbgMapAt = now
+        end
         if not inSession or not (player and player.player and player.player.GetFlyMode) then return end
         local off = FlyMode_Off or 0
         local ok, mode = pcall(function() return player.player:GetFlyMode() end)
@@ -34905,13 +34958,20 @@ do
         end
         local okS = pcall(function() player.player:SetFlyMode(off) end)
         w.flyRefused = w.flyRefused + 1
-        mp_log(string.format("WO211-FLY the debug flight (mode %s) set back to off in a session (%s) [n=%d]", tostring(mode), okS and "done" or "FAILED", w.flyRefused))
-        KCD2MP_EmitEvent("w211_fly", "refused mode=" .. tostring(mode) .. (okS and "" or " failed"))
+        -- WO-226 field fix 6: the line and its event once per load (the count goes on; mp_w211_status and mp_w226_status show it)
+        if not (wantOff and w.flyLoadTold) then
+            w.flyLoadTold = true
+            mp_log(string.format("WO211-FLY the debug flight (mode %s) set back to off in a session (%s) [n=%d]", tostring(mode), okS and "done" or "FAILED", w.flyRefused))
+            KCD2MP_EmitEvent("w211_fly", "refused mode=" .. tostring(mode) .. (okS and "" or " failed"))
+        end
         if (now - w.flyToldAt) >= 5.0 then
             w.flyToldAt = now
             pcall(KCD2MP_ShowNativeToast, "Flying is turned off in co-op: it breaks the people around you.")
         end
     end
+
+    if W201 and W201.afterLoad then table.insert(W201.afterLoad, function() KCD2MP.w211.flyLoadTold = false end) end   -- WO-226: once per load
+    function KCD2MP_W226FlyApply(v) KCD2MP.w211.flyCheckAt = 0 end   -- the switch: the next check puts the key map where it belongs
 
     for k, label in pairs(W211.NAMES) do
         local fname = "KCD2MP_W211Set_" .. k
@@ -37772,6 +37832,414 @@ do
         _G[fname] = function(arg) return KCD2MP_W225Set(k, arg) end
         System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-225 " .. W225.HELP[k] .. " (default " .. (W225.OFF_BY_DEFAULT[k] and "off" or "on") .. "): mp_" .. k .. " on|off")
     end
+end
+
+-- ===== WO-226: the 0.65.6 field fixes, work at a prop, duels between the two players (docs/WO-226-findings.md) =====
+-- Every switch ships on. The agent tells this file the states (KCD2MP_W226Cfg, with the bench's twins applied); a console switch
+-- here goes to the agent, which tells the DLL and this file back. mp_w226_status lists them and the DLL's numbers.
+-- Log tags: W226-CFG, W226-TOGGLE, W226-STATUS; the DLL's W226-CFG and the items' own W226-<item> lines.
+do
+    W226 = W226 or {}
+    W226.on = W226.on or {}
+    W226.HELP = {
+        w226_seat_object = "field fix 4: (joiner) a copy on the seat its host NPC uses keeps it, whatever the host NPC does there",
+        w226_order_dress = "field fix 1: a body new to the stream gets its clothes first; a copy that appears later or changes its own clothes is dressed again; a new joiner is sent every body's clothes",
+        w226_sched_quiet = "field fix 5: (joiner) a copy woken for an order has its own schedule stopped before it asks",
+        w226_fight_over = "field fix 2: (joiner) a copy gets up when its host NPC's fight with this player is over",
+        w226_kill = "field fix 8: (both) an enemy the joiner kills dies, lies down and can be looted on both screens",
+        w226_work = "Phase 2: (joiner) a copy works at the object its host NPC works at, its tool in hand",
+        w226_pduel = "Phase 3: duels between the two players (the host's world setting)",
+        w226_camp = "field fix 1: (joiner) a seat or bed that does not exist in this game (a camp the host's game spawned) is never ordered: its copy is shown by the host's own animation",
+        w226_fly = "field fix 6: (both) the game's debug flight is refused in a session (mp_allow_fly allows it)",
+        w226_horses = "field fix 9: (joiner) a horse the host's game spawned (a caravan's) stands in here too",
+        w226_swing_sight = "field fix 3: (joiner) a host NPC's swing is played on its copy only where this player can see it",
+        w226_lane = "field fix 7: (joiner) the partner's world is never held up behind one slow answer",
+    }
+    W226.OFF_BY_DEFAULT = {}
+    -- the mod file's own switches: what each one sets here
+    W226.APPLY = {
+        w226_fly = function(v) if KCD2MP_W226FlyApply then KCD2MP_W226FlyApply(v) end end,
+    }
+    function KCD2MP_W226On(name)
+        local v = W226.on[tostring(name)]
+        if v == nil then return not W226.OFF_BY_DEFAULT[tostring(name)] end
+        return v
+    end
+    local function apply(k, v)
+        W226.on[k] = v
+        local f = W226.APPLY[k]
+        if f then pcall(f, v) end
+    end
+    function KCD2MP_W226Cfg(list)
+        local n = 0
+        for kv in string.gmatch(tostring(list or ""), "[^,]+") do
+            local k, v = string.match(kv, "^%s*([%w_]+)=(%a+)%s*$")
+            if k and W226.HELP[k] then
+                local b = (v == "on")
+                if W226.on[k] ~= b then apply(k, b) end
+                n = n + 1
+            end
+        end
+        if n > 0 and not W226.told then
+            W226.told = true
+            local parts = {}
+            for k in pairs(W226.HELP) do parts[#parts + 1] = k .. "=" .. (KCD2MP_W226On(k) and "on" or "off") end
+            table.sort(parts)
+            mp_log("W226-CFG " .. table.concat(parts, " "))
+        end
+        return true
+    end
+    function KCD2MP_W226Set(name, arg)
+        local k = tostring(name)
+        if not W226.HELP[k] then mp_log("W226-TOGGLE unknown switch '" .. k .. "'"); return false end
+        local v = KCD2MP_Wo122ParseBool(arg)
+        if v == "bad" then mp_log("mp_" .. k .. ": expected on|off, got '" .. tostring(arg) .. "'"); return false end
+        if v == nil then mp_log("W226-TOGGLE mp_" .. k .. " is " .. (KCD2MP_W226On(k) and "on" or "off")); return true end
+        apply(k, v)
+        mp_log("W226-TOGGLE mp_" .. k .. " " .. (v and "on" or "off") .. " -- sent to the agent")
+        KCD2MP_EmitEvent("w226_cfg", k .. "=" .. (v and "on" or "off"))
+        return true
+    end
+    function KCD2MP_W226Status()
+        local parts = {}
+        for k in pairs(W226.HELP) do parts[#parts + 1] = "mp_" .. k .. "=" .. (KCD2MP_W226On(k) and "on" or "off") end
+        table.sort(parts)
+        mp_log("W226-STATUS " .. table.concat(parts, " ") .. (KCD2MP_W226ItemStatus and (" | " .. KCD2MP_W226ItemStatus()) or "") ..
+            " (the DLL's numbers follow in the agent's log: MP-W226-NATIVE, MP-W226-STATS)")
+        KCD2MP_EmitEvent("w226_status", "")
+        return true
+    end
+    System.AddCCommand("mp_w226_status", "KCD2MP_W226Status()", "WO-226: every WO-226 switch and the DLL's numbers")
+    -- research (a joiner): one copy woken, ordered and read by hand; the answer is in the agent's log (W226-PROBE)
+    function KCD2MP_W226Probe(mode, npc)
+        mode = tonumber(mode)
+        if not mode or type(npc) ~= "string" or npc == "" then mp_log("W226-PROBE usage: mp_w226_probe <mode 1-8>, \"<npc name>\""); return false end
+        KCD2MP_EmitEvent("w226_probe", string.format("%d %s", mode, npc))
+        return true
+    end
+    System.AddCCommand("mp_w226_probe", "KCD2MP_W226Probe(%line)", "WO-226 research: mp_w226_probe <mode>, \"<npc>\" -- 1 wake, 2 freeze, 3 seat order, 4 work order (load), 5 work order (request), 6 the same without tools, 7 read, 8 stand up")
+    for k in pairs(W226.HELP) do
+        local fname = "KCD2MP_W226Set_" .. k
+        _G[fname] = function(arg) return KCD2MP_W226Set(k, arg) end
+        System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-226 " .. W226.HELP[k] .. " (default " .. (W226.OFF_BY_DEFAULT[k] and "off" or "on") .. "): mp_" .. k .. " on|off")
+    end
+end
+
+-- ===== WO-226 Phase 3: duels between the two players (docs/WO-226-findings.md; mp_w226_pduel, the host's setting, on) =====
+-- A duel ends on a knockout or a yield; no wager; each fights with what he holds. Either player, on foot, with his partner's figure
+-- within 4 m in front of him, neither in a fight, a conversation or a scene nor wanted, can challenge: the game's own interaction
+-- on the partner's figure ("Challenge to a duel", the talk prompt's place), the mod menu, or mp_duel. The partner answers with the
+-- prompt the sleep vote uses (F11 yes / F12 no, mp_duel_yes / mp_duel_no; no answer in 15 s is no). Nothing here reads a key: the
+-- interaction is the game's own (its func is called by the game's interactor), the prompt's keys are the mod's own action-map
+-- actions. The agent runs the duel (GameBridge.Wo226Duel.cs) and the DLL holds the floor (nobody dies in one); this file checks
+-- what only the game knows, shows the texts, and says when the duel must be called off.
+--   W226-PDUEL ask|asked|answer|run|over|stop ...     mp_duel_status
+do
+    W226.duel = W226.duel or { phase = "idle", id = 0, partner = nil, hostOn = nil, waiting = nil, loc = false, lockHeld = false,
+        runAt = 0, checkAt = 0, dangerSince = nil, lastStop = nil,
+        stats = { asks = 0, asked = 0, prompts = 0, runs = 0, ends = 0, stops = 0, refused = 0, prompts_shown = 0 } }
+    local D = W226.duel
+    local ASK_RANGE, ANSWER_RANGE, LEAVE_RANGE = 4.0, 6.0, 30.0
+    local LOCK_NAME, LOCK_TEXT = "kcdmp_w226_duel", "A duel is in progress."
+    D.TEXT = {
+        mounted = "You cannot duel on horseback.", talk = "You cannot duel during a conversation.", scene = "You cannot duel during a scene.",
+        fight = "You cannot duel while you are in a fight.", wanted = "You cannot duel while you are wanted.", busy = "You cannot duel right now.",
+    }
+
+    local function d_note(text)
+        mp_log("W226-PDUEL note \"" .. tostring(text) .. "\"")
+        pcall(KCD2MP_ShowNativeToast, tostring(text))
+    end
+    function KCD2MP_W226DuelNote(text) d_note(text) end
+
+    -- Why this player cannot duel now (a short word), or nil.
+    local function d_whynot()
+        local mounted = false
+        pcall(function() mounted = player.human:IsMounted() == true end)
+        if mounted then return "mounted" end
+        local r = nil
+        if W175 and W175.busyReason then pcall(function() r = W175.busyReason() end) end
+        if r == "dialogue" then return "talk" end
+        if r == "scene" then return "scene" end
+        if r == "combat" or r == "arranged-fight" then return "fight" end
+        if r and r ~= "duel" then return "busy" end
+        local wanted = false
+        pcall(function() wanted = player.soul:IsPublicEnemy() == true end)
+        if wanted then return "wanted" end
+        return nil
+    end
+
+    -- The partners' figures near this player: { ghost, d, front } (front: within 60 degrees of where he looks).
+    local function d_figures(range)
+        local out = {}
+        pcall(function()
+            local p = player:GetWorldPos()
+            local dir = { x = 0, y = 1 }
+            pcall(function() dir = player:GetDirectionVector(1) end)
+            for _, e in pairs(System.GetEntitiesInSphere(p, range) or {}) do
+                local nm = e.GetName and e:GetName() or ""
+                local g = tostring(nm):match("^kcd2mp_(%d+)$")
+                if g then
+                    local q = e:GetWorldPos()
+                    local dx, dy = q.x - p.x, q.y - p.y
+                    local d2 = math.sqrt(dx * dx + dy * dy)
+                    local d3 = math.sqrt(dx * dx + dy * dy + (q.z - p.z) ^ 2)
+                    local front = d2 < 0.3 or ((dx * dir.x + dy * dir.y) / d2) >= 0.5
+                    out[#out + 1] = { ghost = tonumber(g), d = d3, front = front, id = e.id }
+                end
+            end
+        end)
+        table.sort(out, function(a, b) return a.d < b.d end)
+        return out
+    end
+    local function d_figure(ghost, range)
+        for _, f in ipairs(d_figures(range)) do if f.ghost == tonumber(ghost) then return f end end
+        return nil
+    end
+
+    local function d_lock(on)
+        if not (Game and Game.AddSaveLock and Game.RemoveSaveLock) then return end
+        if on and not D.lockHeld then
+            D.lockHeld = pcall(Game.AddSaveLock, LOCK_NAME, LOCK_TEXT) and true or false
+            mp_log("W226-PDUEL save lock " .. (D.lockHeld and "on" or "REFUSED") .. " -- a duel in progress is never written into a save")
+        elseif not on and D.lockHeld then
+            pcall(Game.RemoveSaveLock, LOCK_NAME)
+            D.lockHeld = false
+            mp_log("W226-PDUEL save lock off")
+        end
+    end
+
+    local function d_idle()
+        D.phase, D.waiting, D.dangerSince = "idle", nil, nil
+        d_lock(false)
+    end
+
+    local function d_prompt_hide()
+        local w = KCD2MP.w140
+        if w and w.prompt and w.prompt.kind == "duel" then w.prompt = nil end
+    end
+
+    -- The challenge: the interaction on the partner's figure, the mod menu's action, mp_duel.
+    function KCD2MP_W226DuelAsk(src)
+        src = tostring(src or "console")
+        if D.phase ~= "idle" then d_note("A duel is already asked for or running."); return false end
+        if not KCD2MP_W226On("w226_pduel") or D.hostOn == false then d_note("Duels between players are turned off by the host."); return false end
+        local why = d_whynot()
+        if why then D.stats.refused = D.stats.refused + 1; mp_log("W226-PDUEL ask refused here: " .. why); d_note(D.TEXT[why] or D.TEXT.busy); return false end
+        local pick = nil
+        for _, f in ipairs(d_figures(ASK_RANGE)) do if f.front and f.d <= ASK_RANGE then pick = f; break end end
+        if not pick then
+            D.stats.refused = D.stats.refused + 1
+            mp_log("W226-PDUEL ask refused here: no partner within " .. ASK_RANGE .. " m in front")
+            d_note("Stand in front of your partner, within four metres, to challenge them.")
+            return false
+        end
+        D.stats.asks = D.stats.asks + 1
+        mp_log(string.format("W226-PDUEL ask partner=%d dist=%.1f by=%s", pick.ghost, pick.d, src))
+        KCD2MP_EmitEvent("w226_dask", string.format("%d", pick.ghost))
+        return true
+    end
+
+    -- The game's interactor called the figure's "Challenge to a duel" line (the player's own talk key on it).
+    function KCD2MP_W226DuelPrompt(self, user) return KCD2MP_W226DuelAsk("interaction") end
+
+    -- The agent: the challenge went out; the partner has <secs> to answer.
+    function KCD2MP_W226DuelWaiting(id, secs)
+        D.phase, D.id = "asking", tonumber(id) or 0
+        D.waiting = { deadline = os.clock() + (tonumber(secs) or 15) + 2 }
+    end
+
+    -- The agent: the partner challenges this player.
+    function KCD2MP_W226DuelAsked(id, from, secs)
+        id, from = tonumber(id) or 0, tonumber(from) or -1
+        D.stats.asked = D.stats.asked + 1
+        local why = d_whynot()
+        if not why and not d_figure(from, ANSWER_RANGE) then why = "apart" end
+        if why then
+            mp_log(string.format("W226-PDUEL asked id=%.0f by=%d -- answered no here: %s", id, from, why))
+            KCD2MP_EmitEvent("w226_danswer", string.format("%.0f no %s", id, why))
+            return false
+        end
+        D.phase, D.id, D.partner = "asked", id, from
+        D.stats.prompts = D.stats.prompts + 1
+        mp_log(string.format("W226-PDUEL asked id=%.0f by=%d -- the prompt is up", id, from))
+        KCD2MP_W140Prompt(id, "Your partner challenges you to a duel. Accept?", tonumber(secs) or 15, "duel")
+        return true
+    end
+
+    -- The prompt's answer (KCD2MP_W140Answer: F11 / F12, mp_duel_yes / mp_duel_no, mp_sleep_yes / mp_sleep_no).
+    function KCD2MP_W226DuelAnswered(id, yes)
+        local why = nil
+        if yes then why = d_whynot() end
+        if why then yes = false; d_note(D.TEXT[why] or D.TEXT.busy) end
+        mp_log(string.format("W226-PDUEL answer id=%.0f %s%s", tonumber(id) or 0, yes and "yes" or "no", why and (" (" .. why .. ")") or ""))
+        if not yes then d_idle() end
+        KCD2MP_EmitEvent("w226_danswer", string.format("%.0f %s%s", tonumber(id) or 0, yes and "yes" or "no", why and (" " .. why) or ""))
+        return true
+    end
+    function KCD2MP_W226DuelYesNo(yes)
+        local w = KCD2MP.w140
+        if not (w and w.prompt and w.prompt.kind == "duel") then mp_log("W226-PDUEL no duel prompt is up"); return false end
+        return KCD2MP_W140Answer(yes)
+    end
+
+    -- The agent: nothing came of the challenge (declined, no answer, the partner cannot).
+    function KCD2MP_W226DuelIdle(id, why)
+        why = tostring(why or "")
+        local was = D.phase
+        d_prompt_hide()
+        d_idle()
+        mp_log(string.format("W226-PDUEL idle id=%.0f why=%s was=%s", tonumber(id) or 0, why, was))
+        if was == "asking" then
+            if why == "no" then d_note("Your partner declined the duel.")
+            elseif why == "timeout" then d_note("No answer: no duel.")
+            elseif why == "off" then d_note("Duels between players are turned off by the host.")
+            elseif why == "other" then d_note("A duel is between the host and one partner.")
+            else d_note("Your partner cannot duel right now.") end
+        end
+    end
+
+    -- The agent: the duel runs (the host said go).
+    function KCD2MP_W226DuelRun(id, partner)
+        d_prompt_hide()
+        D.phase, D.id, D.partner, D.waiting = "running", tonumber(id) or 0, tonumber(partner) or -1, nil
+        D.runAt, D.checkAt, D.dangerSince, D.lastStop, D.loggedState = os.clock(), 0, nil, nil, nil
+        D.stats.runs = D.stats.runs + 1
+        d_lock(true)
+        mp_log(string.format("W226-PDUEL run id=%.0f partner=%d", D.id, D.partner))
+        d_note("The duel begins. It ends on a knockout -- or yield (mod menu, or mp_duel_yield).")
+    end
+
+    -- The agent: the duel is over. outcome: won | lost | none.
+    function KCD2MP_W226DuelOver(id, reason, outcome)
+        reason, outcome = tostring(reason or ""), tostring(outcome or "none")
+        d_prompt_hide()
+        d_idle()
+        D.stats.ends = D.stats.ends + 1
+        mp_log(string.format("W226-PDUEL over id=%.0f reason=%s outcome=%s", tonumber(id) or 0, reason, outcome))
+        if outcome == "won" then d_note(reason == "yield" and "Your partner yields. You won the duel." or "You won the duel.")
+        elseif outcome == "lost" then d_note(reason == "yield" and "You yielded the duel." or "You lost the duel.")
+        elseif reason == "apart" then d_note("The duel is off: you are too far apart.")
+        elseif reason == "fight" then d_note("The duel is off: a real fight began.")
+        elseif reason == "link" then d_note("The duel is off: the connection to your partner was lost.")
+        elseif reason == "off" then d_note("The duel is off: the host turned duels off.")
+        else d_note("The duel is off.") end
+    end
+
+    function KCD2MP_W226DuelYield()
+        if D.phase ~= "running" then d_note("No duel is running."); return false end
+        mp_log(string.format("W226-PDUEL yield id=%.0f", D.id))
+        KCD2MP_EmitEvent("w226_dyield", "")
+        return true
+    end
+
+    -- The agent (a joiner): the host's setting, shown locked in the mod menu.
+    function KCD2MP_W226DuelHost(on, loc)
+        local v = on == true
+        if D.hostOn ~= v then mp_log("W226-PDUEL the host's setting: duels between players " .. (v and "on" or "off")) end
+        D.hostOn = v
+        if loc ~= nil then   -- field fix 8: local fights are the host's world setting too
+            local l = loc == true
+            if D.hostLocal ~= l then mp_log("W226-KILL the host's setting: local fights " .. (l and "on" or "off")) end
+            D.hostLocal = l
+        end
+    end
+    function KCD2MP_W226SetPduel(arg) return KCD2MP_W226Set("w226_pduel", arg) end
+
+    local function d_stop(reason)
+        if D.lastStop == reason and (os.clock() - (D.lastStopAt or 0)) < 3 then return end
+        D.lastStop, D.lastStopAt = reason, os.clock()
+        D.stats.stops = D.stats.stops + 1
+        mp_log(string.format("W226-PDUEL stop id=%.0f reason=%s", D.id, reason))
+        KCD2MP_EmitEvent("w226_dstop", reason)
+    end
+
+    -- Every frame (the mod's draw pass): the waiting line; twice a second while a duel runs, what calls it off.
+    function KCD2MP_W226DuelFrame()
+        local now = os.clock()
+        if D.waiting then
+            local left = math.ceil(D.waiting.deadline - now)
+            if left < 0 then D.waiting = nil else mp_draw_row("w226_duel_wait", 10, 236, "Waiting for your partner's answer...  (" .. left .. "s)", 2, "Waiting for your partner's answer...") end
+        end
+        if D.phase ~= "running" then
+            if D.lockHeld then d_lock(false) end
+            return
+        end
+        if (now - D.runAt) < 8 then mp_draw_row("w226_duel_run", 10, 236, "Duel -- knock your partner out, or yield (mp_duel_yield)", 1.8) end
+        if (now - D.checkAt) < 0.5 then return end
+        D.checkAt = now
+        local mounted, talking, danger = false, false, false
+        pcall(function() mounted = player.human:IsMounted() == true end)
+        pcall(function() talking = player.human:IsInDialog() == true end)
+        pcall(function() danger = player.soul:IsInCombatDanger() == true end)
+        local scene = KCD2MP.w170 ~= nil and (tonumber(KCD2MP.w170.sceneRunning) or 0) > 0
+        if danger then D.dangerSince = D.dangerSince or now else D.dangerSince = nil end
+        if not D.loggedState or (now - D.loggedState) >= 5 then
+            D.loggedState = now
+            local f = d_figure(D.partner, 60)
+            mp_log(string.format("W226-PDUEL watch id=%.0f dist=%s danger=%s mounted=%s talk=%s scene=%s", D.id, f and string.format("%.1f", f.d) or "?",
+                tostring(danger), tostring(mounted), tostring(talking), tostring(scene)))
+        end
+        if talking then return d_stop("talk") end
+        if scene then return d_stop("scene") end
+        if mounted then return d_stop("mounted") end
+        if W226.duelDangerStops ~= false and D.dangerSince and (now - D.dangerSince) >= 1.0 then return d_stop("fight") end
+        local f = d_figure(D.partner, LEAVE_RANGE + 40)
+        if f and f.d > LEAVE_RANGE then return d_stop("apart") end
+    end
+
+    -- A load: nothing of a duel outlives it (the agent ends it without writing over the save's own health).
+    function KCD2MP_W226DuelOnLoad()
+        d_prompt_hide()
+        if D.phase == "running" then
+            mp_log(string.format("W226-PDUEL a load during duel id=%.0f: the duel is off", D.id))
+            KCD2MP_EmitEvent("w226_dstop", "load")
+        end
+        if D.lockHeld then d_lock(false) end
+        D.waiting = nil
+    end
+
+    -- The agent: the prompt's text file (written at connect). Once per game run (the engine refuses a key it already has).
+    function KCD2MP_W226DuelLoadLoc(path)
+        path = tostring(path or "")
+        if path ~= "Mods/kdcmp/Localization/kct_duel.xml" then mp_log("W226-PDUEL refused a path: " .. path); return false end
+        if D.loc then return true end
+        local ok, err = pcall(System.LoadLocalizationXml, path)
+        D.loc = ok
+        mp_log("W226-PDUEL the challenge's text loaded ok=" .. tostring(ok) .. (ok and "" or (" " .. tostring(err))))
+        return ok
+    end
+
+    -- The figure's interaction line (called from the GetActions wrapper WO-203B installed on the NPC classes): one more line on a
+    -- partner's figure, in the talk prompt's place -- a figure has no conversation of its own. Only while a challenge is possible.
+    function KCD2MP_W226DuelAction(self, user, firstFast, out)
+        if not D.loc or D.phase ~= "idle" or type(out) ~= "table" then return false end
+        if not KCD2MP_W226On("w226_pduel") or D.hostOn == false then return false end
+        local nm = self.GetName and self:GetName() or ""
+        if not tostring(nm):match("^kcd2mp_%d+$") then return false end
+        if d_whynot() then return false end
+        local near = false
+        for _, f in ipairs(d_figures(ASK_RANGE)) do if f.id == self.id and f.front then near = true end end
+        if not near then return false end
+        D.stats.prompts_shown = D.stats.prompts_shown + 1
+        return AddInteractorAction(out, firstFast, Action():hint("@ui_hud_kct_duel"):action("talk"):uiOrder(0)
+            :func(KCD2MP_W226DuelPrompt):interaction(inr_talk):enabled(true)) == true
+    end
+
+    function KCD2MP_W226DuelStatus()
+        local s = D.stats
+        mp_log(string.format("W226-PDUEL status switch=%s host=%s phase=%s id=%.0f partner=%s text=%s lock=%s asks=%d asked=%d prompts=%d runs=%d ends=%d stops=%d refused=%d lines_shown=%d",
+            KCD2MP_W226On("w226_pduel") and "on" or "off", D.hostOn == nil and "?" or (D.hostOn and "on" or "off"), D.phase, D.id, tostring(D.partner),
+            D.loc and "loaded" or "no", D.lockHeld and "held" or "no", s.asks, s.asked, s.prompts, s.runs, s.ends, s.stops, s.refused, s.prompts_shown))
+        KCD2MP_EmitEvent("w226_status", "")
+        return true
+    end
+
+    System.AddCCommand("mp_duel", "KCD2MP_W226DuelAsk(\"console\")", "WO-226: challenge the partner in front of you (within 4 m) to a duel -- to a knockout or a yield, nobody dies")
+    System.AddCCommand("mp_duel_yield", "KCD2MP_W226DuelYield()", "WO-226: yield the duel you are in")
+    System.AddCCommand("mp_duel_yes", "KCD2MP_W226DuelYesNo(true)", "WO-226: accept your partner's challenge (same as F11)")
+    System.AddCCommand("mp_duel_no", "KCD2MP_W226DuelYesNo(false)", "WO-226: decline your partner's challenge (same as F12)")
+    System.AddCCommand("mp_duel_status", "KCD2MP_W226DuelStatus()", "WO-226: the duel's state and counts")
 end
 
 -- ===== WO-217 C / D: a body's loot is live for both; stolen is stolen for both =====

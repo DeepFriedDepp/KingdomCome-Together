@@ -172,6 +172,10 @@ class Game:
             log(self.test, 'REFUSED aim: no game window rect -- all input stopped')
             raise NotFocused('no game window rect')
         cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+        # WO-226 (two game windows driven in turn): the game that was clicked last keeps the cursor confined to its own window, so the
+        # cursor never reached this one and the button went to the other game (the foreground flipped to it between a button's down
+        # and its up, 53 times in a row). The confinement is lifted first -- a write, nothing is read.
+        user32.ClipCursor(None)
         user32.SetCursorPos(cx, cy)
         # the window under that point must be the game's own (a dialog of anything else on top = no input at all)
         user32.WindowFromPoint.restype = wt.HWND

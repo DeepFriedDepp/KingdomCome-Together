@@ -62,6 +62,16 @@ bool guard_applied();
 // player is bleeding, poisoned or starving.
 void note_pvp_hit(bool unarmed, uint8_t attackerGhost);
 
+// WO-226 Phase 3, a duel between the two players (main thread, the pipe's dispatch). While one runs the player's floor is always
+// a knockout where he stands -- never a death, a grave or a wake elsewhere -- and he wakes with the health and stamina he had at
+// duel_start. duel_end: the knocked-out player's wake gives them back by itself (2); the other player gets them back here with the
+// game's own bleeding cure and remove_injuries (3; -1 a write failed); 1 = ended, nothing given back; 0 = none ran.
+bool duel_start(float* hp, float* st);
+int duel_end(bool giveBack, float* hp, float* st);
+bool duel_running();
+bool duel_down();
+void duel_counts(uint32_t* floors, uint32_t* gaveBack);
+
 // WO-114 Phase 2: the other player's position and the leash's warning distance
 // (the agent, about once a second; pipe 0x20). A death then wakes at the spot
 // nearest that player within `radius`, at least 100 m from the death and not

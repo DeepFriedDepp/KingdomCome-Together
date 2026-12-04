@@ -128,7 +128,7 @@ public partial class GameBridge
             Interlocked.Increment(ref _w160Released);
         }
         // WO-211 C.1: never a placement into the very seat the hand-over released this copy from a moment ago (the two never fight)
-        if (!avatar && !release && Wo211ReseatHeld(name, a)) return null;
+        if (!avatar && !release && Wo211ReseatHeld(name, a)) { Wo226RetryHeldBack(name, a); return null; }
         bool? known = await _combat.Wo141ApplyAsync(name, a);
         _w160Given[name] = a;
         if (changed && !avatar)

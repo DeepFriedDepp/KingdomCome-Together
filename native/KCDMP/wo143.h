@@ -60,4 +60,12 @@ bool activity_locomotion(uint32_t eid);
 // the copy's owner holds the full body meanwhile.
 bool shot_in_flight(uint32_t eid);
 
+// WO-226 Phase 2 (main thread): the game's own NPC-state request on this body with no extra action -- its search state (what
+// wo141::x::prepare_request fills: the activity WO-141 holds for it, and its tools) is the state asked for. The planner works it out
+// over the body's own updates (a walk to the object, the way in, the loop), unlike the load's fast-forward. Returns the request's id,
+// negative when it was not made (why says so).
+int request_plain(const char* name, char* why, size_t whyN);
+void set_request_trace(bool on);   // WO-226 research (main thread): the next requests log their search state before and after
+void set_request_refill(bool on);  // WO-226 Phase 2 (main thread; set, one request, cleared): the order is written after the request call
+
 } // namespace kcdmp::wo143

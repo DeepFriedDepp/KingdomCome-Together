@@ -323,13 +323,16 @@ public partial class GameBridge
             byte seen = s?.Seen ?? Wo167Rules.SeenOff;
             if (seen == Wo167Rules.SeenInstalled)
             {
-                Interlocked.Increment(ref _w167Shown);
+                if (!Wo226SwingNotThisScreens(npc, true)) Interlocked.Increment(ref _w167Shown);   // WO-226 field fix 3: one out of sight is counted apart
                 // WO-202 desync scorecard: the host's swing to this copy's: the one-way delay plus the wait for the copy's animation
                 if (W202("desync_score") && s is { } si)
                     Console.WriteLine(FormattableString.Invariant($"WO202-SWING npc={npc} row={rowGuid} delay_ms={Wo161Rules.OneWayMs(_clockRttMedianMs) + si.WaitMs} wait_ms={si.WaitMs}"));
                 return;
             }
             if (seen != Wo167Rules.SeenNoAnim) { Interlocked.Increment(ref _w167ShownUnknown); return; }   // off / none / still pending: as 0.48.2
+            // WO-226 field fix 3: a swing by a copy out of this player's sight (or dead here) is not one this screen failed to show --
+            // its row is taken out the same way, it is counted apart
+            if (Wo226SwingNotThisScreens(npc, false)) { if (_w161Played.TryGetValue(npc, out var plFar)) plFar.Retract(playedAt); Wo161NoteRowRefused(npc, Wo167Rules.ReasonNoAnim); return; }
             long n = Interlocked.Increment(ref _w167NoAnim);
             bool taken = _w161Played.TryGetValue(npc, out var pl) && pl.Retract(playedAt);
             Wo161NoteRowRefused(npc, Wo167Rules.ReasonNoAnim);

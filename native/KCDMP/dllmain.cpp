@@ -48,6 +48,7 @@
 
 #include <windows.h>
 #include "wo218.h"
+#include "wo226.h"
 
 // WO-218 B.2 (main_budget): a research file probe (a line dropped into its kcdmp-<x>.txt runs it) looks at its file every 2 s, not every
 // frame -- each opened and read a file on the main thread every frame (40-65 us in MAIN-COST). Off: every frame, as before.
@@ -222,6 +223,7 @@ DWORD WINAPI plugin_main(LPVOID) {
     // RequestStateChange capture gate is patched here, off the main thread).
     // Fails closed per piece (WO143-BUILD).
     kcdmp::wo143::install();
+    kcdmp::wo226::sched_install();   // WO-226, field fix 5: the gate at the scheduler's own update (a woken copy's own plan is not run). Fails closed (W226-SCHED).
     // WO-178 C1: the hostility answer for the local player's own fight (the combat RPG's test, a detour through the prologue registry).
     // Fails closed (WO178-HOOK not armed); off the main thread for the same reason as the gates above.
     kcdmp::wo178::install();

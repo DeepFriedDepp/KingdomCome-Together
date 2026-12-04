@@ -695,6 +695,7 @@ public partial class GameBridge
         Console.WriteLine(FormattableString.Invariant(
             $"MP-JOIN host: resume join=0x{j.JoinId:x8} reason={reason} paused_s={pausedS:F1} phase_at_end={j.Phase}{(abortReason != 0 ? $" abort_sent={Protocol.JoinAbortName(abortReason)}" : "")}"));
         Wo202NoteEvent(FormattableString.Invariant($"the join's hold ended ({reason}, {pausedS:F0} s)"));
+        if (reason == "ready") Wo226JoinerInTheWorld();
         lock (_joinGate) if (ReferenceEquals(_hostJoin, j)) _hostJoin = null;
         j.Cts.Dispose();
     }

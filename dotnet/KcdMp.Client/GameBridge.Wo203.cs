@@ -104,6 +104,8 @@ public partial class GameBridge
                 Wo214OnFigureHand(src, m); break;
             case Protocol.W203Stealth:   // WO-223 B
                 Wo223OnStealth(src, m); break;
+            case Protocol.W203PlayerDuel:   // WO-226 Phase 3
+                Wo226DuelOnFrame(src, m); break;
             case Pr11W203WornAsk: case Pr11W203DuelRelease:   // PR11 32: NPC worn sets asked for, a partner's duel NPC taken back
             case Pr11W203DuelOver:                            // PR11 33: a joiner's duel ended (his copy is the stream's again)
                 Pr11OnSideFrame(src, m); break;

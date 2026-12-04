@@ -24,6 +24,7 @@
 #include "wo210_rules.h"
 #include "wo223.h"
 #include "wo224.h"
+#include "wo226.h"
 #include "wo224_rules.h"
 #include <windows.h>
 #include <algorithm>
@@ -77,11 +78,11 @@ std::string who(uint32_t eid) {
 // ---- A, the host: each NPC near a player, its opponent (op 136) -----------------------------------------------------------------
 // The NPCs within the owner stream's radius of the local player or a partner's figure (the list walked once a second); per body its combat
 // model's opponent (motion's read, read-only), sent when it changed and again every kOppResendS while it has one.
-struct HostOpp { uint8_t kind = kHostNone; uint32_t opp = 0; double sentAt = -1e9; bool told = false; };
+struct HostOpp { uint8_t kind = kHostNone; uint32_t opp = 0; double sentAt = -1e9; bool told = false; double cmOffSince = -1; bool overTold = false; };
 std::unordered_map<uint32_t, HostOpp> g_hostOpp;   // main thread
 std::vector<uint32_t> g_list;
 double g_listAt = -1e9;
-std::atomic<uint32_t> c_oppReads{0}, c_oppOut{0}, c_oppChanges{0};
+std::atomic<uint32_t> c_oppReads{0}, c_oppOut{0}, c_oppChanges{0}, c_fightOver{0};
 
 void host_list(double now) {
     if (now - g_listAt < 1.0) return;
@@ -125,9 +126,24 @@ uint8_t op_opp_read(const uint8_t* body, size_t len, uint8_t* out, size_t cap, s
         if (nl == 0 || nl > 63) continue;
         motion::ModelRead m{};
         c_oppReads.fetch_add(1);
-        const uint32_t opp = motion::read_model(eid, &m) && m.hasModel ? m.opponentEid : 0;
-        const uint8_t kind = host_kind(opp, me, opp != 0 && motion::is_avatar_eid(opp));
+        uint32_t opp = motion::read_model(eid, &m) && m.hasModel ? m.opponentEid : 0;
         HostOpp& h = g_hostOpp[eid];
+        // WO-226 field fix 2 (mp_w226_fight_over): an NPC whose fight is over keeps its last opponent in its combat model. The field
+        // (0.65.6): a mason who lost a fist fight to the joiner stood wounded, out of combat mode, its model still naming his figure --
+        // told as "fights him", its copy held in combat on the joiner for 34 s (all of that session's 9 % "not aimed at him"). An NPC
+        // out of combat mode for a second has no opponent to tell.
+        if (opp && wo226::on(wo226::kBitFightOver) && (m.valid & motion::kMvCombatMode) && !m.combatMode) {
+            if (h.cmOffSince < 0) h.cmOffSince = now;
+            if (now - h.cmOffSince >= 1.0) {
+                if (!h.overTold) {
+                    h.overTold = true;
+                    const uint32_t k = c_fightOver.fetch_add(1) + 1;
+                    if (k <= 200 || k % 50 == 0) logf("W226-OVER host npc=%s out of combat mode for 1 s, its model still names %s: told as fighting nobody [n=%u]", nm, who(opp).c_str(), k);
+                }
+                opp = 0;
+            }
+        } else { h.cmOffSince = -1; h.overTold = false; }
+        const uint8_t kind = host_kind(opp, me, opp != 0 && motion::is_avatar_eid(opp));
         const bool changed = !h.told || h.kind != kind || h.opp != opp;
         if (!h.told && kind == kHostNone) { h.told = true; continue; }   // a body that never fought: nothing to tell
         if (!opp_send_due(changed, now - h.sentAt, kind)) continue;
@@ -1051,10 +1067,10 @@ bool paired_engine(uint32_t copy, uint32_t frag) {
 int status(char* out, int n) {
     const uint32_t s = c_samples.load(), m = c_match.load();
     const uint32_t ts = c_twinSamples.load(), tm = c_twinMatch.load();
-    return std::snprintf(out, static_cast<size_t>(n), "w209 bits=0x%X twin_off=0x%X configured=%d | opp host reads=%u out=%u changes=%u | mirror off-samples=%u off-match=%u (%.1f %%) | mirror copies=%zu in=%u bad=%u "
+    return std::snprintf(out, static_cast<size_t>(n), "w209 bits=0x%X twin_off=0x%X configured=%d | opp host reads=%u out=%u changes=%u fight_over=%u | mirror off-samples=%u off-match=%u (%.1f %%) | mirror copies=%zu in=%u bad=%u "
                          "samples=%u match=%u (%.1f %%) engaged=%u combat_held=%u engage_refused=%u cleared=%u follows=%u follow_p50=%.0f ms follow_p90=%.0f ms | "
                          "ai_attack %s calls=%u started=%u refused=%u not_hostile=%u out_of_fight=%u retried=%u retry_lapsed=%u row_await_mirror=%u row_not_held=%u faults=%u landed=%u missed=%u none=%u lock_on=%u/%u | paired start=%u start_refused=%u move=%u move_refused=%u held=%u",
-                         g_bits.load(), twin_off(), g_configured.load() ? 1 : 0, c_oppReads.load(), c_oppOut.load(), c_oppChanges.load(), ts, tm, ts ? 100.0 * tm / ts : 0.0, g_mirror.size(),
+                         g_bits.load(), twin_off(), g_configured.load() ? 1 : 0, c_oppReads.load(), c_oppOut.load(), c_oppChanges.load(), c_fightOver.load(), ts, tm, ts ? 100.0 * tm / ts : 0.0, g_mirror.size(),
                          c_in.load(), c_bad.load(), s, m, s ? 100.0 * m / s : 0.0, c_engaged.load(), c_combatHeld.load(), c_engageRefused.load(), c_cleared.load(), c_follows.load(),
                          follow_p(0.5), follow_p(0.9), g_aiAttackState == 1 ? "found" : g_aiAttackState ? "NOT-found" : "unresolved", c_aiCalls.load(),
                          c_aiStarted.load(), c_aiRefused.load(), c_aiNotHostile.load(), c_aiOutOfFight.load(), c_aiRetried.load(), c_aiRetryLapsed.load(), c_rowAwaitMirror.load(), c_rowNotHeld.load(), c_aiFault.load(), c_aiLanded.load(), c_aiMissed.load(), c_aiNone.load(), c_lockOn.load(), c_lockSamples.load(), c_pairStart.load(),

@@ -14,6 +14,7 @@
 #include "wo197.h"
 #include "wo200.h"
 #include "wo143_rules.h"
+#include "wo143.h"
 #include "npcstate.h"
 #include "anchors.h"
 #include "combat_swing.h"
@@ -259,6 +260,7 @@ std::atomic<uint64_t> c_equipKept{0};
 //       13 solo bodies with no error and every shop kept
 std::atomic<int> g_loadedMode{4};
 bool g_orderExecDirect = false;   // WO-225 Phase 2 (main thread): the order's execute is called directly (not under the fault guard)
+int g_workTools = 0;              // WO-226 Phase 2 (main thread): a plain request's search state for the work order: 1 the tools ride (a seated body too), 2 none
 bool g_orderEmptyHands = false;   // WO-225 Phase 2 (main thread): this build asks for empty hands (a bowl left from a frozen dinner)
 // WO-160 (wake): a copy shown awake whose state still holds the game's sleep undress is placed from a cleared state with no
 // equipment element (wo141_rules.h, sleep_outfit_text); research verb `wake 0|1`
@@ -491,6 +493,12 @@ bool read_hands(uint32_t eid, KH::Hands* out) {
 
 using NeedItemFn = void (*)(const char* name, const KH::ClassId& cls);
 NeedItemFn g_needItem = nullptr;
+uint64_t g_handOverride[2] = {0, 0};   // WO-226 research (main thread, set and cleared around one order): items named beside the body's own
+// WO-226 Phase 2 (main thread, set and cleared around one order): a hand is asked for as the game's own work nodes ask it -- the item's
+// CLASS (C_HandContentElementRequired +0x50, its text "Req item class <guid> <name>"), no item named, and the object use's own hand
+// items left invalid; the planner then finds the tool itself (the fence mender's hammer, the eater's spoon: the host's capture).
+bool g_handByClass = false;
+constexpr size_t kHandReqClass = 0x50;
 // WO-143: told after every apply that carried tools (a paused copy's NPC state
 // then settles the take under WO-143's tick)
 using HandAppliedFn = void (*)(uint32_t eid);
@@ -562,7 +570,22 @@ uint8_t build_loaded(uint32_t eid, const R::Activity& want, const KH::Hands* han
         SharedPtr* el[2] = {&hl, &hr};
         for (int i = 0; i < 2; ++i) {
             if (want2[i]->empty()) continue;
-            const uint64_t iw = own_item_of_class(eid, *want2[i]);
+            if (g_handByClass) {
+                if (!sp_create(g_tHandReq, g_vftHandReq, el[i])) continue;
+                uint64_t g2[2]{};
+                std::memcpy(g2, want2[i]->b, 16);
+                wr64(el[i]->p, kHandReqClass, g2[0]);
+                wr64(el[i]->p, kHandReqClass + 8, g2[1]);
+                wr8(el[i]->p, kHandType, i == 0 ? KH::kHandLeft : KH::kHandRight);
+                continue;                                  // handW stays 0: the object use names no tool
+            }
+            uint64_t iw = 0;
+            for (const uint64_t ov : g_handOverride) {   // WO-226 research: an item of this class named for this one build
+                uint8_t c16[16]{};
+                void* item = ov ? actions::item_by_wuid(ov) : nullptr;
+                if (item && actions::item_class_id(item, c16) && !std::memcmp(c16, want2[i]->b, 16)) iw = ov;
+            }
+            if (!iw) iw = own_item_of_class(eid, *want2[i]);
             if (!iw) {
                 if (missing) (i == 0 ? missing->left : missing->right) = *want2[i];
                 if (g_needItem && name) g_needItem(name, *want2[i]);
@@ -1472,6 +1495,169 @@ int order_apply(const char* name, bool stand) {
              emptyHands ? " (again with empty hands)" : "", applied_name(r), res, k);
     return r == kApOk ? static_cast<int>(res) : 0;
 }
+int order_work(const char* name, bool request, bool tools, char* text, size_t n, bool handsOnly) {
+    if (text && n) text[0] = 0;
+    if (!name || !*name || !g_applyArmed) return -1;
+    auto it = g_desired.find(lower(name));
+    void* e = entity_by_name(name);
+    const uint32_t eid = e ? engine::entity_id(e) : 0;
+    if (!eid || it == g_desired.end()) { if (text && n) std::snprintf(text, n, "no activity known for it here"); return -1; }
+    Desired& d = it->second;
+    R::Activity want = R::normalised(d.a);
+    if (handsOnly) {   // the tools alone: the body's own activity as it is now (a work the planner has no way into here is not asked again)
+        R::Activity cur;
+        if (!read_activity(eid, &cur)) { if (text && n) std::snprintf(text, n, "its own state is not read"); return -1; }
+        want = R::normalised(cur);
+    }
+    const bool useTools = tools && g_handsArmed && d.handsSet && !d.hands.empty();
+    KH::Hands missing;
+    int res = -1;
+    char why[128] = "";
+    if (!request) {
+        uint8_t r8 = 0;
+        struct Direct { Direct() { g_orderExecDirect = true; } ~Direct() { g_orderExecDirect = false; } } direct;
+        // the order's hands are the host NPC's, exactly: a hand it holds nothing in is emptied (the planner's own putting away)
+        const bool exact = tools && g_handsArmed && d.handsSet;
+        g_orderEmptyHands = exact;
+        const uint8_t r = apply_now(eid, want, &r8, useTools ? &d.hands : nullptr, name, &missing);
+        g_orderEmptyHands = false;
+        res = r == kApOk ? static_cast<int>(r8) : -10 - static_cast<int>(r);
+        if (r != kApOk) std::snprintf(why, sizeof why, " (%s)", applied_name(r));
+    } else {
+        g_workTools = useTools ? 1 : 2;
+        char w2[100] = "";
+        res = wo143::request_plain(name, w2, sizeof w2);
+        g_workTools = 0;
+        if (w2[0]) std::snprintf(why, sizeof why, " (%s)", w2);
+        if (useTools) {   // what the copy does not own of them (the request went without it)
+            if (!d.hands.left.empty() && !own_item_of_class(eid, d.hands.left)) missing.left = d.hands.left;
+            if (!d.hands.right.empty() && !own_item_of_class(eid, d.hands.right)) missing.right = d.hands.right;
+        }
+    }
+    g_neutralMark.erase(lower(name));
+    if (text && n)
+        std::snprintf(text, n, "%s%s%s%s -> %s %d%s", describe(want).c_str(), useTools ? hands_text(d.hands).c_str() : (tools ? " (the host's NPC holds no tool)" : " (no tools asked)"),
+                      missing.empty() ? "" : " NOT OWNED by the copy:", missing.empty() ? "" : hands_text(missing).c_str(),
+                      request ? "the game's own request, id" : "the load's fast-forward, exec", res, why);
+    return res;
+}
+bool desired_work(const char* name, char* unstanceName, size_t n, uint64_t* obj, int* stance) {
+    if (unstanceName && n) unstanceName[0] = 0;
+    if (obj) *obj = 0;
+    if (stance) *stance = 0;
+    if (!name || !*name) return false;
+    auto it = g_desired.find(lower(name));
+    if (it == g_desired.end()) return false;
+    const R::Activity a = R::normalised(it->second.a);
+    if (a.unstance == R::kNoUnstance || a.cart) return false;
+    char buf[96];
+    if (unstanceName && n) std::snprintf(unstanceName, n, "%s", x::unstance_label(a.unstance, buf, sizeof buf));
+    if (obj) *obj = a.unstanceObj ? a.unstanceObj : a.stanceObj;
+    if (stance) *stance = a.stance == R::kSitting ? 1 : a.stance == R::kLying ? 2 : 0;
+    return true;
+}
+void set_hand_override(uint64_t a, uint64_t b) { g_handOverride[0] = a; g_handOverride[1] = b; }
+void set_hand_by_class(bool on) { g_handByClass = on; }
+int set_loaded_mode(int m) { const int was = g_loadedMode.load(); g_loadedMode = m; return was; }
+int work_tools(const char* name) {
+    if (!name || !*name || !g_handsArmed) return 0;
+    auto it = g_desired.find(lower(name));
+    void* e = entity_by_name(name);
+    const uint32_t eid = e ? engine::entity_id(e) : 0;
+    if (!eid || it == g_desired.end()) return 0;
+    const Desired& d = it->second;
+    if (!d.handsSet || d.hands.empty()) return 0;
+    int r = 1;
+    const KH::ClassId* w[2] = {&d.hands.left, &d.hands.right};
+    for (const KH::ClassId* c : w) {
+        if (c->empty() || own_item_of_class(eid, *c)) continue;
+        r = 2;
+        if (g_needItem) g_needItem(name, *c);
+    }
+    return r;
+}
+int work_hands_match(const char* name) {
+    if (!name || !*name || !g_handsArmed) return -1;
+    auto it = g_desired.find(lower(name));
+    void* e = entity_by_name(name);
+    const uint32_t eid = e ? engine::entity_id(e) : 0;
+    if (!eid || it == g_desired.end() || !it->second.handsSet) return -1;
+    KH::Hands cur;
+    if (!read_hands(eid, &cur)) return -1;
+    return cur == it->second.hands ? 1 : 0;
+}
+// WO-226 field fix 4 (main thread, on demand). A seat's object travels as its ENTITY (a bench), and a bench has a smart object per
+// place: the loaded state the order builds names the entity's first place, while the copy's own brain sits on the place its own guest
+// link names (the 0.65.6 scoreboard's joiner: current "smartObject" WUID 181E, loaded "smartObject2" WUID 13E of one bench). The engine
+// then gives the load up some updates later ("Execution of N actions from load couldn't reach the loaded state", ForceIdleState clears
+// 'sitting') and the seated copy stands. Here the loaded state's own stance element (ours: build_loaded made it) takes the place the
+// copy took. 1 = taken, 0 = nothing to do, -1 = not readable.
+int adopt_own_seat(const char* name, char* text, size_t n) {
+    if (text && n) text[0] = 0;
+    if (!name || !*name || !g_applyArmed) return -1;
+    void* e = entity_by_name(name);
+    const uint32_t eid = e ? engine::entity_id(e) : 0;
+    void* ctx = eid ? ctx_of_eid(eid) : nullptr;
+    Raw r;
+    if (!ctx || !read_raw(ctx, &r)) return -1;
+    if (!r.stance || !wuid_valid(r.sObj)) return 0;
+    void* loaded = static_cast<char*>(ctx) + kCtxLoaded;
+    if (!is_a(loaded, g_vftRequired)) return -1;
+    void* lb = nullptr; void* le = nullptr; void* el = nullptr;
+    if (!rd(loaded, kStateElemsB, &lb) || !rd(loaded, kStateElemsE, &le) || !lb || lb == le) return -1;
+    if (!rd(lb, 0, &el) || !el || !is_a(el, g_vftStanceReq)) return 0;
+    uint32_t lid = 0; uint64_t lw = 0;
+    if (!rd32(el, kElId, &lid) || !rd64(el, kElObj, &lw)) return -1;
+    if (lid != r.stance || lw == r.sObj || !wuid_valid(lw)) return 0;
+    void* a = entity_of_wuid(lw); void* b = entity_of_wuid(r.sObj);
+    if (!a || !b) return -1;
+    float pa[3]{}, pb[3]{};
+    float d = 0.0f;
+    if (a != b) {
+        if (!engine::entity_world_pos(a, pa) || !engine::entity_world_pos(b, pb)) return -1;
+        d = std::sqrt((pa[0] - pb[0]) * (pa[0] - pb[0]) + (pa[1] - pb[1]) * (pa[1] - pb[1]) + (pa[2] - pb[2]) * (pa[2] - pb[2]));
+        if (d > 1.5f) { if (text && n) std::snprintf(text, n, "its own seat is another object %.1f m from the order's", d); return 0; }
+    }
+    if (!wr64(el, kElObj, r.sObj)) return -1;
+    if (text && n) std::snprintf(text, n, "%s (place %llX, the order's %llX)", a == b ? "another place of the same furniture" : "the next seat",
+                                 static_cast<unsigned long long>(r.sObj), static_cast<unsigned long long>(lw));
+    return 1;
+}
+bool own_state_text(uint32_t eid, char* out, size_t n) {
+    if (!out || !n) return false;
+    out[0] = 0;
+    void* ctx = ctx_of_eid(eid);
+    if (!ctx) return false;
+    std::snprintf(out, n, "%s", state_text(static_cast<char*>(ctx) + kCtxCurrent).c_str());
+    return true;
+}
+bool loaded_state_text(uint32_t eid, char* out, size_t n) {
+    if (!out || !n) return false;
+    out[0] = 0;
+    void* ctx = ctx_of_eid(eid);
+    if (!ctx) return false;
+    std::snprintf(out, n, "%s", state_text(static_cast<char*>(ctx) + kCtxLoaded).c_str());
+    return true;
+}
+bool own_work(uint32_t eid, char* unstanceName, size_t n, uint64_t* obj) {
+    if (unstanceName && n) unstanceName[0] = 0;
+    if (obj) *obj = 0;
+    R::Activity cur;
+    if (!eid || !read_activity(eid, &cur)) return false;
+    const R::Activity a = R::normalised(cur);
+    if (a.unstance == R::kNoUnstance) return false;
+    char buf[96];
+    if (unstanceName && n) std::snprintf(unstanceName, n, "%s", x::unstance_label(a.unstance, buf, sizeof buf));
+    if (obj) *obj = a.unstanceObj ? a.unstanceObj : a.stanceObj;
+    return true;
+}
+void own_hands_short(uint32_t eid, char* left, char* right) {
+    left[0] = '-'; left[1] = 0; right[0] = '-'; right[1] = 0;
+    KH::Hands h;
+    if (!eid || !read_hands(eid, &h)) return;
+    if (!h.left.empty()) std::snprintf(left, 9, "%s", class_text(h.left).c_str());
+    if (!h.right.empty()) std::snprintf(right, 9, "%s", class_text(h.right).c_str());
+}
 void reapply_now(const char* name) {
     if (!name || !*name) return;
     auto it = g_desired.find(lower(name));
@@ -1591,13 +1777,18 @@ bool prepare_request(uint32_t eid, std::string* kept) {
     const Desired* d = nullptr;
     for (const auto& kv : g_desired) if (kv.second.eid == eid) { d = &kv.second; break; }
     R::Activity a; KH::Hands h; bool useHands = false;
-    if (d) { a = d->a; useHands = hands_ride(*d); if (useHands) h = d->hands; }
+    if (d) {
+        a = d->a;
+        useHands = g_workTools == 1 ? (g_handsArmed && d->handsSet && !d->hands.empty()) : g_workTools == 2 ? false : hands_ride(*d);
+        if (useHands) h = d->hands;
+    }
     else {
         if (!read_activity(eid, &a)) return false;
         useHands = g_handsArmed && read_hands(eid, &h) && !h.empty();
     }
     void* ctx = nullptr;
-    if (build_loaded(eid, a, useHands ? &h : nullptr, nullptr, nullptr, &ctx) != kApOk) return false;
+    // the work order's tools: one the copy does not own is asked of the mod (a temporary one), as the reconcile asks
+    if (build_loaded(eid, a, useHands ? &h : nullptr, g_workTools == 1 && d ? d->name.c_str() : nullptr, nullptr, &ctx) != kApOk) return false;
     if (kept) *kept = describe(a) + (useHands ? hands_text(h) : std::string());
     return true;
 }

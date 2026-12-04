@@ -90,14 +90,17 @@ public partial class GameBridge
         {
             while (!ct.IsCancellationRequested)
             {
-                await Task.Delay(1000, ct);
+                await Task.Delay(_w226OutfitBacklog ? 300 : 1000, ct);   // WO-226: a full read means more wait -- the next one sooner
+                _w226OutfitBacklog = false;
                 if (!W137Host || !W216On("outfits")) continue;
                 var peers = Wo134Peers();
-                if (peers.Count == 0) continue;
+                if (peers.Count == 0) { _w226OutfitPeers.Clear(); continue; }
                 try
                 {
-                    var r = await _combat.Wo163Async(Protocol.Wo216OpOutfitRead, [12]);
+                    byte ask = Wo226OutfitAsk(peers);
+                    var r = await _combat.Wo163Async(Protocol.Wo216OpOutfitRead, [ask]);
                     if (r is not { Ok: true } rr || rr.Payload.Length < 1 || rr.Payload[0] == 0) continue;
+                    _w226OutfitBacklog = rr.Payload[0] >= (ask & 0x7F);
                     foreach (var (name, worn) in Wo216Rules.ReadOutfits(rr.Payload))
                     {
                         var row = new ExtraRow { Name = name, Worn = worn };
@@ -112,12 +115,13 @@ public partial class GameBridge
     }
 
     /// <summary>The joiner: the host NPC's worn set -- the copy takes what it lacks and takes off what the host's does not wear.</summary>
-    private async Task Wo216OnOutfitAsync(ExtraRow r)
+    private async Task Wo216OnOutfitAsync(ExtraRow r, bool again = false)
     {
-        Interlocked.Increment(ref _w216OutfitsIn);
+        if (!again) Interlocked.Increment(ref _w216OutfitsIn);
         if (!W137Joiner || !W216On("outfits")) return;
+        if (!again) Wo226NoteOutfit(r);   // WO-226 field fix 1: the host's set is kept -- a copy that appears later, or changes its own clothes, is checked again
         var mine = await Wo216OutfitOfAsync(r.Name);
-        if (mine is null) return;   // no such copy here
+        if (mine is null) { Wo226OutfitNotHere(r.Name); return; }   // no such copy here (yet)
         var (add, rem) = Wo216Rules.OutfitDiff(r.Worn, mine);
         if (add.Count == 0 && rem.Count == 0) { Interlocked.Increment(ref _w216DressMatched); Interlocked.Increment(ref _w216DressChecked); return; }
         Interlocked.Increment(ref _w216Dressed);

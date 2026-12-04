@@ -2535,6 +2535,22 @@ public sealed partial class CombatPipe : IAsyncDisposable
     private async Task<(byte[]? Body, PipeReason Fail)> SendAndAwaitAsync(
         byte type, byte[] payload, byte wantType, CancellationToken ct)
     {
+        // WO-226 field fix 7: a handler that asked for its waits to be summed (the activity lane's rows) gets this request's whole time
+        var flow = Wo207Trace.Flow.Value;
+        if (flow is null) return await SendAndAwaitCoreAsync(type, payload, wantType, ct);
+        long f0 = Environment.TickCount64;
+        try { return await SendAndAwaitCoreAsync(type, payload, wantType, ct); }
+        finally
+        {
+            long dt = Environment.TickCount64 - f0;
+            Interlocked.Add(ref flow[1], dt); Interlocked.Increment(ref flow[3]);
+            if (dt > Interlocked.Read(ref flow[4])) { Interlocked.Exchange(ref flow[4], dt); Interlocked.Exchange(ref flow[5], (type << 8) | (payload.Length > 0 ? payload[0] : 0)); }
+        }
+    }
+
+    private async Task<(byte[]? Body, PipeReason Fail)> SendAndAwaitCoreAsync(
+        byte type, byte[] payload, byte wantType, CancellationToken ct)
+    {
         if (Wo210PipeBlock.Blocks(type, type == Wo163 && payload.Length > 0 ? payload[0] : -1)) return (null, PipeReason.NotConnected);   // WO-210 H.3's bisect only
         if (!await EnsureConnectedAsync(ct)) return (null, PipeReason.NotConnected);
         if (UseBatch(type)) return await BatchSendAsync(type, payload, wantType, ct);   // WO-218 A.1: one round trip for every waiting request

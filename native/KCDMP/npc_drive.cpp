@@ -5,6 +5,7 @@
 #include "wo202_rules.h"
 #include "npc_drive.h"
 #include "wo225.h"
+#include "carry_out.h"
 #include "wo216.h"
 #include "wo217.h"
 #include "wo187.h"
@@ -1483,7 +1484,8 @@ void tick() {
             const RingSample& ns = s.ring[s.n - 1];
             const bool haveCur = read_pos(e, cur);
             const float offM = haveCur ? std::sqrt((cur[0] - ns.x) * (cur[0] - ns.x) + (cur[1] - ns.y) * (cur[1] - ns.y)) : 0.0f;
-            const bool drifted = haveCur && wo209rules::activity_drifted(offM);
+            // WO-226 Phase 2: a copy walking for its work order (the planner fetches its tool) is not drifting; the order's timeout bounds it
+            const bool drifted = haveCur && wo209rules::activity_drifted(offM) && !carryout::work_walk(p.eid);
             // WO-223 C (w223_copy_target): a copy in the local player's fight is never held at the seat its host NPC has left. The
             // drift rule above waits for 4 m: a camp bandit that stood up and fought the joiner 3 m from its seat left its copy
             // seated for 17 s -- every attack of the copy refused, every blow the host's guess. In his fight, off its host NPC's

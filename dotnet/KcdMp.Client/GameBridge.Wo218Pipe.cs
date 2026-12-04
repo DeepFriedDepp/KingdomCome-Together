@@ -202,6 +202,8 @@ public partial class GameBridge
             try { await _w218BodyGate.WaitAsync(ct); }
             catch (OperationCanceledException) { lock (_w218Bodies) { bl.Running = false; bl.RunningArrival = 0; bl.Pending.Clear(); } return; }
             Wo207Trace.Kind.Value = u.Type;
+            var parts = new long[6];
+            Wo207Trace.Flow.Value = parts;
             long t0 = Stopwatch.GetTimestamp();
             try
             {
@@ -211,8 +213,11 @@ public partial class GameBridge
             catch (Exception ex) { Console.WriteLine($"MP-W218 activity row failed ({body}): {ex.GetType().Name}: {ex.Message}"); }
             finally { _w218BodyGate.Release(); }
             long wait = (t0 - u.Arrival) * 1000 / Stopwatch.Frequency;
-            Wo207Trace.Frame(u.Type, wait, (Stopwatch.GetTimestamp() - t0) * 1000 / Stopwatch.Frequency);
+            long took = (Stopwatch.GetTimestamp() - t0) * 1000 / Stopwatch.Frequency;
+            Wo207Trace.Frame(u.Type, wait, took);
             Wo207Trace.Kind.Value = 0;
+            Wo207Trace.Flow.Value = null;
+            Wo226NoteLaneRow(body, u.Type, u.Kind, wait, took, parts);   // WO-226 field fix 7: what a spike of the lane's age is made of
         }
     }
 

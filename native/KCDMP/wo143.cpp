@@ -4,6 +4,7 @@
 #include "wo143.h"
 #include "talk_hold.h"
 #include "carry_out.h"
+#include "wo226.h"
 #include "wo208.h"
 #include "wo209.h"
 #include "wo209_rules.h"
@@ -468,7 +469,7 @@ void capture_tick(double now) {
 // Host: one-shots, caught at RequestStateChange (any thread) and sent from the
 // main thread for the tracked NPCs
 // ---------------------------------------------------------------------------
-struct Captured { void* ctx; bool anim; char vft[48]; char frag[96]; char tags[160]; uint64_t align; char name[64]; };
+struct Captured { void* ctx; bool anim; char vft[48]; char frag[96]; char tags[160]; uint64_t align; char name[160]; uint8_t head[0x30]; };   // head: the request's +0x40..+0x70 (research)
 std::mutex g_capMu;
 std::vector<Captured> g_cap;
 std::atomic<bool> g_capLog{false};
@@ -490,19 +491,25 @@ bool on_request(void* ctx, void* req) {
         rd64(static_cast<char*>(ctx) - kObjCtx, kObjWuid, &w);
         if (w && rd(req, kReqName, &rn) && rn) {
             rdstr(static_cast<const char*>(rn), who, sizeof who);
-            if (talkhold::refuses_request(w, who) || carryout::refuses_request(w, who)) return true;
+            if (talkhold::refuses_request(w, who)) return true;
+            if (carryout::refuses_request(w, who)) {
+                wo226::sched_learn(static_cast<char*>(ctx) - kObjCtx, w);   // WO-226, field fix 5: whose scheduler asked (no request, no error line, from here on)
+                return true;
+            }
         }
     }
     const bool wantShots = (g_capture.load(std::memory_order_relaxed) & kBitOneShots) != 0;
     const bool research = g_capLog.load(std::memory_order_relaxed);
     if (!wantShots && !research) return false;
     void* act = nullptr;
-    if (!req || !rd(req, kReqAction, &act) || !act) return false;
-    const bool anim = is_a(act, g_vftAnimAction);
+    if (!req || !rd(req, kReqAction, &act)) return false;
+    if (!act && !research) return false;
+    const bool anim = act && is_a(act, g_vftAnimAction);
     if (!anim && !research) return false;
     Captured c{};
     c.ctx = ctx; c.anim = anim;
-    vwhere(act, c.vft, sizeof c.vft);
+    if (act) vwhere(act, c.vft, sizeof c.vft); else std::snprintf(c.vft, sizeof c.vft, "(no action)");
+    if (research) copy_bytes(static_cast<const char*>(req) + 0x40, c.head, sizeof c.head);   // WO-226 research: what a requester asks beside the action
     if (anim) {
         c_animSeen.fetch_add(1, std::memory_order_relaxed);
         void* f = nullptr; void* tg = nullptr;
@@ -537,8 +544,16 @@ void drain_captured(double now) {
         void* ent = w ? X::entity_of(w) : nullptr;
         const uint32_t eid = ent ? engine::entity_id(ent) : 0;
         if (g_capLog.load())
-            logf("WO143-R request by %s (npc wuid 0x%016llX): action %s frag='%s' tags='%s' align=%s requester='%s'", entity_label(w).c_str(),
-                 static_cast<unsigned long long>(w), c.vft, c.frag, c.tags, entity_label(c.align).c_str(), c.name);
+        {
+            char hx[3 * sizeof c.head + 1] = "";
+            for (size_t i = 0; i < sizeof c.head; ++i) std::snprintf(hx + 3 * i, 4, "%02X ", c.head[i]);
+            logf("WO143-R request by %s (npc wuid 0x%016llX): action %s frag='%s' tags='%s' align=%s requester='%s' req+40: %s", entity_label(w).c_str(),
+                 static_cast<unsigned long long>(w), c.vft, c.frag, c.tags, entity_label(c.align).c_str(), c.name, hx);
+            if (c.ctx && ent && std::strncmp(entity_label(w).c_str(), "Spawned", 7) != 0) {   // WO-226 research (people, not the herd)
+                logf("WO143-R   asked of %s: %s", entity_label(w).c_str(), X::describe_state(X::loaded_state(c.ctx)).c_str());
+                logf("WO143-R   held by %s: %s", entity_label(w).c_str(), X::describe_state(X::current_state(c.ctx)).c_str());
+            }
+        }
         if (!wantShots || !c.anim || !c.frag[0] || !eid || !g_trackedEids.count(eid)) continue;
         if (!std::strcmp(c.name, kOurRequester)) continue;          // never echo what this DLL played
         double& last = g_lastShot[eid];
@@ -630,6 +645,8 @@ static_assert(sizeof(ResultFn) == 0x40, "MSVC std::function: 7 words of storage 
 struct SP { void* p = nullptr; void* ctrl = nullptr; };
 struct ReqBuf { alignas(16) uint8_t b[kReqSize + 0x20]; };
 
+bool g_reqTrace = false;   // WO-226 research (main thread; set, one request, cleared): the search state's text around the request
+bool g_refillAfter = false;   // WO-226 Phase 2 (main thread; set, one request, cleared): the order is written into the search state after the request
 int call_request(void* ctx, void* req) {
     int id = -1;
     if (!fcall(g_reqChange, &id, ctx, req)) return -2;
@@ -692,7 +709,17 @@ int request_on(uint32_t eid, bool action, const char* fragment, const char* tags
     std::string keptText;
     if (X::prepare_request(eid, &keptText)) c_prepared.fetch_add(1, std::memory_order_relaxed);
     if (kept) *kept = keptText;
+    if (g_reqTrace) logf("W226-REQ eid=0x%X BEFORE the request, its search state: '%.900s'", eid, X::describe_state(X::loaded_state(ctx)).c_str());
     const int id = call_request(ctx, req);
+    if (g_reqTrace) logf("W226-REQ eid=0x%X AFTER the request (id %d), its search state: '%.900s'", eid, id, X::describe_state(X::loaded_state(ctx)).c_str());
+    // WO-226 Phase 2 (run c14, traced): the engine's RequestStateChange itself resets the context's search state before it returns (the
+    // state built before the call is gone, the body's base state stands there) -- what the request is to reach is written after the
+    // call, before the context's next update starts the search.
+    if (g_refillAfter && id >= 0) {
+        std::string k2;
+        const bool ok = X::prepare_request(eid, &k2);
+        if (g_reqTrace) logf("W226-REQ eid=0x%X the order written after the request (%s): '%.900s'", eid, ok ? "built" : "NOT built", X::describe_state(X::loaded_state(ctx)).c_str());
+    }
     // our request goes: the callback, the references it held, what the block may hold
     cb->~ResultFn();
     if (act.p) { X::release(act.ctrl); X::release(ev.ctrl); }
@@ -1249,6 +1276,14 @@ bool activity_locomotion(uint32_t eid) {
     return eid && (g_apply.load(std::memory_order_relaxed) & kBitGaits) && g_hoeing.count(eid) != 0;
 }
 
+int request_plain(const char* name, char* why, size_t whyN) {
+    if (why && whyN) why[0] = 0;
+    if (!name || !*name || !g_animArmed) { if (why && whyN) _snprintf_s(why, whyN, _TRUNCATE, "not armed"); return -3; }
+    return start_shot(name, "", "", 0, false, why, whyN);
+}
+
+void set_request_trace(bool on) { g_reqTrace = on; }
+void set_request_refill(bool on) { g_refillAfter = on; }
 bool shot_in_flight(uint32_t eid) {
     if (!eid) return false;
     const double now = now_s();

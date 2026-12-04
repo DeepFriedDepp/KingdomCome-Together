@@ -162,7 +162,12 @@ do -- (b) animal stand-ins: the host's own soul and class
     s, c, k = KCD2MP_W136StandInSpec("prepadeniNaCeste_wolf_1", true)
     check("b: the answer: the host's soul, class Wolf", s == "2981ff4d-d38f-4df8-a87a-0a0e2ab1b7fe" and c == "Wolf" and k == "animal", tostring(c) .. "/" .. tostring(k))
     KCD2MP_W136SoulFor("tzel_horse_1", "4c687543-c385-40f7-9597-be04db4caf4a", "Horse")
-    check("b: a horse never gets a stand-in", KCD2MP_W136StandInSpec("tzel_horse_1", true) == nil)
+    -- WO-226 field fix 9: a horse only the host's game has (a caravan's) stands in here with its own soul; mp_w226_horses off = as 0.65.6
+    s, c, k = KCD2MP_W136StandInSpec("tzel_horse_1", true)
+    check("b: a horse the host's game has stands in with its own soul (WO-226)", s == "4c687543-c385-40f7-9597-be04db4caf4a" and c == "Horse" and k == "animal", tostring(c) .. "/" .. tostring(k))
+    KCD2MP_W226Set("w226_horses", "off")
+    check("b: the twin (mp_w226_horses off): a horse never gets a stand-in", KCD2MP_W136StandInSpec("tzel_horse_1", true) == nil)
+    KCD2MP_W226Set("w226_horses", "on")
     KCD2MP_W136SoulFor("crimeScene_boar_2", "", "")
     s, c, k = KCD2MP_W136StandInSpec("crimeScene_boar_2", true)
     check("b: unknown to the tables: a species soul by name", c == "Boar" and k == "animal", tostring(c))

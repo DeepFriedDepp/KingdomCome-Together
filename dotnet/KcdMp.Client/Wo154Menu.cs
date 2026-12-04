@@ -45,6 +45,8 @@ public static class Wo154MenuRules
         new("PartnerMarker", Kind.OnOff, false),   // WO-164 C2: mp_partner_marker
         new("PartnerMarkerArt", Kind.OnOff, false),   // WO-171 M: "Marker style" (on = the knight, off = the game's plain pin)
         new("Quicksave", Kind.OnOff, true),           // WO-178 0.d: mp_quicksave (the host's setting)
+        new("PlayerDuels", Kind.OnOff, true),         // WO-226 Phase 3: mp_w226_pduel, "Duels between players" (the host's setting)
+        new("LocalFights", Kind.OnOff, true),         // WO-226 field fix 8: mp_w225_duel, "Local fights" (the host's setting)
     };
 
     /// <summary>

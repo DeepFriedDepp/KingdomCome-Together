@@ -115,6 +115,7 @@ public class Wo154MenuTests
     {
         ["NameBadges"] = false, ["PingLine"] = false, ["CleanScreen"] = true, ["FriendlyFire"] = false, ["CrimeMode"] = "individual",
         ["FastTravel"] = true, ["Leash"] = false, ["SleepVote"] = false, ["Whistle"] = false, ["PartnerHerbs"] = true, ["PartnerMarker"] = true, ["PartnerMarkerArt"] = true, ["Quicksave"] = true,
+        ["PlayerDuels"] = true, ["LocalFights"] = true,
     };
 
     [Fact]
@@ -128,7 +129,7 @@ public class Wo154MenuTests
         Assert.Contains(("FastTravel", "on"), host);
         // became the host after the world's push: only the levers are still owed
         var owed = Wo154MenuRules.RestorePlan(AllSaved(), hosting: true, own: false);
-        Assert.Equal(new[] { "FriendlyFire", "CrimeMode", "FastTravel", "Leash", "Quicksave" }, owed.Select(p => p.Key));   // WO-178: + mp_quicksave
+        Assert.Equal(new[] { "FriendlyFire", "CrimeMode", "FastTravel", "Leash", "Quicksave", "PlayerDuels", "LocalFights" }, owed.Select(p => p.Key));   // WO-178: + mp_quicksave; WO-226: + duels, local fights
         Assert.All(Wo154MenuRules.Settings.Where(s => s.HostOwned), s => Assert.Contains(s.Key, owed.Select(p => p.Key)));
     }
 

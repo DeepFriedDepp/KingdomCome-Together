@@ -33,10 +33,17 @@ namespace kcdmp::carryout {
 void tick(double now);                                     // main thread, every frame (wo225's registered tick)
 bool ordered(uint32_t eid);                                // main thread: this copy is awake (or being woken) for an order
 bool ordered_name(const char* name);                       // main thread
+bool work_walk(uint32_t eid);                              // main thread: on its way into a work order (WO-226 Phase 2: the drift rule waits)
 // Any thread (the engine's NPC-state requests come on its AI workers): is this request a woken copy's own decision? True = the caller
 // refuses it the engine's own way and it is counted (blocked decisions, by kind).
 bool refuses_request(uint64_t npcWuid, const char* requester);
 bool any_woken();                                         // any thread: one atomic read
+bool woken_wuid(uint64_t npcWuid);                        // any thread: this NPC is a copy awake for an order (WO-226, field fix 5)
 int status(char* out, int n);
+// WO-226 Phase 2, research (mp_w226_probe <mode> <npc>, main thread): one copy woken, ordered and read by hand -- the rule's own tick
+// leaves a copy the probe holds alone. Modes: 1 wake (its own decisions blocked, as the rule wakes it), 2 freeze, 3 the seat order as
+// 0.65.6 gives it, 4 the work order by the load's fast-forward with tools, 5 the work order by the game's own request with tools,
+// 6 the same without tools, 7 read (its own NPC state in the game's words, its full body, the host's activity), 8 the stand-up order.
+int probe(int mode, const char* name, char* out, int n);
 
 } // namespace kcdmp::carryout

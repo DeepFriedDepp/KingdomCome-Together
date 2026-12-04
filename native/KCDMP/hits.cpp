@@ -114,6 +114,7 @@ HitFn g_origMelee = nullptr, g_origMissile = nullptr;
 
 // ---- config ----------------------------------------------------------------------
 std::atomic<bool> g_ff{true}, g_attribution{true}, g_pvpHook{true};
+std::atomic<uint32_t> c_figDuelPutBack{0};   // WO-226 Phase 3: a figure's own blow on this player during a duel, put back (the judged one counts)
 
 // ---- avatars (main thread writes, any thread reads) --------------------------------
 struct AvatarSlot { std::atomic<uint32_t> eid{0}; std::atomic<void*> soul{nullptr}; };
@@ -249,7 +250,12 @@ void* hit_common(bool missile, HitFn orig, void* self, void* out, const uint8_t*
         } else {
             wo170rules::Verdict verdict;
             { std::lock_guard<std::mutex> lock(g_qMutex); verdict = g_ledger.take(aeid, now_s()); }
-            if (verdict == wo170rules::Verdict::Relayed) {
+            // WO-226 Phase 3: in a duel each blow is judged once, by the replay (wo226_duel.cpp); the figure's own swing landing here
+            // as well would be the same blow a second time -- measured and put back like any blow of the figure's own
+            const bool duelSecond = verdict == wo170rules::Verdict::Relayed && kcdmp::respawn::duel_running() &&
+                                    veid == g_playerEid.load(std::memory_order_relaxed);
+            if (duelSecond) c_figDuelPutBack.fetch_add(1, std::memory_order_relaxed);
+            if (verdict == wo170rules::Verdict::Relayed && !duelSecond) {
                 const uint32_t n = c_figRelayed.fetch_add(1, std::memory_order_relaxed);
                 if (n < 20 || (n % 50) == 0) logf("WO170-FIGUREHIT relayed by=0x%X victim=0x%X -- matches a swing the partner sent: applied [n=%u]", aeid, veid, n + 1);
             } else {

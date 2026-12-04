@@ -4,6 +4,7 @@
 // WO-208: the native half's switch word and status (wo208.h).
 #include "wo208.h"
 #include "wo225.h"
+#include "wo226.h"
 #include "wo218.h"
 #include "wo218_rules.h"
 #include "wo216.h"
@@ -1590,6 +1591,19 @@ void own_apply(uint32_t eid, OwnCopy& oc, int cm, const HostScope hsc[2], const 
         // the same fragment is the same body, whatever class plays it (the owner installs the host's idle-state postures through a combat
         // action: d1's first watchdog took "ours, other" against "the host's, working" for the very same work fragment, 132 reseats)
         if (v != Verdict::Empty && have[0] && !cs[0].empty && cs[0].frag == hsc[0].frag) v = Verdict::Ok;
+        // WO-226 field fix 4 (mp_w226_seat_object): the host's order goes by the OBJECT (WO-225's carry-out), this watchdog went by the
+        // animation's family. The field (0.65.6, a village at supper): a host NPC eating at a fireplace seat plays "EatingMash" (an idle
+        // state not named sitting: "working") and its variations ("standing"); its copy, seated on that very seat by the order, was
+        // judged a stale posture 0.3 s after each freeze and released (408 releases, 247 orders given again, 66 given up). A copy whose
+        // own NPC state holds the object its host NPC's activity line names is in its host's posture, whatever plays on the host's body.
+        if ((v == Verdict::StalePosture || v == Verdict::PostureOther) && wo226::on(wo226::kBitSeatObject) && posture(copyF)) {
+            int wantStance = 0, haveStance = 0;
+            uint64_t wantObj = 0;
+            if (wo141::desired_seat(oc.name.c_str(), &wantStance, &wantObj) && wantObj && wo141::object_stance_obj(eid, &haveStance) == wantObj) {
+                wo226::note_seat_object(oc.name.c_str(), pfam_name(copyF), pfam_name(hostF));
+                v = Verdict::Ok;
+            }
+        }
         // WO-217 0.2: the seat word (the host NPC seated, the copy in that posture) for the writer's one-writer rule
         oc.seatHost = hostF == PFam::Sitting || hostF == PFam::Lying;
         oc.seatCopy = copyF == PFam::Sitting || copyF == PFam::Lying;

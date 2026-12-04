@@ -91,6 +91,43 @@ void reapply_now(const char* name);
 int order_apply(const char* name, bool stand);
 // WO-225 Phase 2: orders asked again with empty hands (a bowl left in the copy's state from a frozen dinner), and how many the planner took
 void order_hand_counts(uint32_t* tried, uint32_t* taken);
+// WO-226 Phase 2 (main thread): the work order -- the host's activity for this copy with its work (the object use) and the tools the
+// host's NPC holds, asked of a WOKEN copy. request = false: the load's fast-forward (order_apply's path, the tools added); true: the
+// game's own NPC-state request (wo143::request_plain), which the planner works out over the copy's updates -- the way in is played.
+// tools = false asks for the work without naming tools. text: what was asked and what came back. Returns the execute's result or the
+// request's id; negative: not asked.
+// handsOnly: the tools alone -- the copy's own activity as it is now, with the host NPC's tools (a work this game's planner has no way
+// into is shown by the host's own animation; its tools are still the copy's to hold).
+int order_work(const char* name, bool request, bool tools, char* text, size_t n, bool handsOnly = false);
+// WO-226 Phase 2 (main thread, on demand -- never per frame: it asks the item manager): the tools of this copy's work order. 0 = the
+// host's NPC holds none (or none is known), 1 = the copy owns one of each, 2 = one is not the copy's yet (the mod is asked for a
+// temporary one now).
+int work_tools(const char* name);
+// WO-226 research (main thread; set, one order, cleared): up to two items by WUID that the next order's hands may name beside the body's
+// own -- an item is used for the hand whose class it has. 0, 0 clears.
+void set_hand_override(uint64_t a, uint64_t b);
+// WO-226 Phase 2 (main thread; set, one order, cleared): the order's hands ask for the tool's class, as the game's own work nodes do.
+void set_hand_by_class(bool on);
+// research: the loaded-state mode for one order; returns the mode it replaced
+int set_loaded_mode(int m);
+// WO-226 field fix 4 (main thread, on demand): the copy sits on another place of the furniture its order named (its own guest link's):
+// the loaded state takes the place it took, so the engine does not give the load up and stand it. 1 taken, 0 nothing to do, -1 unread.
+int adopt_own_seat(const char* name, char* text, size_t n);
+// WO-226 Phase 2 (main thread, on demand): the copy's own hands against its host NPC's: 1 the same tools (or both empty), 0 not,
+// -1 the host's hands are not known here.
+int work_hands_match(const char* name);
+// WO-226 Phase 2 (main thread): the work the HOST's NPC of this copy does now -- an object use (unstance) with or without a seat. False:
+// none. unstanceName: the game's own name of it; obj: the object it is done at (0: in place); stance: 0 standing, 1 sitting, 2 lying.
+bool desired_work(const char* name, char* unstanceName, size_t n, uint64_t* obj, int* stance);
+// WO-226 Phase 2 (main thread): the body's own NPC state as the game words it (stance, object use, "Hand items"), for the logs
+bool own_state_text(uint32_t eid, char* out, size_t n);
+// research: the state last asked of it (the context's search state), the same wording
+bool loaded_state_text(uint32_t eid, char* out, size_t n);
+// WO-226 Phase 2 (main thread): the object use this body's own NPC state holds now (its name; false: none) and the object it names
+bool own_work(uint32_t eid, char* unstanceName, size_t n, uint64_t* obj);
+// WO-226 Phase 2 (main thread; the session probe's row): what this body's own NPC state holds in its hands -- the first 8 characters of
+// each item's class id, "-" for an empty hand. left, right: 9 bytes each.
+void own_hands_short(uint32_t eid, char* left, char* right);
 // WO-225 Phase 2 (main thread): the writer's hold on this copy for its activity (a seat or bed owns its place) let go (false) or taken
 // again (true) -- WO-141's own bookkeeping kept: a copy far from the seat it is ordered to is brought to its host NPC first.
 void order_hold(const char* name, bool on);

@@ -20,6 +20,16 @@ public static class Wo207Trace
 {
     /// <summary>The inbound kind the current handler serves (a frame type, or <see cref="ActionKindBase"/> + an action kind); 0 = none.</summary>
     public static readonly AsyncLocal<int> Kind = new();
+    /// <summary>WO-226 field fix 7: one handler's own waits on the game, summed where the handler awaits them (an array the handler's
+    /// caller set for its flow, or null): [0] console-call ms, [1] pipe ms, [2] console calls, [3] pipe requests, [4] the slowest
+    /// pipe request's ms, [5] its op (type &lt;&lt; 8 | first payload byte).</summary>
+    public static readonly AsyncLocal<long[]?> Flow = new();
+    public static async Task FlowLuaAsync(Task t, long[] f)
+    {
+        long t0 = Environment.TickCount64;
+        try { await t; }
+        finally { Interlocked.Add(ref f[0], Environment.TickCount64 - t0); Interlocked.Increment(ref f[2]); }
+    }
     public const int ActionKindBase = 0x1000;
     /// <summary>A joined conversation's pipe calls (the starter's camera pump and its options/lines polls, the listener's lane): with
     /// mp_conv_pipe_first they count as a frame's at the pipe's gate (CombatPipe.FramesFirst), never behind the background polls.</summary>

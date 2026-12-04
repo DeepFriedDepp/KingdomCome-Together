@@ -260,12 +260,23 @@ public partial class GameBridge
         }
     }
 
+    // WO-226 Phase 2: a tool row held back says so once a minute per body (a cook's scoop never reached her copy in three bench runs)
+    private readonly ConcurrentDictionary<string, long> _w226HandsHeldAt = new(StringComparer.Ordinal);
+    private void W226HandsHeldNote(ExtraRow r, string why)
+    {
+        if (r.HandsEmpty) return;
+        long now = Environment.TickCount64;
+        if (_w226HandsHeldAt.TryGetValue(r.Name, out long at) && now - at < 60_000) return;
+        _w226HandsHeldAt[r.Name] = now;
+        Console.WriteLine($"MP-W226 {r.Name}: its host NPC's tools are not given to the copy now ({why}); the host's next row is tried again");
+    }
+
     private async Task Wo143ApplyHandsAsync(ExtraRow r)
     {
         // WO-151 1.1: a copy in a fight holds no tool (its weapon is the fight's); the row waits for the fight's end
-        if (W151InFight(r.Name)) { Interlocked.Increment(ref _w151HandsHeld); return; }
+        if (W151InFight(r.Name)) { Interlocked.Increment(ref _w151HandsHeld); W226HandsHeldNote(r, "it is in a fight"); return; }
         // WO-164 D1: a fleeing copy is given no tool (its weapon in hand on every placement was half of the field's tug-of-war)
-        if (_w164FleeSince.ContainsKey(r.Name)) { Interlocked.Increment(ref _w151HandsHeld); return; }
+        if (_w164FleeSince.ContainsKey(r.Name)) { Interlocked.Increment(ref _w151HandsHeld); W226HandsHeldNote(r, "its host NPC flees"); return; }
         await _combat.Wo143HandsAsync(r.Name, r.Left, r.Right);
         // a temporary tool the copy no longer wants goes (once it is out of the hand: the mod checks)
         if (_w143Temps.TryGetValue(r.Name, out var set))

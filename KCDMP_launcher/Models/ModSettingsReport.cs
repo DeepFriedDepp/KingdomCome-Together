@@ -21,6 +21,7 @@ namespace KCDMP_launcher.Models
         {
             "NameBadges", "PingLine", "CleanScreen", "FriendlyFire", "CrimeMode",
             "FastTravel", "Leash", "SleepVote", "Whistle", "PartnerHerbs", "PartnerMarker", "PartnerMarkerArt", "Quicksave",
+            "PlayerDuels", "LocalFights",   // WO-226: the two host settings of the mod menu
         };
 
         public static string? Filter(byte[]? file)

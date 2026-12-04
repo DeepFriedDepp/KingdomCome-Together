@@ -91,6 +91,12 @@ size_t emit_thunk(uint8_t* p, Callback cb, void* tramp, int gate = 0) {
         put({0x74, 0x04});                              // jz +4 (run the original)
         put({0x83, 0xC8, 0xFF});                        // or eax, -1
         put({0xC3});                                    // ret
+    } else if (gate == 3) {
+        // WO-226 (field fix 5): the same, for a target whose every return is 1 (a bool "done").
+        put({0x84, 0xC0});                              // test al, al
+        put({0x74, 0x06});                              // jz +6 (run the original)
+        put({0xB8, 0x01, 0x00, 0x00, 0x00});            // mov eax, 1
+        put({0xC3});                                    // ret
     }
     put({0xFF, 0x25, 0, 0, 0, 0}); put64(reinterpret_cast<uint64_t>(tramp));
     return static_cast<size_t>(p - s);
@@ -154,6 +160,10 @@ bool install_gate(void* target, const uint8_t* expect, size_t len, GateCallback 
 
 bool install_gate_neg(void* target, const uint8_t* expect, size_t len, GateCallback cb, const char** why) {
     return install_impl(target, expect, len, reinterpret_cast<Callback>(cb), why, 2);
+}
+
+bool install_gate_one(void* target, const uint8_t* expect, size_t len, GateCallback cb, const char** why) {
+    return install_impl(target, expect, len, reinterpret_cast<Callback>(cb), why, 3);
 }
 
 bool install_gate4(void* target, const uint8_t* expect, size_t len, GateCallback4 cb, const char** why) {

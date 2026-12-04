@@ -349,8 +349,17 @@ bool body_json(const Body& b, double now, bool firstBody, std::string& line) {
         // WO-225 0: the seat or bed object the body's own NPC state holds (the "same seat or bed" measure; WUIDs match across the machines)
         int st = 0;
         const uint64_t so = wo141::object_stance_obj(b.eid, &st);
-        std::snprintf(buf, sizeof buf, "\"cm\":%d,\"cs\":%d,\"op\":\"%s\",\"fam\":\"%s\",\"hf\":\"%s\",\"so\":\"%016llX\",\"st\":%d,\"sc\":[", mr && m.combatMode ? 1 : 0,
+        std::snprintf(buf, sizeof buf, "\"cm\":%d,\"cs\":%d,\"op\":\"%s\",\"fam\":\"%s\",\"hf\":\"%s\",\"so\":\"%016llX\",\"st\":%d,", mr && m.combatMode ? 1 : 0,
                       mr && (m.valid & motion::kMvState) ? m.state : -1, opn, fam, hf, static_cast<unsigned long long>(so), st);
+        line += buf;
+        // WO-226 Phase 2: the work at an object the body's own NPC state holds (the game's name of it, its object) -- the same guarded
+        // memory reads as "so". NOT its hands: that read asks the game's item manager (a virtual call), and build p1d, which made it
+        // here for every body every sample, hung the joiner's main thread at the first sample after the join's load (run c2-probe).
+        char un[64] = "", une[96] = "";
+        uint64_t uo = 0;
+        if (!wo141::own_work(b.eid, un, sizeof un, &uo)) { un[0] = '-'; un[1] = 0; }
+        json_escape(un, une, sizeof une);
+        std::snprintf(buf, sizeof buf, "\"un\":\"%s\",\"uo\":\"%016llX\",\"sc\":[", une, static_cast<unsigned long long>(uo));
         line += buf;
     }
     bool firstScope = true;

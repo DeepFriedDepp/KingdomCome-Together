@@ -170,7 +170,15 @@ enum class KnockMode { Disengage, GameKnockout };
 KnockMode g_knockMode = KnockMode::Disengage;
 
 enum class Phase { Idle, FadeOut, Act, Settle, Hold, FadeIn, KnockedOut };
+// WO-226 Phase 3 (main thread): a duel between the two players runs. The player's floor is then always a knockout where he
+// stands (nobody dies in a duel), and he wakes with the health and stamina he had when it began.
+bool  g_duel = false;
+bool  g_duelHave = false;
+float g_duelHp = 0, g_duelSt = 0;
+uint32_t g_duelFloors = 0, g_duelGaveBack = 0;
+
 struct Exec {
+    bool  duel = false;           // WO-226: this downing is a duel's knockout
     Phase phase = Phase::Idle;
     Kind  kind = Kind::Death;
     int   gameOverId = -1;
@@ -352,6 +360,10 @@ uint8_t  g_pvpFrom = 0;
 constexpr double kPvpRecentS = 3.0;
 
 Kind classify(void* soul, const float pos[3]) {
+    if (g_duel) {
+        logf("MP-RESPAWN classify -> knockdown: a duel between the two players runs (WO-226: nobody dies in one)");
+        return Kind::Knockdown;
+    }
     Scan s{};
     s.player = soul;
     std::memcpy(s.pos, pos, sizeof(s.pos));
@@ -416,9 +428,11 @@ void clear_and_restore(void* soul, Kind k) {
     const bool rb = rttr::soul_bool(soul, "IsBleeding", &stillBleeding);
     logf("MP-RESPAWN bleeding cure %s; IsBleeding now %s", healed ? "applied (parts 1-6)" : "UNAVAILABLE",
          rb ? (stillBleeding ? "YES" : "no") : "unreadable");
-    const float hp = (k == Kind::Knockdown) ? kKnockdownHealth : kFullHealth;
+    const bool duel = g_x.duel && g_duelHave;   // WO-226: a duel's loser gets back what he had when it began
+    const float hp = duel ? g_duelHp : (k == Kind::Knockdown) ? kKnockdownHealth : kFullHealth;
     const bool okH = rttr::soul_set_state(soul, "health", hp);
-    const bool okS = rttr::soul_set_state(soul, "stamina", kFullStamina);
+    const bool okS = rttr::soul_set_state(soul, "stamina", duel ? g_duelSt : kFullStamina);
+    if (duel) { ++g_duelGaveBack; logf("W226-PDUEL the knocked-out player gets back his health %.1f and stamina %.1f from before the duel", g_duelHp, g_duelSt); }
     float hunger = 0;
     bool okF = true;
     if (rttr::soul_state(soul, "hunger", &hunger) && hunger < kMinHunger)
@@ -435,6 +449,12 @@ void start(Kind k, int gameOverId) {
     if (g_busy.exchange(true)) return;
     g_seqStartedAt = GetTickCount();
     g_x = Exec{};
+    if (g_duel) {   // WO-226: whatever brought him to the floor during a duel, he is knocked out where he stands
+        if (k != Kind::Knockdown) logf("W226-PDUEL a downing of kind=%s during a duel is a knockout (nobody dies in one)", kind_name(k));
+        k = Kind::Knockdown;
+        g_x.duel = true;
+        ++g_duelFloors;
+    }
     g_x.kind = k;
     g_x.gameOverId = gameOverId;
     g_x.t0 = GetTickCount();
@@ -1082,6 +1102,50 @@ void tick() {
     actions::player_position(pos);
     start(classify(soul, pos), -1);
 }
+
+bool duel_start(float* hp, float* st) {
+    void* soul = rttr::read_player_soul();
+    float h = 0, s = 0;
+    const bool ok = soul && rttr::soul_state(soul, "health", &h) && rttr::soul_state(soul, "stamina", &s);
+    g_duel = true;
+    g_duelHave = ok;
+    g_duelHp = h; g_duelSt = s;
+    if (hp) *hp = h;
+    if (st) *st = s;
+    logf("W226-PDUEL the duel's floor is on: health %.1f stamina %.1f remembered%s", h, s, ok ? "" : " (UNREADABLE: nothing is given back)");
+    return ok;
+}
+
+int duel_end(bool giveBack, float* hp, float* st) {
+    const bool was = g_duel;
+    g_duel = false;
+    if (hp) *hp = g_duelHp;
+    if (st) *st = g_duelSt;
+    if (!was) return 0;
+    if (g_busy.load() && g_x.duel) {   // the loser: his wake gives it back (clear_and_restore)
+        logf("W226-PDUEL the duel's floor is off; the knockout's own wake gives back health and stamina");
+        return 2;
+    }
+    void* soul = rttr::read_player_soul();
+    if (!giveBack || !g_duelHave || !soul) {
+        logf("W226-PDUEL the duel's floor is off; nothing given back (%s)", !giveBack ? "not asked" : !g_duelHave ? "nothing was remembered" : "the player's soul is unreadable");
+        return 1;
+    }
+    // the game's own cleaners, as a knockdown's wake uses them: the wounds' bleeding, then remove_injuries
+    const bool healed = actions::heal_bleeding(soul);
+    unsigned char g[16];
+    const bool inj = buffs::parse_guid(kAddOnWake[0], g) && buffs::add(soul, g);
+    const bool okH = rttr::soul_set_state(soul, "health", g_duelHp);
+    const bool okS = rttr::soul_set_state(soul, "stamina", g_duelSt);
+    ++g_duelGaveBack;
+    logf("W226-PDUEL the duel's floor is off; given back: health %.1f (%s) stamina %.1f (%s), bleeding cure %s, remove_injuries %s",
+         g_duelHp, okH ? "ok" : "FAILED", g_duelSt, okS ? "ok" : "FAILED", healed ? "applied" : "UNAVAILABLE", inj ? "added" : "no instance (an instant one)");
+    return okH && okS ? 3 : -1;
+}
+
+bool duel_running() { return g_duel; }
+bool duel_down() { return g_busy.load() && g_x.duel; }
+void duel_counts(uint32_t* floors, uint32_t* gaveBack) { if (floors) *floors = g_duelFloors; if (gaveBack) *gaveBack = g_duelGaveBack; }
 
 void note_pvp_hit(bool unarmed, uint8_t attackerGhost) {
     g_pvpAt = now_s();

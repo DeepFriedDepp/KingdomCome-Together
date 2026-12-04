@@ -108,7 +108,7 @@ public partial class GameBridge
         try
         {
             var m = await _combat.MotionConfigAsync(_avatarGait, _npcGait, _avatarMoves, _avatarCombat, _npcRows, _avatarQuiet, _w154GaitHyst, ct);
-            var h = await _combat.HitsConfigAsync(_ffSession, _npcAttribution, true, ct);
+            var h = await _combat.HitsConfigAsync(_ffSession || Wo226DuelRunning, _npcAttribution, true, ct);   // WO-226: a duel's blows count whatever the setting
             Console.WriteLine(FormattableString.Invariant(
                 $"MP-WO121 cfg avatar_gait={On(_avatarGait)} npc_gait={On(_npcGait)} avatar_moves={On(_avatarMoves)} avatar_combat={On(_avatarCombat)} npc_rows={On(_npcRows)} avatar_quiet=0x{_avatarQuiet:X} attribution={On(_npcAttribution)} friendly_fire={On(_ffSession)} ff_from={(_ffFromHost ? "host" : _isDamageAuthority ? "self-host" : "default")} dll_motion={m.ReasonTag} dll_hits={h.ReasonTag}"));
         }
@@ -339,12 +339,15 @@ public partial class GameBridge
             if (kv.Value == victimEid && byte.TryParse(kv.Key, out byte gid)) { victim = gid; break; }
         string line = FormattableString.Invariant(
             $"MP-FF dir=out victim_eid=0x{victimEid:X} ghost={(victim is byte v0 ? v0.ToString() : "?")} hp={health:F2} st={stamina:F2} unarmed={((flags & PlayerHitV8.FlagUnarmed) != 0 ? 1 : 0)} missile={((flags & PlayerHitV8.FlagMissile) != 0 ? 1 : 0)} session={On(_ffSession)}");
-        if (!_ffSession || victim is not byte vid || _wo121Stream is not Stream s || (health <= 0 && stamina <= 0))
+        bool duel = victim is byte dv && Wo226DuelPvpOpen(dv);   // WO-226 Phase 3: the pair's blows count whatever friendly fire is set to
+        bool ffOpen = _ffSession || duel;
+        if (!ffOpen || victim is not byte vid || _wo121Stream is not Stream s || (health <= 0 && stamina <= 0))
         {
             _w121FfOutDropped++;
-            Console.WriteLine(line + $" result=dropped reason={(!_ffSession ? "friendly-fire-off" : victim is null ? "unknown-avatar" : _wo121Stream is null ? "no-relay" : "no-damage")}");
+            Console.WriteLine(line + $" result=dropped reason={(!ffOpen ? "friendly-fire-off" : victim is null ? "unknown-avatar" : _wo121Stream is null ? "no-relay" : "no-damage")}");
             return;
         }
+        if (duel && Wo226DuelOwnBlow(vid, stamina, health, flags, material)) { Console.WriteLine(line + " result=duel"); return; }
         await WritePacketAsync(s, new PlayerHitV8(vid, stamina, health, flags, material).BuildUp(), _wo121Ct);
         _w121FfOut++;
         Wo155NoteFfSent(vid);   // WO-155: the knockdown this hit causes on his screen is the one his figure falls for here
@@ -580,10 +583,18 @@ public partial class GameBridge
             return;
         }
         string line = FormattableString.Invariant($"MP-FF dir=in attacker={attacker} {hit} session={On(_ffSession)}");
-        if (!_ffSession || hit.Victim != _myGhostId)
+        bool ffOpenIn = _ffSession || Wo226DuelPvpOpen(attacker);   // WO-226 Phase 3
+        if (!ffOpenIn || hit.Victim != _myGhostId)
         {
             _w121FfInDropped++;
-            Console.WriteLine(line + $" result=dropped reason={(!_ffSession ? "friendly-fire-off" : "not-me")}");
+            Console.WriteLine(line + $" result=dropped reason={(!ffOpenIn ? "friendly-fire-off" : "not-me")}");
+            return;
+        }
+        if (Wo226DuelPvpOpen(attacker))   // WO-226 Phase 3: in a duel this game judges the partner's blow and applies it once
+        {
+            _w121FfIn++;
+            Wo226DuelJudge(attacker, hit, ct);
+            Console.WriteLine(line + " result=duel(judged here)");
             return;
         }
         var r = await _combat.ApplyPvpHitAsync(hit.Stamina, hit.Health, Wo155PvpFlags(hit.Flags), attacker, ct);

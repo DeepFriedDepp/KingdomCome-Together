@@ -1855,6 +1855,7 @@ public partial class GameBridge(ClientConfig config)
         Wo223OnConnect(cts.Token);           // WO-223: the switches
         Wo224OnConnect(cts.Token);           // WO-224: the switches
         Wo225OnConnect(cts.Token);           // WO-225: the switches
+        Wo226OnConnect(cts.Token);           // WO-226: the switches
         Wo147OnConnect(cts.Token);           // WO-147: the joiner fights hostile copies, destructive quest steps checked, the leash's stats
         Wo148OnConnect(cts.Token);           // WO-148: carrying on the other screen (the carrier owns the body; the host's world decides)
         Wo154MenuOnConnect(cts.Token);       // WO-154 7b: the mod menu (the saved choices, the host's levers, fast travel)
@@ -2386,6 +2387,7 @@ public partial class GameBridge(ClientConfig config)
             _sendWeather = null;
             _sendItemDrop = null;
             _sendItemClaim = null;
+            Wo226DuelOnDisconnect();   // WO-226 Phase 3: a duel is off, nobody lost (before friendly fire goes back to its default)
             Wo121OnDisconnect();   // WO-121
             await Wo122OnDisconnectAsync();   // WO-122: the joiner may save again
             await Wo123OnDisconnectAsync();   // WO-123: a paused host resumes; a joiner's staging goes
@@ -3967,6 +3969,7 @@ public partial class GameBridge(ClientConfig config)
         _localDowned = on;
         _localDownedKind = kind;
         if (on) Wo166NoteLocalDown(_lastX, _lastY, _lastZ);   // WO-166 R1: where this player went down
+        Wo226DuelOnLocalDowned(on);                           // WO-226 Phase 3: in a duel his floor is the knockout that ends it
         if (on) _w132LocalGate.Down(DateTime.UtcNow); else _w132LocalGate.Up(DateTime.UtcNow);   // WO-132
         Console.WriteLine($"[respawn] local player {(on ? "DOWNED" : "back up")} kind={Protocol.RespawnReasonName(kind)} -- 0x1F unconscious bit {(on ? "set" : "cleared")}");
         return Task.CompletedTask;
@@ -4995,6 +4998,7 @@ public partial class GameBridge(ClientConfig config)
                                            && (DateTime.UtcNow - w211Ls.AtUtc).TotalSeconds < LeashFreshS * 3;
                         Wo144OnPeerDisconnected(ghostId);   // WO-144: out of every partner loop at once
                         Wo148OnPeerGone(ghostId);           // WO-148: its avatar sets down what it carried
+                        Wo226DuelOnPeerGone(ghostId);       // WO-226 Phase 3: a duel with it is off, nobody lost
                         Wo154ForgetPeer(ghostId);           // WO-154 2: a rejoin starts from up
                         _w206.ForgetPeer(ghostId); _w206.ForgetJoiner(ghostId);   // WO-206 E: its acknowledged epoch and the host's view of it go
                         _peerLastSeenUtc.TryRemove(ghostId, out _);
@@ -6352,6 +6356,9 @@ public partial class GameBridge(ClientConfig config)
             case string w225 when w225.StartsWith("w225_", StringComparison.Ordinal):   // WO-225: the switches, the status
                 Wo225OnEvent(name, arg);
                 return;
+            case string w226 when w226.StartsWith("w226_", StringComparison.Ordinal):   // WO-226: the switches, the status
+                Wo226OnEvent(name, arg);
+                return;
             case string w221 when w221.StartsWith("w221_", StringComparison.Ordinal):   // WO-221: the switches, the status, its parts' events
                 Wo221OnEvent(name, arg);
                 return;
@@ -7348,7 +7355,8 @@ public partial class GameBridge(ClientConfig config)
                 Console.WriteLine($"MP-JOIN menu gate: holding world pushes into the mod until a world loads ({_menuHeldLua} so far)");
             return Task.CompletedTask;
         }
-        return _transport.ExecuteAsync(lua);
+        var flow = Wo207Trace.Flow.Value;   // WO-226 field fix 7: a lane row's own waits on the game, summed
+        return flow is null ? _transport.ExecuteAsync(lua) : Wo207Trace.FlowLuaAsync(_transport.ExecuteAsync(lua), flow);
     }
 
     private bool _startedAtMenu;
