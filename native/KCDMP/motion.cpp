@@ -2374,6 +2374,14 @@ bool write_block_zone(void* model, int32_t zone, int32_t* prev) {
     return wr(model, kPropBlockZone.off + 8, zone);
 }
 
+bool write_perfect_block(void* model, uint8_t v, uint8_t* prev) {
+    if (!model || !prop_named(model, kPropPerfectBlock)) return false;
+    uint8_t was = 0;
+    if (!rd(model, kPropPerfectBlock.off + 8, &was)) return false;
+    if (prev) *prev = was;
+    return wr(model, kPropPerfectBlock.off + 8, v);
+}
+
 bool write_attack_fields(void* model, const AttackFields& f) {
     // every block names itself first (the reader's own check): a layout that moved writes nothing at all
     if (!model || !prop_named(model, kPropAttackType) || !prop_named(model, kPropAtkZone) || !prop_named(model, kPropAtkHand) ||

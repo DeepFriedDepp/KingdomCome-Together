@@ -33712,7 +33712,25 @@ end
                             return out
                         end
                     end
+                    -- WO-226 Phase 3: the duel partner's figure offers nothing while the duel runs (the game offered "Rob" on it: bench c35)
+                    if user and user == player and KCD2MP_W226DuelQuiet then
+                        local okq, quiet = pcall(KCD2MP_W226DuelQuiet, self)
+                        if okq and quiet then return {} end
+                    end
                     local res = orig(self, user, firstFast)
+                    -- WO-226 Phase 3: a partner's figure never offers the game's own "Rob" (bench c53: offered on the joiner's figure
+                    -- at 35 health, beside the challenge -- its pockets are a copy: a take would take nothing from him and copy the item)
+                    if user and user == player and type(res) == "table" and KCD2MP_W226On and KCD2MP_W226On("w226_pduel") then
+                        pcall(function()
+                            local nm = tostring(self:GetName() or "")
+                            if string.match(nm, "^kcd2mp_%d+$") then
+                                for i = #res, 1, -1 do
+                                    local a = res[i]
+                                    if type(a) == "table" and (a.sHint or a.hint) == "@ui_hud_basic_steal" then table.remove(res, i) end
+                                end
+                            end
+                        end)
+                    end
                     -- WO-226 Phase 3: a partner's figure offers "Challenge to a duel" while a challenge is possible
                     if user and user == player and KCD2MP_W226DuelAction and type(res) == "table" then
                         local okd, first = pcall(KCD2MP_W226DuelAction, self, user, firstFast, res)
@@ -37856,6 +37874,9 @@ do
         w226_swing_sight = "field fix 3: (joiner) a host NPC's swing is played on its copy only where this player can see it",
         w226_lane = "field fix 7: (joiner) the partner's world is never held up behind one slow answer",
         w226_pduel_lock = "Phase 3: (both) in a duel your partner's figure is your opponent the game's own way (lock-on, combos, the clinch)",
+        w226_pduel_pb = "Phase 3: (both) in a duel a block raised in the last 0.6 s before your partner's blow lands is a perfect block",
+        w226_pduel_clinch = "Phase 3: (both) in a duel you can grab your partner (the clinch), on both screens",
+        w226_pduel_calm = "Phase 3: (host) while a duel runs, the people around do not mind the drawn weapons",
     }
     W226.OFF_BY_DEFAULT = {}
     -- the mod file's own switches: what each one sets here
@@ -37961,7 +37982,14 @@ do
         if mounted then return "mounted" end
         local r = nil
         if W175 and W175.busyReason then pcall(function() r = W175.busyReason() end) end
-        if r == "dialogue" then return "talk" end
+        if r == "dialogue" then
+            -- a conversation he is IN (the engine's stand-in exists). The game's "is in a dialogue" is true during his own shouts,
+            -- grunts and remarks too: one of those answered a challenge "no: talk" on the bench (c64)
+            local real = true
+            pcall(function() real = KCD2MP_W131InConversation() == true end)
+            if real then return "talk" end
+            r = nil
+        end
         if r == "scene" then return "scene" end
         if r == "combat" or r == "arranged-fight" then return "fight" end
         if r and r ~= "duel" then return "busy" end
@@ -38172,7 +38200,9 @@ do
         D.checkAt = now
         local mounted, talking, danger = false, false, false
         pcall(function() mounted = player.human:IsMounted() == true end)
-        pcall(function() talking = player.human:IsInDialog() == true end)
+        -- a conversation he is IN (the engine's stand-in exists): his own clinch grunt, combat shout or hunger
+        -- bark sets IsInDialog too, and each of them ended a duel "talk" on the bench
+        pcall(function() talking = KCD2MP_W131InConversation() == true end)
         pcall(function() danger = player.soul:IsInCombatDanger() == true end)
         local scene = KCD2MP.w170 ~= nil and (tonumber(KCD2MP.w170.sceneRunning) or 0) > 0
         if danger then D.dangerSince = D.dangerSince or now else D.dangerSince = nil end
@@ -38231,6 +38261,16 @@ do
         D.stats.prompts_shown = D.stats.prompts_shown + 1
         return AddInteractorAction(out, firstFast, Action():hint("@ui_hud_kct_duel"):action("talk"):uiOrder(0)
             :func(KCD2MP_W226DuelPrompt):interaction(inr_talk):enabled(true)) == true
+    end
+
+    -- The duel partner's figure while the duel runs: no interaction line of the game's on it (it offered "Rob": the loot test passes on
+    -- a figure in a duel -- taking from a figure's pockets would take nothing from the partner and copy the item).
+    function KCD2MP_W226DuelQuiet(self)
+        if D.phase ~= "running" then return false end
+        local nm = self and self.GetName and self:GetName() or ""
+        if tostring(nm) ~= ("kcd2mp_" .. tostring(D.partner)) then return false end
+        D.stats.quiet = (D.stats.quiet or 0) + 1
+        return true
     end
 
     function KCD2MP_W226DuelStatus()

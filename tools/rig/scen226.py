@@ -900,6 +900,12 @@ DUEL_GAPS = {'sword': DUEL_GAP, 'fist': float(os.environ.get('KCDMP_RIG_W226_DUE
 # Bench staging, said as such (c22): the bench's host Henry wears plate and the joiner's only weapon is a hunting sword -- 19 of his
 # blows were judged "hit, 0 health" by both games, so the joiner could never win. For the duels the joiner is to win, the host's
 # worn things are taken off first (the game's own unequip call, in a throwaway session).
+GUARD_NEAR = ('local p = player:GetWorldPos(); local best, bd; for _, e in ipairs(System.GetEntitiesByClass("NPC") or {}) do '
+              'local n = string.lower(e:GetName()); if e.soul and string.find(n, "guard", 1, true) and not string.find(n, "karavan", 1, true) '
+              'and not string.find(n, "caravan", 1, true) then local d = false; pcall(function() d = e.actor:IsDead() == true end); '
+              'local q = e:GetWorldPos(); local dd = math.sqrt((q.x - p.x) ^ 2 + (q.y - p.y) ^ 2); '
+              'if not d and dd < 200 and (not bd or dd < bd) then best, bd = e, dd end end end; '
+              'System.LogAlways("[W226G] " .. (best and string.format("%s %.0f", best:GetName(), bd) or "none"))')
 STRIP = ('local n, ok = 0, 0; for _, id in pairs(player.inventory:GetInventoryTable() or {}) do n = n + 1; '
          'if pcall(function() player.actor:UnequipInventoryItem(id) end) then ok = ok + 1 end end; '
          'System.LogAlways(string.format("[W226U] items=%d unequip_calls_ok=%d", n, ok))')
@@ -1020,7 +1026,7 @@ def blows_of(att_rows, def_rows, blocks):
     return rows
 
 
-def one_duel(r, label, winner, weapon, challenger, mode='knockout', blocks=DUEL_BLOCKS, secs=DUEL_S, frames=(), stage=True, npc=None):
+def one_duel(r, label, winner, weapon, challenger, mode='knockout', blocks=DUEL_BLOCKS, secs=DUEL_S, frames=(), stage=True, npc=None, late_draw=False):
     """One duel from the challenge to both players as before. mode: knockout (the winner strikes until the loser goes down), yield (the
     loser yields after a few blows), apart (the loser is taken 36 m off), npc (an NPC of the host's world is set on the joiner's figure),
     hold (nothing: the scene's caller ends it). Returns the row of everything read."""
@@ -1031,7 +1037,8 @@ def one_duel(r, label, winner, weapon, challenger, mode='knockout', blocks=DUEL_
     row = {'label': label, 'want_winner': winner, 'weapon': weapon, 'challenger': challenger, 'mode': mode}
     for c in (r.a, r.b): c.stop_keep()
     if stage: row['figures'] = face_pair(att, dfn, DUEL_GAPS.get(weapon, DUEL_GAP))
-    for c in (r.a, r.b): c.lua(scen222.DRAW if weapon == 'sword' else 'pcall(function() if player.human:IsWeaponDrawn() then player.human:HolsterWeapon() end end)')
+    # late_draw: weapons stay away until the duel runs (a drawn weapon in front of a guard is the game's own offence: c62)
+    for c in (r.a, r.b): c.lua(scen222.DRAW if weapon == 'sword' and not late_draw else 'pcall(function() if player.human:IsWeaponDrawn() then player.human:HolsterWeapon() end end)')
     time.sleep(3.0)
     att.lua(SET_ME % (100.0, 100.0)); dfn.lua(SET_ME % (DUEL_HP.get(weapon, 35.0) if mode in ('knockout', 'yield') else 80.0, 100.0))
     time.sleep(1.5)
@@ -1066,6 +1073,9 @@ def one_duel(r, label, winner, weapon, challenger, mode='knockout', blocks=DUEL_
         row['rows'] = {'host': [t for t, _ in duel_rows(r.a, ma['a'])][-6:], 'joiner': [t for t, _ in duel_rows(r.b, mb['a'])][-6:]}
         return row
     row['start_after_yes_ms'] = max(st['host']['t_ms'], st['joiner']['t_ms']) - (yes_ms or t_yes)
+    if late_draw and weapon == 'sword':
+        for c in (r.a, r.b): c.lua(scen222.DRAW)
+        time.sleep(3.0)
     row['start_after_bench_yes_ms'] = max(st['host']['t_ms'], st['joiner']['t_ms']) - t_yes
     # the fight
     sw = {'sent': 0, 'refused': 0, 'clicks': [], 'blocks': [], 'err': None, 'put_back': 0}
@@ -1236,19 +1246,30 @@ def duels(r, n=DUEL_N):
                 else: row = {'label': ex, 'mode': 'npc', 'fail': 'no bandit found'}
             elif ex == 'ffoff':                                                 # "works whatever the friendly-fire setting is"
                 r.a.lua('KCD2MP_Wo121SetFriendlyFire("off")'); time.sleep(6)
-                row = one_duel(r, ex, 'host', 'sword', 'joiner', 'knockout')
+                row = one_duel(r, ex, 'joiner', 'sword', 'joiner', 'knockout')     # the joiner wins: the host's things are off by now (c53: his fists, 7 blows, no end in 150 s)
                 r.a.lua('KCD2MP_Wo121SetFriendlyFire("on")'); time.sleep(4)
                 e = row.get('end') or {}
                 bc = row.get('blow_counts') or {}
                 row['ok'] = bool(e.get('host') and e.get('joiner') and e['host']['reason'] == e['joiner']['reason'] == 'knockout' and bc.get('judged', 0) > 0
                                  and bc.get('judged') == bc.get('same_both') and row.get('health_as_before') and row.get('deaths', 0) == 0)
             elif ex == 'town':
-                t = r.a.ask(S.FIND_INN % os.environ.get('KCDMP_RIG_INN', 'ttkc_woman_2'), 'W207I', 6)
+                if not out.get('host_stripped'):                              # c63: the armoured host took no health from three sword blows
+                    out['host_stripped'] = r.a.ask(STRIP, 'W226U', 10); time.sleep(4)
+                # public ground with guards about: beside a town guard (c53 stood in the inn's yard: the joiner's trespass rows)
+                # (c57 took the first guard of the whole map, 1.5 km off: the figures were not there yet. The nearest one within 200 m.)
+                g = r.a.ask(GUARD_NEAR, 'W226G', 6)
+                who = os.environ.get('KCDMP_RIG_W226_TOWN_AT') or (g.split()[0] if g and g != 'none' else '')
+                t = r.a.ask(S.FIND_INN % (who or os.environ.get('KCDMP_RIG_INN', 'ttkc_woman_2')), 'W207I', 6)
                 if t and t != 'none':
                     p = t.split(); cx, cy = float(p[1]), float(p[2])
-                    r.a.teleport(cx + 3.0, cy + 3.0); time.sleep(5); r.b.teleport(cx + 3.0, cy + 1.7); time.sleep(10)
-                row = one_duel(r, ex, 'host', 'sword', 'joiner', 'knockout', frames=('knockout',) if DUEL_FRAMES else ())
-                row['place'] = t
+                    # c62: 3 m from the guard with the bench save's drawn weapon -> the guard's arrest call and his attack before the
+                    # duel began. Weapons away first, 6 m from him, and drawn only when the duel runs.
+                    for c in (r.a, r.b): c.lua('pcall(function() if player.human:IsWeaponDrawn() then player.human:HolsterWeapon() end end)')
+                    time.sleep(4)
+                    dx = float(os.environ.get('KCDMP_RIG_W226_TOWN_GUARD_DX', '6')) if who else float(os.environ.get('KCDMP_RIG_W226_TOWN_DX', '-20'))
+                    r.a.teleport(cx + dx, cy + 3.0); time.sleep(5); r.b.teleport(cx + dx, cy + 1.7); time.sleep(10)
+                row = one_duel(r, ex, 'joiner', 'sword', 'joiner', 'knockout', frames=('knockout',) if DUEL_FRAMES else (), late_draw=True)
+                row['place'] = t; row['guards'] = g
                 e = row.get('end') or {}
                 row['ok'] = bool(e.get('host') and e['host']['reason'] == 'knockout' and not row.get('crime_lines') and not row.get('wanted')
                                  and row.get('npc_fighting_max', 0) == 0 and row.get('deaths', 0) == 0)
@@ -1267,7 +1288,7 @@ def duels(r, n=DUEL_N):
                     try: r.a.cmd('wh_sys_LoadGame %s %s' % (s.group(1).replace('playline', ''), s.group(2)))
                     except Exception as e_: rig.note('load-send', copy='A', note=str(e_))
                     g = r.a.wait('k', n0, r'^Gameplay started', 240)
-                    time.sleep(45)
+                    time.sleep(100)        # c53: 45 s -- the joiner's own load was still being worked off, the bench's "yes" came 25 s late
                     row['loaded'] = bool(g)
                     row['after'] = {'host': vit(r.a), 'joiner': vit(r.b)}
                     row['duel_lines_after_load'] = [t[:160] for c in (r.a, r.b) for t, _ in duel_rows(c, 0)][-4:]
@@ -1319,8 +1340,10 @@ def duel_link(r):
 #            click 260 ms after it (the riposte): which leads the defender's game calls a perfect block; is his riposte judged?
 #   clinch   the attacker locks on and walks into the defender (the game's clinch starts by itself when two fighters in guard meet):
 #            which bodies each game shows in a clinch (the DLL's W224-STATE lines), a clinch move, apart again
-MOVES = [x for x in os.environ.get('KCDMP_RIG_W226_MOVES', 'chain,perfect,clinch').split(',') if x]
-PB_LEADS = [int(x) for x in os.environ.get('KCDMP_RIG_W226_PB_LEADS', '200,400,600,800,1000').split(',') if x]
+MOVES = [x for x in os.environ.get('KCDMP_RIG_W226_MOVES', 'chain,far,perfect,clinch').split(',') if x]
+MOVES_FAR = float(os.environ.get('KCDMP_RIG_W226_MOVES_FAR', '1.6'))
+MOVES_PB_GAP = float(os.environ.get('KCDMP_RIG_W226_MOVES_PB_GAP', '1.6'))
+PB_LEADS = [int(x) for x in os.environ.get('KCDMP_RIG_W226_PB_LEADS', '500,700,900,1000,1100,1300').split(',') if x]
 PB_REPS = int(os.environ.get('KCDMP_RIG_W226_PB_REPS', '3'))
 CLINCH_N = int(os.environ.get('KCDMP_RIG_W226_CLINCH_N', '6'))
 MOVES_WHO = [x for x in os.environ.get('KCDMP_RIG_W226_MOVES_WHO', 'host,joiner').split(',') if x]
@@ -1341,20 +1364,23 @@ def moves_side(r, who):
     gd = game_input.Game('w226-moves-%s-def' % who); gd.pids = {S.rec_of(dfn)['pid']}
     gap = DUEL_GAPS.get('sword', DUEL_GAP)
 
-    def ready():
+    def ready(g=None):
+        g = g or gap
         for c in (att, dfn): c.lua(SET_ME % (100.0, 100.0))
         pa, pd = att.pos(), dfn.pos()
-        if pa and pd and ((pa[0] - pd[0]) ** 2 + (pa[1] - pd[1]) ** 2) ** 0.5 > gap + 0.3: face_pair(att, dfn, gap)
+        if pa and pd and abs(((pa[0] - pd[0]) ** 2 + (pa[1] - pd[1]) ** 2) ** 0.5 - g) > 0.3: face_pair(att, dfn, g)
         v = vit(att)
         return bool(v) and v['phase'] == 'running'
 
     def blows(c_att, c_def, m_att, m_def):
         return [{k: b[k] for k in ('n', 'def', 'att', 'same', 'how', 'hp')} for b in blows_of(duel_rows(c_att, m_att['a']), duel_rows(c_def, m_def['a']), [])]
 
-    def exchange(clicks=1, click_gap=0.7, block=None, riposte=False):
+    def exchange(clicks=1, click_gap=0.7, block=None, riposte=False, g=None):
         """the attacker's click(s); block = (lead_ms, hold_ms) of the defender's right button after the first click"""
         e = {'clicks': 0}
-        if not ready(): e['err'] = 'the duel is not running'; return e
+        if not ready(g): e['err'] = 'the duel is not running'; return e
+        pa, pd = att.pos(), dfn.pos()
+        e['gap'] = round(((pa[0] - pd[0]) ** 2 + (pa[1] - pd[1]) ** 2) ** 0.5, 2) if pa and pd else None
         ma, mb = att.mark(), dfn.mark()
         if not S.put_front(att): e['err'] = 'the attacker\'s window is not in front'; return e
         time.sleep(0.3)
@@ -1383,6 +1409,9 @@ def moves_side(r, who):
         e['react'] = {k: {tok: sum(1 for l in c.lines(c.nlog, m['n']) if tok in l) for tok in REACT_TOKENS}
                       for c, m, k in ((att, ma, 'attacker'), (dfn, mb, 'defender'))}
         e['swing_lines'] = [l.strip()[-170:] for l in att.lines(att.nlog, ma['n']) if 'W222-SWING' in l][-3:]
+        e['op5'] = [l.strip()[l.find('op 5 ->') + 8:][:210] for l in dfn.lines(dfn.nlog, mb['n']) if 'W226-PDUEL op 5' in l][-3:]
+        e['clinch_lines'] = {k: sum(1 for l in c.lines(c.nlog, m['n']) if 'W224-STATE' in l and ' in a clinch' in l) for c, m, k in ((att, ma, 'attacker'), (dfn, mb, 'defender'))}
+        e['hits_fwd'] = sum(1 for l in att.lines(att.nlog, ma['n']) if 'WO121-HITS player hit on avatar' in l)
         return e
 
     try:
@@ -1390,14 +1419,30 @@ def moves_side(r, who):
             out['chain'] = [exchange(clicks=3) for _ in range(4)]
             c = out['chain']
             out['chain_sum'] = {'clicks': sum(x['clicks'] for x in c), 'judged': sum(len([b for b in x.get('blows', []) if b['def']]) for x in c),
-                                'same_both': sum(len([b for b in x.get('blows', []) if b['same']]) for x in c)}
+                                'same_both': sum(len([b for b in x.get('blows', []) if b['same']]) for x in c),
+                                'clinches_attacker_game': sum(x.get('clinch_lines', {}).get('attacker', 0) for x in c),
+                                'hits_forwarded': sum(x.get('hits_fwd', 0) for x in c)}
             rig.say('  moves', who, 'chain', out['chain_sum'])
+        if 'far' in MOVES:      # out of the clinch's reach: do a sword's swings land from there?
+            out['far'] = [exchange(clicks=2, g=MOVES_FAR) for _ in range(4)]
+            c = out['far']
+            out['far_sum'] = {'gap': MOVES_FAR, 'clicks': sum(x['clicks'] for x in c), 'judged': sum(len([b for b in x.get('blows', []) if b['def']]) for x in c),
+                              'same_both': sum(len([b for b in x.get('blows', []) if b['same']]) for x in c),
+                              'clinches_attacker_game': sum(x.get('clinch_lines', {}).get('attacker', 0) for x in c)}
+            rig.say('  moves', who, 'far', out['far_sum'])
         if 'perfect' in MOVES:
             out['perfect'] = []
             for lead in PB_LEADS:
-                for _ in range(PB_REPS):
-                    e = exchange(block=(lead, 180), riposte=True); e['lead'] = lead
+                for k in range(PB_REPS):
+                    e = exchange(block=(lead, 180), riposte=(k > 0), g=MOVES_PB_GAP); e['lead'] = lead
                     out['perfect'].append(e)
+            # the control: a block held from early on is an ordinary block
+            out['held'] = [exchange(block=(250, 1400), g=MOVES_PB_GAP) for _ in range(3)]
+            out['held_sum'] = {}
+            for e in out['held']:
+                for b in e.get('blows', []):
+                    if b['def']: out['held_sum'][b['def']] = out['held_sum'].get(b['def'], 0) + 1
+            rig.say('  moves', who, 'held', out['held_sum'])
             by = {}
             for e in out['perfect']:
                 v = [b['def'] for b in e.get('blows', []) if b['def']]
@@ -1433,7 +1478,10 @@ def moves_side(r, who):
                     except game_input.NotFocused: pass
                 time.sleep(2.5)
                 for c, m, key in ((att, ma, 'attacker_game'), (dfn, mb, 'defender_game')):
-                    e[key] = [mm.group(0)[10:110] for l in c.lines(c.nlog, m['n']) for mm in [CLINCH_RE.search(l)] if mm]
+                    ls = c.lines(c.nlog, m['n'])
+                    e[key] = [mm.group(0)[10:110] for l in ls for mm in [CLINCH_RE.search(l)] if mm]
+                    e[key + '_n'] = {tok: sum(1 for l in ls if tok in l) for tok in ('W224-SSG', 'W224-CLINCH start', 'W224-CLINCH')}
+                    e[key + '_last'] = [l.strip()[-230:] for l in ls if 'W224-SSG' in l or 'W224-CLINCH' in l][-2:]
                 e['blows'] = blows(att, dfn, ma, mb)
                 out['clinch'].append(e)
             cl = out['clinch']

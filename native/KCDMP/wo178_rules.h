@@ -65,12 +65,15 @@ inline int owner_offset(const uint8_t* b, size_t n) {
 // ------------------------------------------------------------------------------------------------------------ the answer
 
 // Why a candidate may be hostile to the local player (the agent's word for a copy; the host's own for an NPC on a figure).
-enum class Why : uint8_t { None = 0, Engaged = 1, PartnerFight = 2, FigureFight = 3 };
+// Duel (WO-226 Phase 3): the partner's figure while a duel between the two players runs -- the DLL's own word (wo226_duel.cpp), never the
+// agent's op; the one case a figure is answered for.
+enum class Why : uint8_t { None = 0, Engaged = 1, PartnerFight = 2, FigureFight = 3, Duel = 4 };
 inline const char* why_name(Why w) {
     switch (w) {
         case Why::Engaged: return "engaged";
         case Why::PartnerFight: return "partner-fight";
         case Why::FigureFight: return "figure-fight";
+        case Why::Duel: return "duel";
         default: return "-";
     }
 }

@@ -98,7 +98,8 @@ public partial class GameBridge
                 var body = new byte[10 + name.Length];
                 body[0] = 5;
                 body[1] = (byte)(Wo165Rules.FlagsFor(true) | Wo178Rules.ReplayFlagReact);
-                body[2] = (byte)(W226DuelStrike ? 1 : 0);
+                // bit 0: the figure reads Striking for the call; bit 1: the perfect block's rule (the DLL: his block went up in the window)
+                body[2] = (byte)((W226DuelStrike ? 1 : 0) | (W226On("w226_pduel_pb") ? 2 : 0));
                 body[3] = unchecked((byte)f.Type); body[4] = unchecked((byte)f.Zone); body[5] = unchecked((byte)f.Hand);
                 BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(6), f.Strength is > 0f and <= 4f ? f.Strength : 1.0f);
                 name.CopyTo(body, 10);

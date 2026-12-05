@@ -269,7 +269,21 @@ public partial class GameBridge
             Console.WriteLine($"{head} master=0x{mEid:X} slave=0x{sEid:X} dispatch=clinch-start result={(res == 1 ? "started the engine's way" : res == 2 ? "in a clinch with each other already" : res == 0 ? "refused by the engine" : "not possible here")} tries={tries + (res != 0 && tries < Wo224Rules.ClinchStartTries ? 1 : 0)}");
             // the host's world is the one that counts: a clinch a joiner's own game started that the host's engine will not start is
             // told back to him as over, and his game ends it (never one body in a clinch on one screen only)
-            if (res is not (1 or 2) && W137Host && byte.TryParse(gid, NumberStyles.None, CultureInfo.InvariantCulture, out byte refusedGhost))
+            if (opp == 0 && byte.TryParse(gid, NumberStyles.None, CultureInfo.InvariantCulture, out byte duelGhost))
+            {
+                // WO-226: a duel's clinch -- the duel's own word. The partner's enter comes again every second while his clinch runs:
+                // "could not" is told after three of them in a row failed here (bench c53: one start refused for 0.6 s was told at
+                // once, the host ended its clinch, and neither game started one again). The joiner's own grab (the DLL lets it
+                // through when the host's game starts none) is left to him when the host's engine will not mirror it.
+                if (res is 1 or 2) Interlocked.Exchange(ref _w226dClinchFailRun, 0);
+                else if (W137Host && master) Interlocked.Increment(ref _w226dClinchOwnNotMirrored);
+                else if (Interlocked.Increment(ref _w226dClinchFailRun) >= 3)
+                {
+                    Interlocked.Exchange(ref _w226dClinchFailRun, 0);
+                    await Wo226DuelClinchRefusedOutAsync(duelGhost);
+                }
+            }
+            else if (res is not (1 or 2) && W137Host && byte.TryParse(gid, NumberStyles.None, CultureInfo.InvariantCulture, out byte refusedGhost))
                 await Wo224FigureRefusalAsync(refusedGhost, Wo224Rules.ClinchOpponentHash(re.Name));
             return;
         }
@@ -282,7 +296,7 @@ public partial class GameBridge
             { Console.WriteLine($"{head} dispatch=skipped (the move came without his row)"); return; }
             // he leads and the other body's row came too: both halves in one step where the other body takes a row here (the host's own
             // NPC; a copy's half is its host NPC's own, shown by the copy's owner)
-            if (master && catalog.TryGet(Wo197Rules.ClinchSlaveRow(re), out var srow))
+            if (master && opp != 0 && catalog.TryGet(Wo197Rules.ClinchSlaveRow(re), out var srow))
             {
                 var pr = await Wo197PairOpAsync(mEid, sEid, Wo197PairVictimFirst, own.Spec, srow.Spec, ct);
                 if (pr is { Ok: true, Payload.Length: >= 7 } pp)

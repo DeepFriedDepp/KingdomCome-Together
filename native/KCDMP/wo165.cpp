@@ -360,6 +360,18 @@ Result replay(const Request& rq) {
                  ownFacing, ownBlock ? "yes (the engine is told he blocks, facing the swing)" : "no (not facing the striker)", res.victimModel.blockZone,
                  ownBlock ? res.written.zone : res.victimModel.blockZone, rq.attackerEid);
     }
+    // WO-226 Phase 3: the duel's perfect block (a block that went up inside the window; a tap that has ended counts as one too)
+    bool perfectCall = false;
+    if (rq.perfectForCall && victimIsPlayer) {
+        if (ownFacing < -1.5f) {   // not read above (he holds no block now): the same facing read
+            localstate::LocalState ls{};
+            float ap[3]{};
+            void* aEnt = engine::entity_by_id(rq.attackerEid);
+            if (localstate::read_local_state(&ls) && aEnt && engine::entity_world_pos(aEnt, ap)) ownFacing = facing_cos(ls.rotZ, pos[0], pos[1], ap[0], ap[1]);
+        }
+        if (std::isfinite(ownFacing) && ownFacing >= wo178rules::kOwnBlockFacingCos) { ownBlock = true; perfectCall = true; }
+    }
+    res.perfectCall = perfectCall;
     // PR11 19 (host; joiner 20:28-20:33 vs three guards: 0 blocks in the host's stream, every partner blow "hit" -- the replay is an
     // instant hit, the NPC's AI never saw a swing to raise its block against): an NPC in combat mode, facing the striking figure, not
     // striking or reeling itself, defends the blow by chance -- the engine computes the block (stamina, broken, the block reaction).
@@ -439,7 +451,10 @@ Result replay(const Request& rq) {
         const bool bzSet = ownBlock && motion::write_block_zone(vModel, res.written.zone, &prevBz);
         int32_t prevState = 0;
         const bool stSet = rq.strikeForCall && motion::read_state(aModel, &prevState) && prevState != kStateStriking && motion::write_state(aModel, kStateStriking);
+        uint8_t prevPb = 0;
+        const bool pbSet = perfectCall && motion::write_perfect_block(vModel, 1, &prevPb);
         ok = call_process(g_fnProcess, rpg, result, hitIn, flags, &ret);
+        if (pbSet) motion::write_perfect_block(vModel, prevPb, nullptr);
         if (stSet) motion::write_state(aModel, prevState);
         if (bzSet) motion::write_block_zone(vModel, prevBz, nullptr);
         hits::replay_end(&cap);

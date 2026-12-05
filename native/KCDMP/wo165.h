@@ -46,6 +46,11 @@ struct Request {
     // put back right after, in the same call -- no frame sees it): the engine judges the victim's block only against a striking attacker,
     // and a partner's figure inside its own hit reaction has no strike window when his blow arrives (the old way: the capped raw path)
     bool strikeForCall = false;
+    // WO-226 Phase 3 (a duel between the two players): the engine opens no perfect-block window against a partner's figure (the figure
+    // is never Striking between its blows, so the player's PerfectBlockState is never set by his own press). The duel's rule decides
+    // by time (wo226_duel.cpp: his block went up inside the window before this blow); the engine is then told he blocks and reads his
+    // PerfectBlockState set for the processor's call alone -- written plainly before it, the prior value put back right after.
+    bool perfectForCall = false;
     // Hit fix (after 0.63.9): an NPC victim that has no combat actor yet (a townsman who never fought) gets one the engine's own way
     // (C_Actor::GetOrCreateCombatActor, its own capability gates) for this blow -- the victim only, never the attacker. Without it the
     // replay refused every blow on such an NPC (no-victim-combat-actor), and since WO-210 C.4 / E.2 a refused blow is applied nowhere.
@@ -69,6 +74,7 @@ struct Result {
     bool called = false, returned = false, seen = false;
     Outcome outcome = Outcome::None;
     uint32_t seq = 0;
+    bool perfectCall = false;   // WO-226: perfectForCall was asked and the player faced the striker
     uint8_t flags[kFlagsBytes]{};
     uint8_t recBlock = 0, recSecond = 0, recPerfect = 0, recBroken = 0, recZoneMismatch = 0;
     bool clientHit = false;   // WO-210 C.1: the handler's own ClientHit queued on this result

@@ -4,6 +4,7 @@
 // WO-224: the native half's switch word and status, the clinch instrument, the mod's own clinch start and end (wo224.h).
 #include "wo224.h"
 #include "wo224_rules.h"
+#include "wo226.h"
 #include "wo203.h"
 #include "wo163.h"
 #include "wo187.h"
@@ -317,6 +318,7 @@ void watch_tick() {
                 if (say) logf("W224-STATE %s out of the clinch after %llu ms: scope0=%s scope1=%s guard_type=%d", w.eid == me ? "the-local-player" : name_of(w.eid),
                      static_cast<unsigned long long>(now - w.since), r.scope0, r.scope1, r.guardType);
             }
+            if (w.eid == me) wo226::note_local_clinch(r.in);   // WO-226: the pause between two clinches of a duel
             w.in = r.in;
             w.since = now;
         }

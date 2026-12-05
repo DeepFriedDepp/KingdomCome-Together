@@ -60,6 +60,10 @@ int status_text(char* out, int n);
 bool host_answer_on();
 bool is_host_role();   // PR11 33c: this machine is the host (the agent's Config role word)
 void offer_local(uint32_t eid);
+// WO-226 Phase 3 (main thread): the partner's figure while a duel with him runs, asked again at least every 3 s (an offer lives
+// kOfferTtlS). The local player's opponent picker then takes the figure the game's own way (lock-on, the opponent held, combat mode
+// kept) -- no skirmish is made. Answered whatever mp_joiner_lock / mp_host_lock_answer say: the duel has its own switch.
+void offer_duel(uint32_t eid);
 // WO-209 (main thread): the game's own last answer to the local player's picker for a listed copy, before this hook's override:
 // 1 hostile, 0 not hostile, -1 not listed or not asked yet.
 int game_hostile(uint32_t eid);

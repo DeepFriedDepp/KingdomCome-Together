@@ -279,6 +279,23 @@ public partial class GameBridge
         {
             // his machine could not enter the clinch this world has his figure in: ended here, with whoever it is with
             if (phase == Wo197Rules.ClinchLeave && (re.Flags & Wo224Rules.FlagRefused) != 0) { await Wo224EndFigureClinchAsync(head, feid, ct); return; }
+            // WO-226 Phase 3: in a duel the body his clinch names is this player himself (his own figure's name on the partner's screen):
+            // the same clinch here between the partner's figure and the local player (op 222's eid 0)
+            if (W226On("w226_pduel_clinch") && Wo226DuelPvpOpen(a.SourceGhostId) && Wo224Rules.ClinchOpponentHash(re.Name) is uint dh && dh != 0 &&
+                dh == Wo224Rules.NameHash("kcd2mp_" + _myGhostId.ToString(CultureInfo.InvariantCulture)))
+            {
+                Interlocked.Increment(ref _w226dClinchIn);
+                // the host's game says when the two grab each other (the DLL holds the joiner's own start back): the joiner's "I am in
+                // it" is his echo of the host's clinch, repeated while it lasts -- never a start here (a late one began a second clinch)
+                if (phase == Wo197Rules.ClinchEnter && W137Host && !master)   // his "master" enter is his own grab (the DLL let it through)
+                {
+                    if (Interlocked.Increment(ref _w226dClinchEcho) % 20 == 1)
+                        Console.WriteLine($"{head} opponent=this-player(the duel) dispatch=none (the host's game says when a duel's clinch starts; echoes={Interlocked.Read(ref _w226dClinchEcho)})");
+                    return;
+                }
+                await Wo224OnClinchAsync(head + " opponent=this-player(the duel)", gid, feid, 0, master, phase, re, catalog, ct);
+                return;
+            }
             uint he = Wo224NamedBody(re, out string? hn);
             if (he == 0 && Wo224Rules.ClinchOpponentHash(re.Name) is uint hh && hh != 0)
             {

@@ -20,6 +20,9 @@ public static partial class Protocol
     /// <summary>[7][on:1][figure name]: this player's combat actor takes the partner's figure as its opponent the engine's own way (so a
     /// combo's chain and a clinch can start); asked twice a second while the duel runs. on = 0 only reads.</summary>
     public const byte Wo226DuelLock = 7;
+    /// <summary>[8][on:1]: on the host's game, the people within 45 m of the player do not mind his drawn weapon while the duel runs (the
+    /// game's own per-NPC mark); asked every 5 s. on = 0 takes it off those it was written on (the duel's end does that too).</summary>
+    public const byte Wo226DuelCalm = 8;
 }
 
 /// <summary>Phase 3: the duel's messages between the two games, on the WO-203 side channel (kind <see cref="Protocol.W203PlayerDuel"/>):
@@ -27,8 +30,9 @@ public static partial class Protocol
 public static class Wo226DuelWire
 {
     public const string Ask = "ask", Answer = "ans", Go = "go", Down = "down", Yield = "yield", Stop = "stop", End = "end", Cfg = "cfg",
-                        Swing = "sw", Verdict = "vd";
-    public static readonly string[] Verbs = [Ask, Answer, Go, Down, Yield, Stop, End, Cfg, Swing, Verdict];
+                        Swing = "sw", Verdict = "vd",
+                        ClinchNo = "cno";   // this game's engine would not start the clinch the partner's game started: his game ends its own
+    public static readonly string[] Verbs = [Ask, Answer, Go, Down, Yield, Stop, End, Cfg, Swing, Verdict, ClinchNo];
 
     /// <summary>Why a duel ended. The first two have a loser; the rest cancel it with none.</summary>
     public const string Knockout = "knockout", Yielded = "yield", Apart = "apart", Fight = "fight", Scene = "scene", Talk = "talk",
@@ -77,7 +81,7 @@ public static class W226Switch
 
     /// <summary>The agent's own: field fix 3 a host NPC's swing is watched (and its row played) only on a copy this player can see;
     /// field fix 7 the activity lane never waits inside one frame.</summary>
-    public static readonly string[] AgentNames = ["w226_swing_sight", "w226_lane", "w226_pduel_lock"];
+    public static readonly string[] AgentNames = ["w226_swing_sight", "w226_lane", "w226_pduel_lock", "w226_pduel_pb", "w226_pduel_clinch", "w226_pduel_calm"];
 
     public static readonly string[] Names = [.. NativeNames, .. LuaNames, .. AgentNames];
 

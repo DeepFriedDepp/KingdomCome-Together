@@ -226,6 +226,10 @@ public partial class GameBridge
             case Wo226DuelWire.Swing: case Wo226DuelWire.Verdict:
                 Wo226DuelOnBlowFrame(src, d);
                 return;
+            case Wo226DuelWire.ClinchNo:
+                lock (_w226dLock) { if (_w226dPhase != W226DuelPhase.Running || _w226dId != d.Id || _w226dPartner != src) return; }
+                _ = Wo226DuelClinchRefusedInAsync(src, d.Id);
+                return;
         }
     }
 
@@ -275,18 +279,37 @@ public partial class GameBridge
         if (!W226On("w226_pduel_lock")) return;
         byte[] name = Encoding.ASCII.GetBytes("kcd2mp_" + partner.ToString(CultureInfo.InvariantCulture));
         var body = new byte[2 + name.Length];
-        body[0] = Protocol.Wo226DuelLock; body[1] = 1;
+        // bit 0 the player's own target; bit 1 the figure offered to his opponent picker; bit 2 the figure's own target = this player;
+        // bit 3 his own grab of the figure is the engine's (w226_pduel_clinch). Research: KCDMP_TEST_W226_DUEL_LOCK=<bits>.
+        byte bits = (byte)(7 | (W226On("w226_pduel_clinch") ? 8 : 0));
+        if (int.TryParse(Environment.GetEnvironmentVariable("KCDMP_TEST_W226_DUEL_LOCK"), NumberStyles.None, CultureInfo.InvariantCulture, out int tb) && tb is > 0 and < 16) bits = (byte)(tb | 1);
+        body[0] = Protocol.Wo226DuelLock; body[1] = bits;
         name.CopyTo(body, 2);
         string last = "";
+        // the people around the duel (the host's game runs their minds): they do not mind a drawn weapon while it runs
+        bool calm = W137Host && W226On("w226_pduel_calm");
+        int turn = 0;
         try
         {
             while (true)
             {
                 lock (_w226dLock) { if (_w226dPhase != W226DuelPhase.Running || _w226dId != id) break; }
+                if (calm && turn++ % 10 == 0)   // every 5 s: the walk costs the host's frame 7-10 ms (c65)
+                {
+                    var c = await _combat.Wo163Async(Protocol.Wo226OpDuel, [Protocol.Wo226DuelCalm, 1]);
+                    string cs = c is { Ok: true } cr ? Encoding.ASCII.GetString(cr.Payload) : "watchers: no answer from the DLL";
+                    if (turn == 1 || cs.Contains("refused", StringComparison.Ordinal) || !cs.Contains(" set=0 ", StringComparison.Ordinal)) Wo226DuelLog($"watchers id={id} {cs}");
+                }
                 var r = await _combat.Wo163Async(Protocol.Wo226OpDuel, body);
                 string s = r is { Ok: true } rr ? Encoding.ASCII.GetString(rr.Payload) : "no answer from the DLL";
                 if (s != last) { last = s; Wo226DuelLog($"opponent id={id} {s}"); }
                 await Task.Delay(500);
+            }
+            // a clinch with his figure still held here when the duel is over is ended (the DLL: both bodies back to the plain guard)
+            if (_ghostEntityIds.TryGetValue(partner.ToString(CultureInfo.InvariantCulture), out uint fe) && fe != 0)
+            {
+                var ce = await _combat.Wo163Async(Protocol.Wo224OpClinchEnd, Wo224Pair(0, fe));
+                if (ce is { Ok: true, Payload.Length: >= 1 } cx && cx.Payload[0] > 0) Wo226DuelLog($"clinch id={id} still held at the duel's end: ended here (bodies={cx.Payload[0]})");
             }
             await Task.Delay(3000);
             body[1] = 0;
@@ -294,6 +317,31 @@ public partial class GameBridge
             Wo226DuelLog($"opponent id={id} 3 s after the end: {(e is { Ok: true } er ? Encoding.ASCII.GetString(er.Payload) : "no answer from the DLL")}");
         }
         catch (Exception ex) { Wo226DuelLog($"opponent id={id} failed: {ex.GetType().Name}: {ex.Message}"); }
+    }
+
+    private long _w226dClinchEcho, _w226dClinchIn, _w226dClinchNoOut, _w226dClinchNoIn, _w226dClinchFailRun, _w226dClinchOwnNotMirrored;
+
+    /// <summary>The partner's game could not start the clinch this game started with his figure: ended here (never one screen only).</summary>
+    private async Task Wo226DuelClinchRefusedInAsync(byte partner, uint id)
+    {
+        Interlocked.Increment(ref _w226dClinchNoIn);
+        if (!_ghostEntityIds.TryGetValue(partner.ToString(CultureInfo.InvariantCulture), out uint fe) || fe == 0) return;
+        try
+        {
+            var r = await _combat.Wo163Async(Protocol.Wo224OpClinchEnd, Wo224Pair(0, fe));
+            Wo226DuelLog($"clinch id={id} the partner's game did not start it: ended here (bodies={(r is { Ok: true, Payload.Length: >= 1 } x ? x.Payload[0].ToString(CultureInfo.InvariantCulture) : "?")})");
+        }
+        catch (Exception ex) { Wo226DuelLog($"clinch id={id} end failed: {ex.GetType().Name}"); }
+    }
+
+    /// <summary>This game could not start the clinch the partner's game started on this player: he is told, his game ends its own.</summary>
+    private Task Wo226DuelClinchRefusedOutAsync(byte partner)
+    {
+        uint id;
+        lock (_w226dLock) { if (_w226dPhase != W226DuelPhase.Running || _w226dPartner != partner) return Task.CompletedTask; id = _w226dId; }
+        Interlocked.Increment(ref _w226dClinchNoOut);
+        Wo226DuelLog($"clinch id={id} the engine here did not start the partner's clinch: he is told");
+        return Wo226DuelSendAsync(partner, Wo226DuelWire.ClinchNo, id);
     }
 
     /// <summary>The game's own sparring rule on the two fighters (the DLL's op 251 cmd 6), on for the duel and off at its end.</summary>
@@ -373,6 +421,7 @@ public partial class GameBridge
     private void Wo226DuelOnNpcAggro(string npc, int ghost)
     {
         if (!W137Host || !Wo226DuelRunning || ghost != _w226dPartner) return;
+        if (npc == "Dude") return;   // the host's own Henry shouts at his opponent (c40: the lock made the figure his real opponent) -- no NPC
         Wo226DuelLog($"an NPC ({npc}) took the duelling partner's figure on: a real fight");
         Wo226DuelHostEnd(Wo226DuelWire.Fight, Wo226DuelWire.NoLoser);
     }
@@ -474,7 +523,7 @@ public partial class GameBridge
     }
 
     private string Wo226DuelStats() =>
-        $" pduel={(Wo226DuelOn() ? "on" : "off")} phase={_w226dPhase} asks={_w226dAsks} asked={_w226dAsked} yes={_w226dYes} no={_w226dNo} starts={_w226dStarts} ends={_w226dEnds} knockouts={_w226dKnockouts} yields={_w226dYields} called_off={_w226dCancels} refused={_w226dRefused}{Wo226DuelBlowStats()}";
+        $" pduel={(Wo226DuelOn() ? "on" : "off")} phase={_w226dPhase} asks={_w226dAsks} asked={_w226dAsked} yes={_w226dYes} no={_w226dNo} starts={_w226dStarts} ends={_w226dEnds} knockouts={_w226dKnockouts} yields={_w226dYields} called_off={_w226dCancels} refused={_w226dRefused} clinch_in={_w226dClinchIn} clinch_echo={_w226dClinchEcho} clinch_not_started_here={_w226dClinchNoOut} clinch_not_started_there={_w226dClinchNoIn} own_grab_not_mirrored={_w226dClinchOwnNotMirrored}{Wo226DuelBlowStats()}";
 }
 
 /// <summary>The challenge's prompt text: one localization key of the mod's own, in its own file.</summary>

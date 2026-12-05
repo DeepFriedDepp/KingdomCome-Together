@@ -299,6 +299,7 @@ DWORD WINAPI plugin_main(LPVOID) {
     kcdmp::main_thread::post_repeating("wo139::tick", &kcdmp::wo139::tick);   // WO-139: a new trespass level goes to the agent
     kcdmp::main_thread::post_repeating("wo140::tick", &kcdmp::wo140::tick);   // WO-140: the sleep picker's edges go to the agent
     kcdmp::main_thread::post_repeating("wo141::tick", &kcdmp::wo141::tick);   // WO-141: activities
+    kcdmp::main_thread::post_repeating("wo226::duel_tick", &kcdmp::wo226::duel_tick);   // WO-226 Phase 3: when the player's own block went up (a duel's perfect block)
     kcdmp::main_thread::post_repeating("wo143::tick", &kcdmp::wo143::tick);   // WO-143: hands, gaits, one-shots, looks
 
     kcdmp::pipe::start();

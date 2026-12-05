@@ -23,6 +23,7 @@ Every new mechanism ships on, each with a console switch; `mp_w226_status` lists
 | `mp_w226_horses` | fix 9: a horse the host's game made stands in on the joiner | joiner |
 | `mp_w226_work` | Phase 2: a copy works at the object its host NPC works at, or holds its tool | joiner |
 | `mp_w226_pduel` | Phase 3: duels between the two players ("Duels between players" in the mod menu) | both, the host's setting |
+| `mp_w226_pduel_lock`, `_pb`, `_clinch`, `_calm` | Phase 3's parts (5.3): the opponent lock, the perfect block by time, the one clinch, the watchers' mark | both; the watchers' mark on the host |
 
 ## 0. The schedule as it went
 
@@ -32,6 +33,8 @@ Hour 0 = 2026-12-03 21:40.
 |---|---|---|---|---|
 | 0 — setup | 0–2 | 21:40 | 22:30 | saves backed up and hashed (1,143 files); the field bundles read; the control scoreboard |
 | 1 — the 0.65.6 field fixes | 2–12 | 22:30 | 11:30 (Dec 4) | nine items, results in 3.10; 1 h 50 min over its box, taken from Phase 2's; the last owed runs waited behind the first duel builds |
+| 2 — work at a prop | 12–22 | 11:30 (Dec 4) | 16:25 | the bar met (4.4); pushed |
+| 3 — duels between the two players | 22–34 | 16:25 | 06:45 (Dec 5) | every bar met (5.5), the town duel on its fourth staging; stopped by the maintainer from 18:57 to 00:02 (section 1); pushed |
 
 ## 1. Conduct
 
@@ -49,6 +52,19 @@ Hour 0 = 2026-12-03 21:40.
 - **A bad build, caught on the bench.** Build p1d added a hands read (the game's item manager) to the per-body probe row; the
   joiner's main thread hung at the first sample after a join's load. Taken out the same hour (p1e); the read is kept to the points
   WO-143 already uses. It never left the bench.
+- **The pause.** The maintainer stopped the work at 18:57 on Dec 4, in the middle of Phase 3, and let it go on at 00:02 on
+  Dec 5. A run in flight was ended and is void. The order's clock was kept as written (hour 42 = 15:40 on Dec 5), so about five
+  hours of Phase 3's box went to the pause.
+- **The save list, a second time.** After the pause the rig refused to start again: 19 saves were gone from the real save folder
+  and 19 new ones were there. They are the maintainer's own play during the pause (written 21:01–23:26 while the bench was
+  stopped); the 19 gone are the oldest files of that playline, rotated out by the game's own cap, and all of them are in this work
+  order's first backup. No file was changed. A second verified backup and a new list were made; the first of each is kept.
+- **No installer.** The maintainer's instruction during the pause: no installer is built when this work order finishes. Phase 6's
+  installer step was not run.
+- **Bench staging that failed, said as such.** The duel in a town took four tries to stage: the first stood the two in an inn's
+  yard (the joiner's trespass on private ground was counted), the second took a guard 1.5 km away, the third stood the host 3 m
+  from a guard with the bench save's weapon already drawn — the guard called for his arrest and attacked before the duel had
+  begun (the game's own law on drawn weapons). The fourth keeps weapons away until the duel runs (5.5).
 - **Op numbers.** The first build registered WO-226's pipe ops on numbers a contributor's duel ops already hold; the switch word
   never reached the DLL in that build (run p1a-on). Moved to 248–251, and a failed registration now says so in the log.
 
@@ -362,8 +378,175 @@ screens; the weaver on her bench with the basket in her lap on both).
 
 ## 5. Phase 3 — duels between the two players (`mp_w226_pduel`)
 
-*The duel's code is in the tree from the Phase 1 push on, and on by default; its bench and its results against the bars are written
-at the close of Phase 3.* What is measured so far, in four smoke duels on the bench: a partner's swing is on the defender's screen a
-median 0.9 s before it lands (39 blows; the shortest 0.27 s, one punch), so **the defender's own game judges every swing** and the
-attacker's game shows that verdict; all 39 verdicts read the same on both screens, nobody died, and both players had their health
-back after each duel.
+Not to be mixed up with *local fights* (`mp_w225_duel`, 3.8): those are the joiner's fights with ordinary enemies. This section is
+the two players fighting each other.
+
+### 5.1 What a duel is
+
+- **Asked and answered.** Either player challenges the other: the game's own interaction on the partner's figure ("Challenge to a
+  duel"), the mod menu (Gameplay page) or `mp_duel`. The mod's own file checks that he may: on foot, his partner's figure within 4 m
+  in front of him, no fight, conversation or scene, not wanted. The partner's game shows the prompt the sleep vote uses, for 15 s
+  (F11 yes / F12 no, or `mp_duel_yes` / `mp_duel_no`); no answer is a no.
+- **The host decides.** A duel runs from the host's "go" to the host's "end". It is the host's setting ("Duels between players" in
+  the mod menu); a joiner's game follows it.
+- **Nobody dies.** For the duel each player's floor is a knockout where he stands, and it is his *own* game that says he went down or
+  yielded — so both screens name the same loser. A duel ends on a knockout or a yield, or is called off with no loser: the two more
+  than 30 m apart, either in a real fight, a scene or a conversation, a load, the link gone, the host's switch turned off.
+- **Nobody else minds.** For the duel both fighters carry the game's own sparring marks (the combat context that guards and
+  bystanders do not react to, and the mark that keeps reputation as it is); they come off at the end.
+- **Afterwards** both get back the health and stamina they had when it began, the duel's bleeding and injuries are cured, and for
+  10 s a blow of one on the other's figure is not passed on (a swing still in flight landed 14 s after a knockout in an early run).
+- It works whatever friendly fire is set to: inside a duel the pair's blows count; outside it friendly fire is as set.
+
+### 5.2 Who judges a blow, and why
+
+**The defender's own game judges every swing; the attacker's game shows that verdict.**
+
+Why [bench]: the partner's swing is on the defender's screen a median 0.9 s before it lands (39 blows in the first smoke duels; the
+shortest 0.27 s, one punch). So the defender sees the blow coming on his own screen and blocks it there — and only his game knows
+whether his block was up, where his body stood and which way he faced at the moment the blow arrived *for him*. Judged on the
+attacker's game, a block the defender made in time on his screen would count only if it had also crossed the link in time: every
+block would be late by the link's delay. Judged by the host for both, the joiner would be the one who always blocks late. Judged by
+the defender, both players fight under the same rule: what you saw is what counted.
+
+How [code]: the attacker's game sends each blow as a claim (weapon, attack, zone, the damage his own game computed). The defender's
+game runs the claim through the game's own hit processor against the local player — block, perfect block, armour, stamina and
+health are the engine's — and answers with the verdict (hit, blocked, perfect block, broken, missed) and the health it left. The
+attacker's game shows the verdict. A claim the defender's engine does not judge within its time is applied once as claimed, so no
+blow is lost and none counts twice.
+
+The cost, said plainly: the attacker learns the verdict about a second after his blow landed on his own screen (the claim's way
+there is about 60 ms; the verdict's way back was a median 0.95 s on the bench, most of it the wait for the game's own frame).
+
+### 5.3 What had to be built so that it is a fight
+
+Each found on the bench with a duel held open and the game's own keys pressed [bench]:
+
+- **The opponent.** A partner's figure is not hostile, so the game would not lock on to it, chain a combo against it or grab it:
+  the swing log read "not hostile here" on every blow and the lock never held. For the duel the game's own "is hostile to" test
+  answers yes for the partner's figure (one row in the table the existing detour reads), and the figure's own target is set to the
+  local player. From then on the lock holds, combos chain and the two can grab each other (`mp_w226_pduel_lock`).
+- **The perfect block.** The engine opens no perfect-block window against a figure (a figure's swing is a played animation: it is
+  never in the engine's "striking" state): thirty timed blocks, raised 0.2–1.0 s before the blow, all read "hit". The window is
+  therefore given by time on the defender's game: a block raised in the last **0.6 s** before the blow is judged, after at least
+  0.5 s without a block, is a perfect block — written to the defender's own perfect-block state for the hit processor's call, so
+  the engine does the rest (no damage, the attacker's opening, the riposte) (`mp_w226_pduel_pb`).
+- **The clinch.** Left alone, each game started its own clinch with its own player as the leader: two clinches with different
+  roles, lasting 50–130 s, and swings at arm's length were hardly judged (1 of 12 and 3 of 12). The rule now: **one clinch, and the
+  host's game says when** — its player leads; the joiner's own start is held back and his game starts the same clinch with the
+  host's figure leading; after each clinch a pause of 5 s, or two fighters at arm's length would do nothing but grab. When the
+  host's game starts none for 2.5 s while the joiner's game asks for one every frame, the joiner's own grab goes through (below).
+  A clinch ends when one of them strikes or pushes; the strike is a blow like any other and is judged by the defender's game
+  (`mp_w226_pduel_clinch`).
+- **A duel ended "conversation" in the middle of a fight.** The game's "is in a dialogue" is true during the player's own shouts,
+  grunts and hunger remarks. The duel now asks for a real conversation (the engine's dialogue stand-in exists).
+- **A challenge answered "no" by itself.** The same trap at the challenge: a player in the middle of a remark of his own was "in a
+  conversation" and his game refused the challenge for him. It asks for a real conversation now.
+- **The people around, and the drawn weapons** (`mp_w226_pduel_calm`). The sparring mark hides the *fight* from bystanders, not
+  the drawn weapon. In the first town duel staged beside a guard, the guard told the host to put his sword away 30 s into the
+  duel, called for his arrest at 62 s and attacked at 104 s; the duel was called off as a real fight and both players died to
+  him [bench]. The game has its own per-person mark for this ("ignores the player's drawn weapon" — its arranged fights use the
+  world-wide twin of it). While a duel runs, the host's game now puts that mark on everybody within 45 m of the host's player,
+  again every few seconds for people walking in, and takes it off exactly those at the duel's end. Only the host's game does
+  it: the people's minds run there. The walk over the world's entities costs the host one frame of 7–10 ms each time [bench].
+- **"Rob" on the partner's figure.** The game offered its own "Rob" on a partner's figure (at low health, and in a duel); its
+  pockets are a copy, so a take would have copied the item. A partner's figure no longer offers it.
+
+### 5.4 The moves, measured in a duel held open
+
+One run on the build before the last two (the clinch rule and the 0.6 s window are in it; the builds after it change only what
+happens when a clinch cannot start, and the "Rob" prompt), each player the attacker in turn, the bench pressing the game's own keys
+[bench]:
+
+| Move | Host attacking | Joiner attacking |
+|---|---|---|
+| A chain of swings at 0.9 m | 6 blows judged, 6 the same on both screens | 6 judged, 6 the same |
+| Swings from 1.6 m | 6 of 6 judged, the same | 4 of 4 judged, the same |
+| A held block | blocked, on both screens | blocked, on both screens |
+| The clinch, six walk-ins | 6 clinches, each on both screens at once with matching roles, each ended by a strike judged "hit" on both | the same, 6 of 6 |
+
+All **60 judged blows** of that run read the same verdict on both screens (hit 51, perfect block 9).
+
+**Timed blocks.** The bench raises the defender's block a set time after the attacker's click; the blow arrives about 1.3–1.45 s
+after the click. A block that comes up less than 0.6 s before the blow arrives is inside the window:
+
+| Block raised after the click | Host attacking | Joiner attacking |
+|---|---|---|
+| 0.7 s (too early) | hit, hit, hit | hit, hit, hit |
+| 0.9 s | perfect block, hit (one not judged) | perfect block, perfect block (one not judged) |
+| 1.1 s | perfect block ×3 | perfect block (two not judged) |
+| 1.3 s | perfect block ×2 (one not judged) | hit, hit — the block came up after the blow had arrived |
+
+Where a perfect block was judged, both screens read it, and the riposte that followed was an ordinary swing judged by the other
+side. "Not judged" is a swing the attacker's game did not throw, or threw into a clinch.
+
+**The clinch** is on both screens at the same moment with the same roles (the frames show the crossed weapons and the game's
+"Push" prompt on both), and it ends on both within a second of the strike or push. It lasts until one of the two acts: the bench's
+clinches stood 47–54 s, until its click.
+
+### 5.5 Results against the bars
+
+The bar set (twenty duels: ten for each side to win, swords and fists alternating, the challenge from each side in turn; then the
+extras). The twenty and the extras in the open ran four small builds before the shipped one, the link drop three before it, the town duel
+and the reload on the one before it, the twin on the shipped one. What those builds add, in order: the "Rob" prompt's removal, the
+watchers' mark (5.3), the challenge's conversation test, and the watchers' walk every 5 s instead of 2. The loser's health is set low by the bench before each duel so that three or
+four blows end it; the winner's blows are the game's own swings, the loser blocks some of them [bench].
+
+| Bar | Wanted | Measured | Met |
+|---|---|---|---|
+| Duels ended by a knockout, the same winner on both screens | 20 of 20 | **20 of 20** (and a 21st with friendly fire off) | yes |
+| Started within 3 s of "yes" | 20 of 20 | 25 of 25 starts: 63–422 ms after the answer reached the agent (median 110 ms); 2.1–2.5 s after the bench sent the answer | yes |
+| The same verdict on both screens, per swing | ≥ 98 % | **76 of 76** (hit 68, blocked 8); 85 of 85 in the run on the build before | yes |
+| Damage once | 100 % | 76 of 76 judged once by the defender's engine; none applied as a claim, none twice | yes |
+| A block held in time counts | ≥ 95 % | 8 of 8 (and 8 of 8 in the run before) | yes |
+| Deaths | 0 | 0 | yes |
+| Crimes, reputation, NPCs joining | 0 | 0 crimes, nobody wanted, no NPC fighting at any sample, in the twenty and every extra in the open; in the town duel: no crime line, nobody wanted, 0 of 11 people fighting, no arrest call | yes |
+| Health as before | 20 of 20 | 21 of 21 knockout duels, and after every extra; both back at their health and stamina 6.7–7.8 s after the end | yes |
+| Two yields | the yielder loses on both screens | 2 of 2 | yes |
+| One walk-away | called off, no loser | called off "apart" on both, no loser | yes |
+| One NPC attack mid-duel | called off | called off "fight" on both, no loser, 17 s after the start | yes |
+| One with friendly fire off | a duel all the same | knockout, 4 blows judged, the same on both | yes |
+| One in a town square with guards | no crime, nobody joins | a duel of 135 s with swords, 6 m from a town guard and among 11 people: knockout, the same loser on both screens, 4 blows judged the same, no crime, nobody wanted, nobody fighting, both back at their health. **Before the watchers' mark the same duel failed** (5.3) | yes, on the fourth staging |
+| One link drop | called off, both healthy | the link cut in a running duel: both games called it off ("link", no loser), both at the health they had | yes |
+| A host save and reload after | both there and healthy | the host saved after the town duel and loaded that save: both there, healthy, nobody wanted; a duel after the load began 156 ms after the "yes" and ended by a yield, the same loser on both screens (twice, on two builds) | yes |
+| No crash | 0 | 0 in every duel run | yes |
+| The twin (`mp_w226_pduel off`) fails | must fail | the partner's figure offers no challenge on either screen, the console's challenge reaches nobody: 0 of 2 duels began | yes (it fails) |
+
+Time from a blow landing on the attacker's screen to the claim's arrival on the defender's: median 47 ms (90th percentile 63 ms).
+The verdict back on the attacker's screen: median 0.97 s after that (90th percentile 1.05 s, worst 1.5 s).
+
+Frames in the WO's notes: the challenge prompt on the challenged player's screen ("Your partner challenges you to a duel.
+Accept?", F11 yes / F12 no, with its countdown); a clinch on both screens; the knockout's end on both ("You won the duel." /
+"You lost the duel."; the loser's own screen is black for the moment he is down, the game's own knockout).
+
+### 5.6 What is not right, said plainly
+
+- **One duel in the run before the last builds got stuck** (a fist duel, the two standing 0.6 m apart): the host's game began a
+  clinch one second into the duel, the joiner's engine refused to start the same clinch six times in 0.6 s, the host's game was
+  told and ended its own — and from then on neither engine started a clinch again (the host's own engine refused its own start
+  12,000 times in 150 s, both bodies in guard at arm's length), while the joiner's clicks did nothing at all: at that distance
+  the engine turns his attack into a clinch start, and that start was the one our rule holds back. No blow in 150 s. Two changes
+  went in: "could not start it" is told only after three of the partner's tries in a row failed (about 3 s), and when the host's
+  game starts no clinch for 2.5 s while the joiner's game asks for one every frame, the joiner's own grab goes through (the host's
+  game mirrors it with his figure leading; where its engine will not, the joiner keeps his). **In the twenty duels on the build
+  with these changes the stuck state did not come back — and so the second change was never exercised: it is unproven.** Why
+  the engine refuses a clinch between two bodies in that state is not found.
+- **Fists at arm's length are one clinch after another.** At 0.6 m the game grabs by itself; every "punch" of the bench's fist
+  duels was a strike out of a clinch. A fist fight between two players will feel like a wrestling match with pauses.
+- **The two bodies are not pushed around by each other.** Each player stands where his own game has him; in a clinch the partner
+  can look a step or two away, and the loser's half of a clinch strike is not played on his figure on the winner's screen (the
+  game's paired animation needs a body of its own kind as the victim).
+- **A clinch does not end by itself.** Against an ordinary enemy the enemy acts within a second or two; a partner who does nothing
+  holds the clinch until one of the two strikes or pushes.
+- **The attacker sees the verdict about a second late** (5.2): his blow lands on his screen, and the partner's flinch, block
+  or perfect-block answer follows a second after.
+- **The perfect block is a time rule, not the game's own window**: it has no cue of its own on the screen, and the window (0.6 s)
+  is not the one the game opens against an NPC.
+- **A riposte after a perfect block is an ordinary swing**, judged like any other.
+- **The walk for the watchers' mark costs the host a frame.** 7–10 ms on the bench each time (37,000 entities in a town); it was
+  every 2 s in the measured build and is every 5 s in the shipped one. Only while a duel runs, only on the host.
+- **After a duel in a town, the law is back.** The mark comes off at the duel's end: a guard who sees a drawn weapon then says
+  so, as the game does. Put the weapons away.
+- **Bench notes.** The duel after the host's reload was not started by the bench in two earlier runs (its answer came 25 s late;
+  its place was wrong) and ran in the last two. After the last one the bench's own read-back of the joiner's health did not
+  answer; both games' end lines read the health each had at the start.

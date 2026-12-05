@@ -28,6 +28,17 @@
 //     without an opponent every swing in a duel was a free swing (the bench: my_opponent=- on all of them), and a combo's chain or a
 //     clinch needs one. on=0 only reads (what the player's model holds after the duel). Nothing is ever cleared here: the engine's
 //     own opponent manager drops a target its own rules no longer hold.
+//     on is a bit word since p5b: bit 0 the call above; bit 1 the partner's figure is offered to the player's opponent picker as
+//     hostile (wo178::offer_duel -- the picker dropped the figure again within half a second: had=0 on every ask of run c35); bit 2
+//     the figure's own combat actor takes the local player as its target the same way (the engine's clinch test asks for mutual
+//     opponents; a figure has no brain to pick one).
+//
+//   * the perfect block: the engine opens no perfect-block window against a figure, so a timed block read "hit" on every one of 30
+//     timed presses (run c35). The rule, on the defender's game: his own block went up (his combat State entering 0x80/0x100, read every
+//     frame while a duel runs -- the game's state, never a key) no more than kPerfectS before the blow is judged, after at least
+//     kPerfectCleanS without a block (holding or drumming the button is an ordinary block). The engine is then told he blocks and reads
+//     his PerfectBlockState set for that call (wo165 Request::perfectForCall): its own verdict, damage and reaction. op 5's strike byte
+//     carries the rule's switch in bit 1.
 // Thread and lock audit: every call here runs on the main thread at the pipe's dispatch; the soul reads and writes are the RTTR
 // state calls respawn.cpp has made since WO-113 (no engine lock under the fault guard); the bleeding cure and the buff add are the
 // knockdown wake's own.
@@ -37,6 +48,8 @@
 #include "respawn.h"
 #include "motion.h"
 #include "wo187.h"
+#include "wo178.h"
+#include "npc_drive.h"
 #include "engine.h"
 #include "wo165.h"
 #include "hits.h"
@@ -44,9 +57,12 @@
 #include "rttr_abi.h"
 #include "log.h"
 
+#include <windows.h>
+
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace kcdmp::wo226 {
 
@@ -56,6 +72,13 @@ constexpr uint8_t kOpDuel = 251;
 std::atomic<uint32_t> c_starts{0}, c_ends{0}, c_refused{0}, c_blows{0}, c_blowsJudged{0}, c_blowsRefused{0}, c_sparOn{0}, c_sparOff{0}, c_sparFail{0};
 std::atomic<uint32_t> c_lockAsks{0}, c_lockHad{0}, c_lockSet{0}, c_lockFail{0};
 constexpr uint32_t kPlayerEntity = 0x7777;   // the player entity id every save binds to (WO-125)
+std::atomic<uint32_t> c_blockUps{0}, c_pbRule{0}, c_pbEngine{0}, c_figTarget{0}, c_offers{0};
+std::atomic<const void*> g_duelFigCa{nullptr};     // the duel partner's figure's combat actor (the clinch gates ask, any thread)
+std::atomic<uint64_t> g_duelFigUntilMs{0};
+constexpr double kPerfectS = 0.60, kPerfectCleanS = 0.50;
+double g_blockUpAt = -1e9, g_blockDownAt = -1e9;   // main thread: the local player's block went up / came down then
+bool g_blockWas = false, g_blockClean = false;
+double qpc_s() { return npcdrive::now_s(); }
 constexpr const char* kSpar = "combat_invisible";
 // the game's fightconfiguration_reputation: no reputation penalty from what this player does while it is set
 constexpr const char* kSparRep = "crime_suppressReputationPenalties";
@@ -72,8 +95,52 @@ bool figure_name(const uint8_t* p, size_t n, char* nm, size_t cap) {
     return true;
 }
 
+// cmd 8 -- the people around a duel. The sparring context hides the FIGHT from them (combat_invisible), not the drawn weapon: in a
+// town a guard told the host to put his sword away 30 s into a duel, called for his arrest at 62 s and attacked at 104 s (run c63).
+// The game's own per-NPC mark for that is crime_ignorePlayersDrawnWeapon (Tables :: ScriptContext.xml, Class="Entity"; its arranged
+// fights use the Game-class twin, which has no setter here). While a duel runs, every soul within kCalmM of this player carries it;
+// only what this wrote is taken off at the duel's end (the store is refcounted), and only from the same soul. Main thread only.
+constexpr const char* kCalm = "crime_ignorePlayersDrawnWeapon";
+constexpr float kCalmM = 45.0f;
+struct Calmed { uint32_t eid; void* soul; };
+std::vector<Calmed> g_calmed;
+std::atomic<uint32_t> c_calmWalks{0}, c_calmSet{0}, c_calmOff{0}, c_calmGone{0};
+struct CalmWalk { float pp[3]; int seen = 0, set = 0, had = 0; };
+bool calm_visit(void* e, void* ctx) {
+    auto* w = static_cast<CalmWalk*>(ctx);
+    float p[3];
+    if (!npcdrive::entity_pos(e, p)) return false;
+    const float dx = p[0] - w->pp[0], dy = p[1] - w->pp[1], dz = p[2] - w->pp[2];
+    if (dx * dx + dy * dy + dz * dz > kCalmM * kCalmM) return false;
+    const uint32_t eid = engine::entity_id(e);
+    if (!eid || eid == kPlayerEntity) return false;
+    const char* nm = engine::entity_name(e);
+    if (nm && std::strncmp(nm, "kcd2mp_", 7) == 0) return false;   // a partner's figure: its contexts are WO-121's
+    void* soul = hits::soul_of_eid(eid);
+    if (!soul) return false;
+    ++w->seen;
+    for (const Calmed& c : g_calmed) if (c.eid == eid && c.soul == soul) return false;
+    if (g_calmed.size() >= 256) return false;
+    const int r = sctx::set_soul_context_quiet(soul, kCalm, true);
+    if (r == 1) { g_calmed.push_back({eid, soul}); ++w->set; c_calmSet.fetch_add(1); }
+    else if (r == 0) ++w->had;
+    return false;
+}
+int calm_off() {
+    int n = 0;
+    for (const Calmed& c : g_calmed) {
+        void* soul = hits::soul_of_eid(c.eid);
+        if (soul && soul == c.soul) { if (sctx::set_soul_context_quiet(soul, kCalm, false) >= 0) ++n; }
+        else c_calmGone.fetch_add(1);   // despawned, or a load made a new body: nothing of ours is on it
+    }
+    c_calmOff.fetch_add(static_cast<uint32_t>(n));
+    g_calmed.clear();
+    return n;
+}
+
 int spar_off(char* t, size_t n) {
     int a = 0, b = 0;
+    if (!g_calmed.empty()) { const size_t was = g_calmed.size(); const int off = calm_off(); logf("W226-PDUEL watchers: the drawn-weapon mark taken off %d of %zu", off, was); }
     if (g_sparMe || g_sparRep) {
         void* me = rttr::read_player_soul();
         if (g_sparMe) a = me ? sctx::set_soul_context(me, kSpar, false) : -1;
@@ -103,7 +170,7 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
     if (opc != kOpDuel || len < 2 || cap < 16) return wo163::kRBadRequest;
     char t[300];
     int k = 0;
-    if (body[1] != 5 && body[1] != 6 && body[1] != 7 && len != 2) return wo163::kRBadRequest;
+    if (body[1] != 5 && body[1] != 6 && body[1] != 7 && body[1] != 8 && len != 2) return wo163::kRBadRequest;
     switch (body[1]) {
         case 7: {   // the partner's figure as this player's opponent, the engine's own way
             if (len < 3 + 8 || len > 3 + 24) return wo163::kRBadRequest;
@@ -114,8 +181,28 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
             void* pe = engine::entity_by_id(kPlayerEntity);
             const uint32_t peid = pe ? engine::entity_id(pe) : 0;
             int had = -1, set = -1;
+            int figT = -1, offered = 0;
             if (body[2] != 0) {
                 c_lockAsks.fetch_add(1);
+                if (on(kBitPduel) && respawn::duel_running() && fig && feid) {
+                    if (body[2] & 2) { wo178::offer_duel(feid); offered = 1; c_offers.fetch_add(1); }
+                    if (body[2] & 8) {
+                        void* gca = nullptr; void* gmodel = nullptr;
+                        if (motion::combat_parts(feid, false, &gca, &gmodel) && gca) {
+                            g_duelFigCa.store(gca, std::memory_order_relaxed);
+                            g_duelFigUntilMs.store(GetTickCount64() + 3000, std::memory_order_relaxed);
+                        }
+                    }
+                    if ((body[2] & 4) && pe) {
+                        void* fca = nullptr; void* fmodel = nullptr;
+                        bool fHad = false;
+                        if (motion::combat_parts(feid, false, &fca, &fmodel) && fca && fmodel) {
+                            const bool fok = wo187::ensure_target(fca, fmodel, pe, &fHad);
+                            figT = fHad ? 2 : fok ? 1 : 0;
+                            if (fok && !fHad) c_figTarget.fetch_add(1);
+                        }
+                    }
+                }
                 void* ca = nullptr; void* model = nullptr;
                 if (!on(kBitPduel) || !respawn::duel_running()) { k = std::snprintf(t, sizeof t, "lock refused=no-duel"); break; }
                 if (!fig || !peid || !motion::combat_parts(peid, false, &ca, &model)) {
@@ -132,18 +219,38 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
             const bool mr = peid && motion::read_model(peid, &m);
             const char* on2 = "-";
             if (mr && m.opponentEid) { void* oe = engine::entity_by_id(m.opponentEid); const char* x = oe ? engine::entity_name(oe) : nullptr; on2 = x ? x : "?"; }
-            k = std::snprintf(t, sizeof t, "lock %s had=%d set=%d my_opponent=%s combat_mode=%d state=%d", body[2] ? "on" : "read", had, set, on2,
-                              mr ? m.combatMode : -1, mr ? m.state : -1);
+            k = std::snprintf(t, sizeof t, "lock %s had=%d set=%d my_opponent=%s combat_mode=%d state=%d answer=%d fig_target=%d", body[2] ? "on" : "read", had,
+                              set, on2, mr ? m.combatMode : -1, mr ? m.state : -1, offered, figT);
             {   // one line a change, not one a call
                 static char s_last[96] = "";
                 char key[96];
-                std::snprintf(key, sizeof key, "%d/%d/%d/%s/%d", body[2], had, set, on2, mr ? m.combatMode : -1);
+                std::snprintf(key, sizeof key, "%d/%d/%d/%s/%d/%d", body[2], had, set, on2, mr ? m.combatMode : -1, figT);
                 if (std::strcmp(key, s_last) != 0) { std::snprintf(s_last, sizeof s_last, "%s", key); logf("W226-PDUEL op 7 -> %s", t); }
             }
             if (static_cast<size_t>(k) > cap) k = static_cast<int>(cap);
             std::memcpy(out, t, static_cast<size_t>(k));
             *outLen = static_cast<size_t>(k);
             return wo163::kROk;
+        }
+        case 8: {   // the people around: they do not mind this player's drawn weapon while the duel runs
+            if (len != 3) return wo163::kRBadRequest;
+            if (body[2] == 0) { const size_t was = g_calmed.size(); k = std::snprintf(t, sizeof t, "watchers off=%d of %zu", calm_off(), was); break; }
+            if (!on(kBitPduel) || !respawn::duel_running()) { k = std::snprintf(t, sizeof t, "watchers refused=no-duel"); break; }
+            CalmWalk w{};
+            void* pe = engine::entity_by_id(kPlayerEntity);
+            if (!pe || !npcdrive::entity_pos(pe, w.pp)) { k = std::snprintf(t, sizeof t, "watchers refused=no-player"); break; }
+            const double t0 = qpc_s();
+            const int walked = engine::for_each_entity(&calm_visit, &w);
+            c_calmWalks.fetch_add(1);
+            k = std::snprintf(t, sizeof t, "watchers near=%d set=%d had=%d held=%zu walked=%d ms=%.2f", w.seen, w.set, w.had, g_calmed.size(), walked,
+                              (qpc_s() - t0) * 1000.0);
+            if (w.set == 0) {   // quiet unless somebody new got the mark
+                if (static_cast<size_t>(k) > cap) k = static_cast<int>(cap);
+                std::memcpy(out, t, static_cast<size_t>(k));
+                *outLen = static_cast<size_t>(k);
+                return wo163::kROk;
+            }
+            break;
         }
         case 6: {   // the game's own sparring rule on the two fighters
             if (len < 3 + 8 || len > 3 + 24) return wo163::kRBadRequest;
@@ -171,7 +278,10 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
             if (!respawn::duel_running()) { c_blowsRefused.fetch_add(1); k = std::snprintf(t, sizeof t, "refused=no-duel"); break; }
             wo165::Request rq{};
             rq.flags = body[2];
-            rq.strikeForCall = body[3] != 0;
+            rq.strikeForCall = (body[3] & 1) != 0;
+            const double upAge = qpc_s() - g_blockUpAt;
+            rq.perfectForCall = (body[3] & 2) != 0 && g_blockClean && upAge >= 0.0 && upAge <= kPerfectS;
+            if (rq.perfectForCall) c_pbRule.fetch_add(1);
             rq.fields.type = static_cast<int8_t>(body[4]);
             rq.fields.zone = static_cast<int8_t>(body[5]);
             rq.fields.hand = static_cast<int8_t>(body[6]);
@@ -188,9 +298,12 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
                 k = std::snprintf(t, sizeof t, "refused=%s", wo165::reason_name(r.reason));
             } else {
                 c_blowsJudged.fetch_add(1);
-                k = std::snprintf(t, sizeof t, "seq=%u engine=%s returned=%d core=%s blk=%u pb=%u dmgflag=%u broken=%u zm=%u vstate=0x%X",
+                if (r.flags[3]) c_pbEngine.fetch_add(1);
+                k = std::snprintf(t, sizeof t, "seq=%u engine=%s returned=%d core=%s blk=%u pb=%u dmgflag=%u broken=%u zm=%u vstate=0x%X block_up_ms=%d "
+                                  "clean=%d pb_rule=%d pb_told=%d",
                                   r.seq, wo165::outcome_name(r.outcome), r.returned ? 1 : 0, r.seen ? "ran" : "not-run", r.flags[0], r.flags[3],
-                                  r.flags[2], r.recBroken, r.recZoneMismatch, static_cast<unsigned>(r.victimModel.state));
+                                  r.flags[2], r.recBroken, r.recZoneMismatch, static_cast<unsigned>(r.victimModel.state),
+                                  upAge < 60.0 ? static_cast<int>(upAge * 1000.0) : -1, g_blockClean ? 1 : 0, rq.perfectForCall ? 1 : 0, r.perfectCall ? 1 : 0);
             }
             break;
         }
@@ -204,7 +317,7 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
         }
         case 2: case 3: {
             float hp = 0, st = 0;
-            if (g_sparMe || g_sparFig || g_sparRep) { char s[160]; spar_off(s, sizeof s); logf("W226-PDUEL %s (at the duel's end)", s); }
+            if (g_sparMe || g_sparFig || g_sparRep || !g_calmed.empty()) { char s[160]; spar_off(s, sizeof s); logf("W226-PDUEL %s (at the duel's end)", s); }
             const int r = respawn::duel_end(body[1] == 2, &hp, &st);
             if (r != 0) c_ends.fetch_add(1);
             char head[96];
@@ -227,14 +340,42 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
 int status(char* out, int n) {
     uint32_t floors = 0, gave = 0;
     respawn::duel_counts(&floors, &gave);
-    return std::snprintf(out, static_cast<size_t>(n), "pduel: starts=%u ends=%u refused=%u knockouts=%u given_back=%u running=%d blows=%u judged_by_engine=%u blows_refused=%u spar_on=%u spar_off=%u spar_not_possible=%u | opponent asks=%u held_already=%u taken=%u not_taken=%u",
+    int k = std::snprintf(out, static_cast<size_t>(n), "pduel: starts=%u ends=%u refused=%u knockouts=%u given_back=%u running=%d blows=%u judged_by_engine=%u blows_refused=%u spar_on=%u spar_off=%u spar_not_possible=%u | opponent asks=%u held_already=%u taken=%u not_taken=%u offered_to_the_picker=%u figure_took_me=%u | own block ups=%u perfect_by_the_rule=%u perfect_by_the_engine=%u (window %.2f s after %.2f s without a block)",
                          c_starts.load(), c_ends.load(), c_refused.load(), floors, gave, respawn::duel_running() ? 1 : 0, c_blows.load(), c_blowsJudged.load(),
                          c_blowsRefused.load(), c_sparOn.load(), c_sparOff.load(), c_sparFail.load(), c_lockAsks.load(), c_lockHad.load(), c_lockSet.load(),
-                         c_lockFail.load());
+                         c_lockFail.load(), c_offers.load(), c_figTarget.load(), c_blockUps.load(), c_pbRule.load(), c_pbEngine.load(), kPerfectS, kPerfectCleanS);
+    if (k > 0 && k < n - 1)
+        k += std::snprintf(out + k, static_cast<size_t>(n - k), " | watchers walks=%u marked=%u unmarked=%u gone=%u held_now=%zu", c_calmWalks.load(),
+                           c_calmSet.load(), c_calmOff.load(), c_calmGone.load(), g_calmed.size());
+    return k;
 }
 
 const bool kReg = wo203::reg_op(kOpDuel, &op) && add_status("Phase 3 pduel", &status);
 
 } // namespace
+
+constexpr ULONGLONG kClinchPauseMs = 5000;
+std::atomic<ULONGLONG> g_localClinchOutMs{0};
+void note_local_clinch(bool in) { if (!in) g_localClinchOutMs.store(GetTickCount64(), std::memory_order_relaxed); }
+bool duel_clinch_paused() { return GetTickCount64() - g_localClinchOutMs.load(std::memory_order_relaxed) < kClinchPauseMs; }
+
+bool duel_figure_ca(const void* ca) {
+    return ca && ca == g_duelFigCa.load(std::memory_order_relaxed) && GetTickCount64() < g_duelFigUntilMs.load(std::memory_order_relaxed);
+}
+
+// Main thread, every frame. Reads only (the local player's combat model, the reader every module uses); nothing while no duel runs.
+void duel_tick() {
+    if (!respawn::duel_running()) { g_blockWas = false; g_duelFigUntilMs.store(0, std::memory_order_relaxed); return; }
+    void* pe = engine::entity_by_id(kPlayerEntity);
+    const uint32_t peid = pe ? engine::entity_id(pe) : 0;
+    motion::ModelRead m{};
+    if (!peid || !motion::read_model(peid, &m) || !(m.valid & motion::kMvState)) return;
+    const bool b = (m.state & 0x180) != 0;
+    if (b == g_blockWas) return;
+    const double now = qpc_s();
+    if (b) { g_blockClean = now - g_blockDownAt >= kPerfectCleanS; g_blockUpAt = now; c_blockUps.fetch_add(1); }
+    else g_blockDownAt = now;
+    g_blockWas = b;
+}
 
 } // namespace kcdmp::wo226

@@ -1,10 +1,10 @@
-# Known issues (0.65.6)
+# Known issues (0.66.0)
 
 Plain words, for players and testers. Each line says what you may see, what to do about it if anything, and whether a switch changes
-it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-225-findings.md`) have the measurements.
+it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-226-findings.md`) have the measurements.
 
 **Which build is this?** The launcher's status line, the in-game mod menu and a bug report's first lines say "Official build
-0.65.6" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
+0.66.0" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
 runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUILDS.md` explains it.
 
 ## People walking and working
@@ -21,8 +21,17 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
   sit on a different seat than on the host's screen. Press `.` when you see it and say who.
 - **The game's own routes for copies (`mp_route`) stay off** and are still in the build: this build's walk did not hold every one of
   its marks on our bench, so the older ways were not removed.
-- **Activities.** Most of what villagers do (working, eating, sleeping) shows on the joiner's copy within a second. Still missing at
-  times: **work tied to an object** (a smith at his forge, a cook at her pot) may show the copy standing idle at the place.
+- **Activities.** Most of what villagers do (working, eating, sleeping) shows on the joiner's copy within a second.
+- **People at work hold their tools now** (`mp_w226_work`, on): on our bench, at five kinds of workplace by day, the copy did the
+  same work as the host's person 98–100 % of the time with the right tool in hand 97–98 %. What is not right yet:
+  - **The smith** changes his tools in the middle of his walks between the anvil and the fire; his copy carries the hammer to the
+    fire and puts it away there, up to 16 seconds after the host's smith did (the right tool 77–88 % of the time), and it can take
+    the long way round and work up to 2.4 m off for a few seconds before it is put right (the right place 81–83 %).
+  - **A housekeeper at the spindle, a scribe at his desk and a person eating with a spoon** sit with empty hands: the game refuses
+    those from a seat a copy was put on.
+- **A camp the game made up on the road** (a random event of the host's game): its beds, dice table and fireplace exist only in
+  the host's game. People lying or sitting at them are shown by the host's animation with nothing under them on the joiner's
+  screen, and can stand where the host's lie.
 - **Seated guests** jump between seats much less than in 0.64.3, but not never. Press `.` when one jumps.
 - **People who sit, eat or sleep** are now on the host's own seat or bed on the joiner's screen (`mp_w225_carry_out`, on): on our
   bench 96–98 % of the time (at night 92–98 %). The copy is woken for a moment to sit or lie down and frozen again, its own decisions
@@ -36,13 +45,14 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
 
 ## Fights
 
-- **An enemy knocked down by the joiner may stay down, alive.** When the joiner's blows bring an enemy low, his game may knock it
-  down instead of wounding it; the host follows his game's verdict, and the enemy lies there out of the fight with health left. Our
-  bench (WO-225) could not finish such an enemy with the joiner's swings, with the local duel on or off. Press `.` and say "knocked
-  down" if you meet one, and whether a stab on the ground finished it.
-- **The local duel is off** (`mp_w225_duel`): the contributor's duel, where the joiner's own game runs his fight with an ordinary
-  enemy, is in the build but off, because no duel on our bench reached a kill (the knockdown above). Testers may turn it on on both
-  machines.
+- **An enemy the joiner brings to a quarter of its health goes down wounded, alive** — the game's own rule — and needs the
+  finishing blow: use the game's finishing prompt on it (the host's world performs it, about five seconds). On our bench the
+  joiner, alone, killed 19 of 20 enemies this way or with a standing blow, dead and lootable on both screens. Press `.` and say
+  "knocked down" if the prompt does not come or does nothing.
+- **Local fights are off by default** ("Local fights" in the mod menu, Gameplay page; the host's setting since 0.66.0, console
+  `mp_w225_duel`): the joiner's own game runs his fight with an ordinary enemy. On our bench the joiner killed 10 of 10 enemies
+  alone with them off, and 9 of 10 with them on (one enemy went down, the host refused the finishing as "too far" three times, and
+  it got up); with them on, an enemy fighting the joiner was aimed at him only two thirds of the time on his screen.
 - **The joiner's game closed once** on our bench in WO-225 (in the village scene), with no report from the mod and no Windows
   error; earlier work orders' benches saw the same kind of close. Not reproduced since. Send the bug report if it happens.
 - **The joiner's game can still close after people die near the joiner.** On our bench (a staged massacre: 40 deaths near the
@@ -118,6 +128,29 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
   (our bench; 0.65.0: 2.8 and 13 ms). The target was 1.5 ms in that one frame in twenty. The bug report's recorders now write
   their files on their own thread; what is left is the reading of the game's state itself, which has to happen on the game's main thread. A stutter on the host you can feel: press `.`.
 
+## Duels between the two players
+
+New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout or a yield; nobody dies.
+
+- **The two of you do not push each other around.** Each player stands where his own game has him, so in a clinch your partner
+  can look a step or two away, and the losing half of a clinch strike is not played on the loser's body on the winner's screen.
+- **A clinch lasts until one of you strikes or pushes.** It does not end by itself as it does against an ordinary enemy.
+- **Fists at arm's length are one clinch after another.** The game grabs by itself at that distance; a fist duel feels like
+  wrestling with pauses. Step back to throw a punch.
+- **You see whether your blow counted about a second late.** Your partner's game judges it (so his block counts where he
+  pressed it); his flinch or block answer follows your blow by about a second.
+- **The perfect block is a rule of time** — block raised in the last 0.6 s before the blow lands — and has no cue of its own on
+  the screen. The riposte after it is an ordinary swing.
+- **A duel that will not go on.** In one bench duel with fists at arm's length neither game would start a clinch any more and
+  the joiner's clicks did nothing for the rest of it. A fix is in (the joiner's own grab goes through after 2.5 s), but the
+  state did not come back in the twenty duels after, so the fix is unproven. If no blow lands for many seconds: step apart, or
+  yield and challenge again — and tell us.
+- **After a duel in a town, put your weapons away.** While the duel runs the people around do not mind the drawn weapons;
+  when it is over a guard who sees one says so, as the game does.
+- **The host's game checks the people around every five seconds during a duel**; each check costs it one frame of about 10 ms
+  in a town. `mp_w226_pduel_calm off` stops the check (and guards mind the weapons again).
+- **Not tried:** duels on horseback (refused), with bows, and with more than two players.
+
 ## Horses
 
 - **The joiner's horse may look bare on the host's screen** (no saddle), while it is saddled on the joiner's: the starting saddle is
@@ -163,6 +196,9 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
 
 ## The connection
 
+- **The joiner's game can lag a second behind for a moment** when a lot of people sit down or pick up tools at once (a join, a jump
+  of the clock, a fast travel): on our bench the joiner's activity updates were more than a second old in up to 4 samples in 100
+  during a village brawl, 1.4 s at worst. It is the game's own hitch at that moment; nothing was found to shorten.
 - **A short stall when something loads** (a trade screen, a conversation's scene): the joiner's game itself stops for a second or
   two, and what the host does in that moment arrives just after.
 - **The host's memory climbs while the host waits alone:** join within a couple of minutes of the host loading.
@@ -178,6 +214,17 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
 - **Weapons may pop in** for a moment when a person draws on the joiner's screen.
 - **Playing far apart** (beyond the leash) is not supported: people near the far player may freeze or be missing.
 - **Flying is off** in co-op (`mp_allow_fly on` for testers).
+
+## Fixed in 0.66.0
+
+- **A naked person at the dice camp, and people dressed late** (`mp_w226_order_dress`, on).
+- **People standing where they should sit, the seat order given again and again** (`mp_w226_seat_object`, on).
+- **An enemy lying as dead for half a minute after a fist fight while the host's stood** (`mp_w226_fight_over`, on).
+- **Flying and debug overlays from the game's own developer keys** (`mp_w226_fly`, on).
+- **Thousands of scheduler error lines in the joiner's log** (`mp_w226_sched_quiet`, on).
+- **A caravan's horses missing on the joiner's screen** (`mp_w226_horses`, on).
+- **Working people with empty hands** (`mp_w226_work`, on).
+- **A host who turned local fights on changed nothing for his partner**: they are the host's setting now (`mp_w226_kill`, on).
 
 ## Fixed in 0.65.6
 

@@ -37,6 +37,15 @@ uint32_t twin_off_bits(const char* names);
 using StatusFn = int (*)(char* out, int n);
 bool add_status(const char* area, StatusFn fn);   // static-init time
 // 251 is Phase 3's (wo226_duel.cpp): the duel's floor and give-back
+// Phase 3 (any thread): is this combat actor the duel partner's figure? True only while a duel runs and the agent's lock (op 251 cmd 7,
+// bit 3) named it in the last 3 s. The clinch gates (wo178.cpp) ask: the local player's own grab of that figure is the engine's.
+bool duel_figure_ca(const void* ca);
+// One clinch between the two players, the same roles on both screens: the HOST's game says when the two grab each other (its player the
+// master); the joiner's game is told and starts the same clinch with the host's figure the master. After each a short pause, or two
+// fighters at arm's length would do nothing but grab (their bodies are not pushed apart: each stands where his own player stands).
+void note_local_clinch(bool in);      // WO-224's watch: the local player's own clinch began / ended
+bool duel_clinch_paused();
+void duel_tick();          // main thread, every frame: while a duel runs, when the local player's own block went up (the perfect block's rule)
 constexpr uint8_t kOpProbe = 250;    // research: [op][mode][name...] -> text (carryout::probe)
 bool ops_registered();     // false: another area owns one of these op numbers (the first p1a build: 240/241 were wo208's)
 

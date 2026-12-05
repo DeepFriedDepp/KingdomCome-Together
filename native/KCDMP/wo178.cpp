@@ -29,6 +29,7 @@
 #include "wo210.h"
 #include "wo210_rules.h"
 #include "wo224.h"
+#include "wo226.h"
 
 namespace kcdmp::wo178 {
 namespace {
@@ -61,6 +62,10 @@ std::atomic<bool> g_clinchGuard{true};   // mp_clinch_guard (no clinch between t
 std::atomic<bool> g_ownBlock{true};      // mp_own_block (the local player's held block decides a copy's blow)
 std::atomic<bool> g_copyEngineState{true};   // mp_copy_engine_state (a copy's swing through the engine's state setter)
 std::atomic<bool> g_pbAtContact{true};       // mp_pb_at_contact (the copy's perfect-blocked sequence starts at contact, as a real attacker's does)
+std::atomic<uint32_t> c_duelClinchHeld{0};   // WO-226: a duel's clinch start left to the host's game, or inside the pause
+std::atomic<uint32_t> c_duelClinchOwn{0};    // WO-226: the joiner's own start let through (the host's game had not started one)
+std::atomic<ULONGLONG> g_duelHeldSinceMs{0}, g_duelHeldLastMs{0};
+constexpr ULONGLONG kDuelClinchOwnMs = 2500, kDuelClinchGapMs = 400;
 std::atomic<bool> g_isHost{false};       // the last Config's role word (which switch the answer reads)
 std::atomic<bool> g_off{false};          // a fault switched the answer to pass-through for this session
 
@@ -122,7 +127,8 @@ bool __fastcall hostile_detour(void* rpg, const void* candidate) {
     Slot& s = g_slots[hit->slot & 63];
     (game ? s.gameYes : s.gameNo).fetch_add(1, std::memory_order_relaxed);
     s.lastGame.store(game ? 1 : 2, std::memory_order_relaxed);
-    const bool on = g_isHost.load(std::memory_order_relaxed) ? g_hostAnswer.load(std::memory_order_relaxed) : g_joinerLock.load(std::memory_order_relaxed);
+    const bool on = hit->why == static_cast<uint8_t>(Why::Duel) ||   // WO-226: the duel's own switch decided when it offered the figure
+                    (g_isHost.load(std::memory_order_relaxed) ? g_hostAnswer.load(std::memory_order_relaxed) : g_joinerLock.load(std::memory_order_relaxed));
     if (!answer_hostile(on, true, true, static_cast<Ex>(hit->ex))) {
         if (hit->ex) s.excluded.fetch_add(1, std::memory_order_relaxed);
         return game;
@@ -159,6 +165,30 @@ bool clinch_refuses(int32_t type, void* a, void* b) {
     void* me = motion::player_combat_actor();
     if (!me || (a != me && b != me)) return false;
     c_clinchAsked.fetch_add(1, std::memory_order_relaxed);
+    // WO-226 Phase 3: the duel partner's figure -- the local player's own grab of it is the engine's, and so is a clinch that runs (a
+    // re-applied guard). A NEW clinch the figure's own component proposes stays refused below: his player's game says when he grabs.
+    if (wo226::duel_figure_ca(a == me ? b : a)) {
+        if (type != wo224::kActionStartSyncGuard) return false;
+        if (a == me) {
+            // a NEW clinch: the host's game says when (one clinch, the roles matching on both screens), and not within the pause
+            const bool paused = wo226::duel_clinch_paused();
+            if (g_isHost.load(std::memory_order_relaxed) && !paused) return false;
+            if (!paused) {
+                // the joiner: when the host's game has not said so for kDuelClinchOwnMs while this game asks every frame (bench c53:
+                // the host's engine would not start one again with the two at arm's length, and the joiner's clicks there did
+                // nothing for 150 s -- at that distance the engine turns his attack into this very start), his own grab goes through
+                const ULONGLONG now = GetTickCount64();
+                const ULONGLONG last = g_duelHeldLastMs.exchange(now, std::memory_order_relaxed);
+                if (now - last > kDuelClinchGapMs) g_duelHeldSinceMs.store(now, std::memory_order_relaxed);
+                else if (now - g_duelHeldSinceMs.load(std::memory_order_relaxed) >= kDuelClinchOwnMs) {
+                    c_duelClinchOwn.fetch_add(1, std::memory_order_relaxed);
+                    return false;
+                }
+            }
+            c_duelClinchHeld.fetch_add(1, std::memory_order_relaxed);
+            return true;
+        }
+    }
     uint32_t eid = 0;
     if (!listed_eid(a == me ? b : a, &eid)) return false;
     // a re-applied sync guard (not a new clinch) belongs to a clinch that runs: the engine's whenever WO-224's clinch is on
@@ -177,7 +207,8 @@ bool __fastcall ssg_detour(int32_t type, void* a, void* b, void* r9, void* fifth
     void* me = motion::player_combat_actor();
     const bool listed = me && (a == me || b == me) && listed_eid(a == me ? b : a, nullptr);
     if (wo224::ending_refuses(type, a, b)) { wo224::note_ssg(type, a, b, listed, 3); return false; }
-    if (clinch_refuses(type, a, b) || wo224::figure_start_refused(type, a, b)) { wo224::note_ssg(type, a, b, listed, 2); return false; }
+    const bool duelMine = me && a == me && wo226::duel_figure_ca(b);   // WO-226: his own grab of his duel partner's figure
+    if (clinch_refuses(type, a, b) || (!duelMine && wo224::figure_start_refused(type, a, b))) { wo224::note_ssg(type, a, b, listed, 2); return false; }
     const bool r = g_ssgOrig(type, a, b, r9, fifth);
     wo224::note_ssg(type, a, b, listed, r ? 1 : 0);
     return r;
@@ -209,13 +240,14 @@ bool __fastcall can_detour(void* clinch, void* a2) {
         listed = listed_eid(askerIsMe ? opp : asker, &eid);
     }
     // mp_clinch_guard is B.1's switch (the WO keeps the name); the bench's twin (clinch_refusal_final) turns this gate off alone
-    if (listed && g_clinchGuard.load(std::memory_order_relaxed) && wo210::fix_on(wo210rules::kFixClinchFinal) && !wo224::can_test_is_engines(askerIsMe)) {
+    const bool duelMine = askerIsMe && wo226::duel_figure_ca(opp);   // WO-226: his own clinch test with his duel partner's figure is the engine's
+    if (!duelMine && listed && g_clinchGuard.load(std::memory_order_relaxed) && wo210::fix_on(wo210rules::kFixClinchFinal) && !wo224::can_test_is_engines(askerIsMe)) {
         c_canRefused.fetch_add(1, std::memory_order_relaxed);
         g_canLastEid.store(eid, std::memory_order_relaxed);
         wo224::note_can(asker, opp, askerIsMe, oppIsMe, true, 2);
         return false;   // CanClinch returns false: the engine's own "can't clinch"
     }
-    if (wo224::figure_test_refused(asker, opp)) { wo224::note_can(asker, opp, askerIsMe, oppIsMe, listed, 2); return false; }   // the host: his own game says when he grabs
+    if (!duelMine && wo224::figure_test_refused(asker, opp)) { wo224::note_can(asker, opp, askerIsMe, oppIsMe, listed, 2); return false; }   // the host: his own game says when he grabs
     const bool r = g_canOrig(clinch, a2);
     wo224::note_can(asker, opp, askerIsMe, oppIsMe, listed, r ? 1 : 0);
     return r;
@@ -320,7 +352,7 @@ void rebuild(double now) {
         void* ca = nullptr; void* model = nullptr;
         if (!motion::combat_parts(kv.first, false, &ca, &model) || !ca) { c_noBody.fetch_add(1); continue; }
         Candidate c{};
-        c.figure = motion::is_avatar_eid(kv.first);
+        c.figure = motion::is_avatar_eid(kv.first) && kv.second.why != static_cast<uint8_t>(Why::Duel);
         c.arranged = wo176::arranged_context(kv.first) == 1;
         c.dead = wo172::copy_dead(kv.first);
         c.down = kv.second.down;
@@ -864,6 +896,13 @@ void offer_local(uint32_t eid) {
     std::lock_guard<std::mutex> lk(g_offerMx);
     Offer& o = g_offers[eid];
     o.why = static_cast<uint8_t>(Why::FigureFight); o.down = false; o.at = now_s(); o.local = true;
+}
+
+void offer_duel(uint32_t eid) {
+    if (!eid) return;
+    std::lock_guard<std::mutex> lk(g_offerMx);
+    Offer& o = g_offers[eid];
+    o.why = static_cast<uint8_t>(Why::Duel); o.down = false; o.at = now_s(); o.local = true;
 }
 
 void tick() {
