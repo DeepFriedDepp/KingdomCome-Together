@@ -34,7 +34,8 @@ Hour 0 = 2026-12-03 21:40.
 | 0 — setup | 0–2 | 21:40 | 22:30 | saves backed up and hashed (1,143 files); the field bundles read; the control scoreboard |
 | 1 — the 0.65.6 field fixes | 2–12 | 22:30 | 11:30 (Dec 4) | nine items, results in 3.10; 1 h 50 min over its box, taken from Phase 2's; the last owed runs waited behind the first duel builds |
 | 2 — work at a prop | 12–22 | 11:30 (Dec 4) | 16:25 | the bar met (4.4); pushed |
-| 3 — duels between the two players | 22–34 | 16:25 | 06:45 (Dec 5) | every bar met (5.5), the town duel on its fourth staging; stopped by the maintainer from 18:57 to 00:02 (section 1); pushed |
+| 3 — duels between the two players | 22–34 | 16:25 | 06:33 (Dec 5) | every bar met (5.5), the town duel on its fourth staging; stopped by the maintainer from 18:57 to 00:02 (section 1); pushed |
+| 4 — the dice probe | 34–38 | read and written beside Phases 1–3; the two staged games 06:33–07:28 (Dec 5) | 07:40 | the answer in `docs/WO-226-dice-probe.md`: the game's table takes the partner's figure as the opponent, with named limits; nothing ships; pushed |
 
 ## 1. Conduct
 
@@ -506,11 +507,14 @@ four blows end it; the winner's blows are the game's own swings, the loser block
 | One walk-away | called off, no loser | called off "apart" on both, no loser | yes |
 | One NPC attack mid-duel | called off | called off "fight" on both, no loser, 17 s after the start | yes |
 | One with friendly fire off | a duel all the same | knockout, 4 blows judged, the same on both | yes |
-| One in a town square with guards | no crime, nobody joins | a duel of 135 s with swords, 6 m from a town guard and among 11 people: knockout, the same loser on both screens, 4 blows judged the same, no crime, nobody wanted, nobody fighting, both back at their health. **Before the watchers' mark the same duel failed** (5.3) | yes, on the fourth staging |
+| One in a town square with guards | no crime, nobody joins | a duel of 135 s with swords, 6 m from a town guard and among 11 people: knockout, the same loser on both screens, 4 blows judged the same, no crime, nobody wanted, nobody fighting, both back at their health. **Before the watchers' mark the same duel failed** (5.3). Again on the shipped build (the walk every 5 s): the same duel, 120 s, knockout, no crime, nobody wanted, nobody fighting | yes, on the fourth staging |
 | One link drop | called off, both healthy | the link cut in a running duel: both games called it off ("link", no loser), both at the health they had | yes |
 | A host save and reload after | both there and healthy | the host saved after the town duel and loaded that save: both there, healthy, nobody wanted; a duel after the load began 156 ms after the "yes" and ended by a yield, the same loser on both screens (twice, on two builds) | yes |
 | No crash | 0 | 0 in every duel run | yes |
 | The twin (`mp_w226_pduel off`) fails | must fail | the partner's figure offers no challenge on either screen, the console's challenge reaches nobody: 0 of 2 duels began | yes (it fails) |
+
+**On the shipped build**, a last short set (a sword duel, a fist duel, the town duel): 3 of 3 started inside 3 s and named the same
+winner, 11 of 11 blows read the same verdict, no death, no crime, both at their health after each [bench].
 
 Time from a blow landing on the attacker's screen to the claim's arrival on the defender's: median 47 ms (90th percentile 63 ms).
 The verdict back on the attacker's screen: median 0.97 s after that (90th percentile 1.05 s, worst 1.5 s).
@@ -550,3 +554,21 @@ Accept?", F11 yes / F12 no, with its countdown); a clinch on both screens; the k
 - **Bench notes.** The duel after the host's reload was not started by the bench in two earlier runs (its answer came 25 s late;
   its place was wrong) and ran in the last two. After the last one the bench's own read-back of the joiner's health did not
   answer; both games' end lines read the health each had at the start.
+
+## 6. Phase 4 — the dice probe
+
+A probe: it measures, nothing ships. The whole of it is `docs/WO-226-dice-probe.md`. In short:
+
+- **Can the game's own dice table seat the second player in place of the NPC opponent? Yes, with named limits.** The start call
+  takes the partner's figure as the opponent: on the bench the game's own dice game came up on the host with the figure in the
+  opponent's seat — the dice-choice page, the model with two players, the first throw, the host's turn with the game's own board and
+  prompts [bench]. The opponent's choices are made by one replaceable object, and each choice is a call the game exposes [binary,
+  docs].
+- **What the game does not give:** one game for two people. The minigame lives in the game of the player who sat down; the
+  partner's game shows nothing of it (and the host's figure does not take the seated dice pose there); the wager is paid by the
+  table's own behaviour tree from the NPC's purse, which a figure does not have. A two-player game is two minigames kept in step by
+  messages, with the host's table as the truth.
+- **Not shown on the bench:** the effect of the throw and score calls (accepted, effect not seen), the opponent's seat taking its
+  own turn with a figure in it, and whether the figure's body sits. There is no script call to stop a game in this build; ending one
+  from outside is an engine call.
+- **Size:** two to three work orders for a game at the game's own table; four or more for a table of the mod's own.

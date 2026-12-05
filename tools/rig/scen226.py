@@ -1590,6 +1590,9 @@ def dice(r, hold_s=float(os.environ.get('KCDMP_RIG_W226_DICE_S', '40'))):
         r.a.cmd('wh_pl_DiceDebug 1')
         plan = [('npc', npc[0] if npc and npc[0] != 'none' else None, ''), ('figure', fig[0] if fig else None, ''),
                 ('figure-options', fig[0] if fig else None, ', { BadgeType = 0, GameType = 0 }')]
+        # c61: the first game (the NPC's) could not be stopped from script and stood behind the game's tutorial page, so the figure's
+        # start was asked of a player already in a minigame. KCDMP_RIG_W226_DICE_FIRST=figure seats the partner's figure first.
+        if os.environ.get('KCDMP_RIG_W226_DICE_FIRST') == 'figure': plan = [plan[1], plan[2], plan[0]]
         for label, opp, opts in plan:
             row = {'label': label, 'opponent': opp}
             out['games'].append(row)
@@ -1601,6 +1604,18 @@ def dice(r, hold_s=float(os.environ.get('KCDMP_RIG_W226_DICE_S', '40'))):
             row['state'] = {'host': _kv(r.a.ask(DICE_STATE, 'W226DT', 6)), 'joiner': _kv(r.b.ask(DICE_STATE, 'W226DT', 6))}
             row['started'] = bool(row['state']['host'] and (row['state']['host'].get('minigame') == 'true' or int(row['state']['host'].get('die_entities', 0) or 0) > 0))
             row['frames_start'] = pair_frames(r, 'dice-%s-start' % label)
+            if row['started'] and os.environ.get('KCDMP_RIG_W226_DICE_ESC', '1') == '1' and not out.get('esc'):
+                # the game's own tutorial page comes up over a save's first dice game: closed with its own key, once (bench window only)
+                try:
+                    import sys as _sys
+                    _sys.path.insert(0, os.path.join(rig.REPO, 'tools', 'dev-input'))
+                    import game_input
+                    g = game_input.Game('w226-dice'); g.pids = {S.rec_of(r.a)['pid']}
+                    if S.put_front(r.a):
+                        time.sleep(0.5); g.tap('esc', 80); out['esc'] = 'pressed'
+                        time.sleep(3.0); row['frames_after_esc'] = pair_frames(r, 'dice-%s-esc' % label)
+                    else: out['esc'] = 'the host window did not come to the front'
+                except Exception as e: out['esc'] = 'failed: %s' % e
             if row['started']:
                 r.a.cmd('wh_pl_DiceAIPlayerTurnDelay 6')
                 row['binds'] = r.a.ask(DICE_BINDS, 'W226DB', 8)
