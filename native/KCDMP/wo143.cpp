@@ -8,6 +8,7 @@
 #include "wo208.h"
 #include "wo209.h"
 #include "wo209_rules.h"
+#include "wo200.h"
 #include "wo210.h"
 #include "wo210_rules.h"
 #include "fault_guard.h"
@@ -1314,7 +1315,17 @@ uint8_t handle(const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t
         // WO-209 C.2 (mp_copy_oneshot_request): a work one-shot on an owned copy is the game's own NPC-state request, the same the host's NPC
         // ran -- the owner holds the full body while it runs (shot_in_flight); the bench's A.1 copy stays the probe's alone
         const bool shotRequest = body[0] == 4 && wo209::on(wo209rules::kBitShotRequest);
-        if (name_at(1, &nm, &at) && wo208::probe_owned_name(nm.c_str()) && !(shotRequest && !wo208::probe_only(hits::eid_of_name(nm.c_str())))) return kRNotArmed;
+        // WO-226 Phase 2 (the smith's hammer): since WO-208 every copy near the player is the owner's, and this refusal -- written for the
+        // bench's one probe copy -- answered "not armed" to every hands row of an owned copy: a copy kept the tools it held when it
+        // was first owned (the bench: the smith's host NPC took the hammer at every forging; the joiner's game refused 100 hands rows
+        // in three minutes, reason 2, and its copy never held it). The activity's own rows have gone through for the owner's copies
+        // since WO-209 (activity_refused_for_owner); the hands follow that same rule now. The switch w226_work off: refused as 0.65.6.
+        const bool handsThrough = body[0] == 2 && wo226::on(wo226::kBitWork) && name_at(1, &nm, &at) &&
+                                  !wo209rules::activity_refused_for_owner(wo208::probe_only_name(nm.c_str()), wo208::probe_owned_name(nm.c_str()),
+                                                                          wo200::copy_neutral_always(), wo209::fix_on(wo209rules::kFixOwnerNeutral));
+        if (handsThrough) { static std::atomic<uint32_t> s_through{0}; const uint32_t k = s_through.fetch_add(1) + 1;
+                            if (k <= 20 || k % 500 == 0) logf("WO143-HANDS %s is the owner's copy: its host NPC's hands are taken all the same (WO-226) [n=%u]", nm.c_str(), k); }
+        if (!handsThrough && name_at(1, &nm, &at) && wo208::probe_owned_name(nm.c_str()) && !(shotRequest && !wo208::probe_only(hits::eid_of_name(nm.c_str())))) return kRNotArmed;
         if (!nm.empty() && talkhold::holds_name(nm.c_str(), talkhold::Lane::Rows)) return kRNotArmed;   // WO-221 B: a copy in a conversation is asked for nothing
     }
     switch (body[0]) {
@@ -1337,6 +1348,10 @@ uint8_t handle(const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t
             if (!(g_apply.load() & kBitHands) || !g_handArmed) return kRNotArmed;
             K::Hands h; std::memcpy(h.left.b, body + at, 16); std::memcpy(h.right.b, body + at + 16, 16);
             X::set_hands(nm, h);
+            {   // WO-226 Phase 2 (a measure): the hands the host's word asks of a copy, as they arrive
+                static uint32_t s_n = 0;
+                if (++s_n <= 60 || s_n % 500 == 0) logf("WO143-HANDS wanted of %s:%s [n=%u]", nm.c_str(), X::hand_classes_text(h).c_str(), s_n);
+            }
             return kROk;
         }
         case 3: {   // Gaits [nameLen][name][mask:2] -> [set:2][cleared:2]

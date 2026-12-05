@@ -107,6 +107,11 @@ bool walk_from_host();
 // Main thread.
 void set_activity_hold(uint32_t eid, bool on);
 bool activity_held(uint32_t eid);
+// WO-226 Phase 2 (main thread): a working copy an activity holds stands off its host NPC's place (a tool order's waking cut its
+// transition short: the smith heated 2.4 m from the fire, and the hold's own drift rule waits for 4 m). For `seconds` the activity's
+// claim on this body yields to the writer, which takes it to the stream's place its own way (a blend from where it stands) -- every
+// other claim (a fall, a mount, a swing, a seat) holds as ever. The hold is the activity's again when the time is up.
+void work_place(uint32_t eid, double seconds);
 
 // ---- 0x11 bind, main thread (the pipe marshals it) ---------------------------
 // [on:1][eid:4][wuid:8][ax:4f][ay:4f][az:4f][delayMs:2][nameLen:1][name]

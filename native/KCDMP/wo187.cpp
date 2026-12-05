@@ -440,6 +440,22 @@ bool fragment_id(uint32_t eid, const char* name, uint32_t* out) {
 
 std::string action_class(const void* act) { return act ? short_name(rtti_name(act)) : std::string(); }
 
+uint32_t action_status(const void* act) { uint32_t st = 0xFFFFFFFFu; if (act) rd(act, 0x28, &st); return st; }
+int queue_text(uint32_t eid, char* out, size_t n) {
+    if (!out || !n) return -1;
+    out[0] = 0;
+    const QueueInfo q = queue_info(eid);
+    if (q.n < 0) return -1;
+    size_t k = 0;
+    for (int i = 0; i < q.nacts && k + 80 < n; ++i) {
+        uint32_t frag = 0, st = 0xFFFFFFFFu;
+        rd(q.acts[i], kActFragment, &frag);
+        rd(q.acts[i], 0x28, &st);
+        const std::string a = short_name(rtti_name(q.acts[i]));
+        k += static_cast<size_t>(std::snprintf(out + k, n - k, "%s%s/%u/%d/0x%X/%u", i ? " " : "", a.empty() ? "?" : a.c_str(), frag, q.prio[i], q.flags[i], st));
+    }
+    return q.n;
+}
 QueueInfo queue_info(uint32_t eid) {
     constexpr size_t kCtrlQueueBegin = 0x50, kCtrlQueueEnd = 0x58;
     QueueInfo q;

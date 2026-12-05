@@ -23,6 +23,11 @@
 //     (handleAwareness_combat.xml), and a hit between two bodies that both carry it is no hit reaction and spawns no hit volume
 //     (npc and player handleHitReaction.xml) -- no crime, no reputation, nobody joining. Only what this call wrote is cleared (the
 //     engine's store is refcounted, script_context.h).
+//   7 lock [on:1][figure name] -- this player's own combat actor takes the partner's figure as its opponent the engine's own way
+//     (C_CombatActor::SetLogicalTarget, the call WO-187 makes for a copy), asked again by the agent twice a second while the duel runs:
+//     without an opponent every swing in a duel was a free swing (the bench: my_opponent=- on all of them), and a combo's chain or a
+//     clinch needs one. on=0 only reads (what the player's model holds after the duel). Nothing is ever cleared here: the engine's
+//     own opponent manager drops a target its own rules no longer hold.
 // Thread and lock audit: every call here runs on the main thread at the pipe's dispatch; the soul reads and writes are the RTTR
 // state calls respawn.cpp has made since WO-113 (no engine lock under the fault guard); the bleeding cure and the buff add are the
 // knockdown wake's own.
@@ -30,6 +35,9 @@
 #include "wo163.h"
 #include "wo203.h"
 #include "respawn.h"
+#include "motion.h"
+#include "wo187.h"
+#include "engine.h"
 #include "wo165.h"
 #include "hits.h"
 #include "script_context.h"
@@ -46,6 +54,8 @@ namespace {
 
 constexpr uint8_t kOpDuel = 251;
 std::atomic<uint32_t> c_starts{0}, c_ends{0}, c_refused{0}, c_blows{0}, c_blowsJudged{0}, c_blowsRefused{0}, c_sparOn{0}, c_sparOff{0}, c_sparFail{0};
+std::atomic<uint32_t> c_lockAsks{0}, c_lockHad{0}, c_lockSet{0}, c_lockFail{0};
+constexpr uint32_t kPlayerEntity = 0x7777;   // the player entity id every save binds to (WO-125)
 constexpr const char* kSpar = "combat_invisible";
 // the game's fightconfiguration_reputation: no reputation penalty from what this player does while it is set
 constexpr const char* kSparRep = "crime_suppressReputationPenalties";
@@ -93,8 +103,48 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
     if (opc != kOpDuel || len < 2 || cap < 16) return wo163::kRBadRequest;
     char t[300];
     int k = 0;
-    if (body[1] != 5 && body[1] != 6 && len != 2) return wo163::kRBadRequest;
+    if (body[1] != 5 && body[1] != 6 && body[1] != 7 && len != 2) return wo163::kRBadRequest;
     switch (body[1]) {
+        case 7: {   // the partner's figure as this player's opponent, the engine's own way
+            if (len < 3 + 8 || len > 3 + 24) return wo163::kRBadRequest;
+            char nm[32];
+            if (!figure_name(body + 3, len - 3, nm, sizeof nm)) return wo163::kRBadRequest;
+            const uint32_t feid = hits::eid_of_name(nm);
+            void* fig = feid ? engine::entity_by_id(feid) : nullptr;
+            void* pe = engine::entity_by_id(kPlayerEntity);
+            const uint32_t peid = pe ? engine::entity_id(pe) : 0;
+            int had = -1, set = -1;
+            if (body[2] != 0) {
+                c_lockAsks.fetch_add(1);
+                void* ca = nullptr; void* model = nullptr;
+                if (!on(kBitPduel) || !respawn::duel_running()) { k = std::snprintf(t, sizeof t, "lock refused=no-duel"); break; }
+                if (!fig || !peid || !motion::combat_parts(peid, false, &ca, &model)) {
+                    c_lockFail.fetch_add(1);
+                    k = std::snprintf(t, sizeof t, "lock refused=%s", !fig ? "no-figure" : "no-combat-actor");
+                    break;
+                }
+                bool hadIt = false;
+                const bool ok = wo187::ensure_target(ca, model, fig, &hadIt);
+                had = hadIt ? 1 : 0; set = ok ? 1 : 0;
+                if (hadIt) c_lockHad.fetch_add(1); else if (ok) c_lockSet.fetch_add(1); else c_lockFail.fetch_add(1);
+            }
+            motion::ModelRead m{};
+            const bool mr = peid && motion::read_model(peid, &m);
+            const char* on2 = "-";
+            if (mr && m.opponentEid) { void* oe = engine::entity_by_id(m.opponentEid); const char* x = oe ? engine::entity_name(oe) : nullptr; on2 = x ? x : "?"; }
+            k = std::snprintf(t, sizeof t, "lock %s had=%d set=%d my_opponent=%s combat_mode=%d state=%d", body[2] ? "on" : "read", had, set, on2,
+                              mr ? m.combatMode : -1, mr ? m.state : -1);
+            {   // one line a change, not one a call
+                static char s_last[96] = "";
+                char key[96];
+                std::snprintf(key, sizeof key, "%d/%d/%d/%s/%d", body[2], had, set, on2, mr ? m.combatMode : -1);
+                if (std::strcmp(key, s_last) != 0) { std::snprintf(s_last, sizeof s_last, "%s", key); logf("W226-PDUEL op 7 -> %s", t); }
+            }
+            if (static_cast<size_t>(k) > cap) k = static_cast<int>(cap);
+            std::memcpy(out, t, static_cast<size_t>(k));
+            *outLen = static_cast<size_t>(k);
+            return wo163::kROk;
+        }
         case 6: {   // the game's own sparring rule on the two fighters
             if (len < 3 + 8 || len > 3 + 24) return wo163::kRBadRequest;
             char nm[32];
@@ -177,9 +227,10 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
 int status(char* out, int n) {
     uint32_t floors = 0, gave = 0;
     respawn::duel_counts(&floors, &gave);
-    return std::snprintf(out, static_cast<size_t>(n), "pduel: starts=%u ends=%u refused=%u knockouts=%u given_back=%u running=%d blows=%u judged_by_engine=%u blows_refused=%u spar_on=%u spar_off=%u spar_not_possible=%u",
+    return std::snprintf(out, static_cast<size_t>(n), "pduel: starts=%u ends=%u refused=%u knockouts=%u given_back=%u running=%d blows=%u judged_by_engine=%u blows_refused=%u spar_on=%u spar_off=%u spar_not_possible=%u | opponent asks=%u held_already=%u taken=%u not_taken=%u",
                          c_starts.load(), c_ends.load(), c_refused.load(), floors, gave, respawn::duel_running() ? 1 : 0, c_blows.load(), c_blowsJudged.load(),
-                         c_blowsRefused.load(), c_sparOn.load(), c_sparOff.load(), c_sparFail.load());
+                         c_blowsRefused.load(), c_sparOn.load(), c_sparOff.load(), c_sparFail.load(), c_lockAsks.load(), c_lockHad.load(), c_lockSet.load(),
+                         c_lockFail.load());
 }
 
 const bool kReg = wo203::reg_op(kOpDuel, &op) && add_status("Phase 3 pduel", &status);

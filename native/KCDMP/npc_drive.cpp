@@ -1079,6 +1079,11 @@ void set_activity_hold(uint32_t eid, bool on) {
     else if (g_activityHeld.erase(eid)) logf("MP-NPCWRITE eid=%u event=activity-release (the stream takes the body back)", eid);
 }
 bool activity_held(uint32_t eid) { return eid && g_activityHeld.count(eid) != 0; }
+std::unordered_map<uint32_t, double> g_workPlaceUntil;   // WO-226 Phase 2 (main thread): eid -> the writer has it until then
+std::atomic<uint32_t> c_workPlaceFrames{0};
+void work_place(uint32_t eid, double seconds) {
+    if (eid && seconds > 0) g_workPlaceUntil[eid] = now_s() + (seconds < 5.0 ? seconds : 5.0);
+}
 
 bool parse_bind(const uint8_t* body, size_t len, BindRequest* out) {
     // [on:1][eid:4][wuid:8][ax:4f][ay:4f][az:4f][delayMs:2][nameLen:1][name]
@@ -1597,6 +1602,13 @@ void tick() {
             hc.activity = activity_held(p.eid) || postureHeld || engineHeld;
             hc.probe = wo215::probe_owned(p.eid);
             hold = holders::decide(hc);
+            // WO-226 Phase 2: a working copy off its host NPC's place -- the activity's claim yields to the writer for a moment
+            if (!g_workPlaceUntil.empty()) {
+                if (const auto wp = g_workPlaceUntil.find(p.eid); wp != g_workPlaceUntil.end()) {
+                    if (now >= wp->second) g_workPlaceUntil.erase(wp);
+                    else if (hold == holders::Holder::Activity) { hold = holders::Holder::Writer; c_workPlaceFrames.fetch_add(1, std::memory_order_relaxed); }
+                }
+            }
         }
         const bool heldNow = tableOn ? hold != holders::Holder::Writer
                                      : ((s.flags & (0x01 | 0x02 | 0x10)) != 0 || now < p.holdUntil || parented || activity_held(p.eid) || wo210kd::held_down(p.eid) ||

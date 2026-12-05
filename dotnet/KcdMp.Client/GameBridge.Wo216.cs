@@ -278,6 +278,11 @@ public partial class GameBridge
                 {
                     _w216LineHands[ln.Name] = key;
                     _w143HostHands[ln.Name] = h;
+                    {   // WO-226 Phase 2 (a measure): what the line brings for a body's hands, as it changes
+                        int k = Interlocked.Increment(ref _w226LineHandsSeen);
+                        if (k <= 40 || k % 500 == 0)
+                            Console.WriteLine($"MP-W226 {ln.Name}: its line's hands are now {ExtraRow.ClassText(h.Left)} / {ExtraRow.ClassText(h.Right)} (was {(was is null ? "nothing" : was[..8] + " / " + was[32..40])}) [n={k}]");
+                    }
                     if (W141Active && _w143Hands) { await Wo143ApplyHandsAsync(h); Interlocked.Increment(ref _w216LineHandsApplied); }
                     await Wo167OnHostHandsAsync(h);   // WO-167 C2: the weapon in the host NPC's hand
                     await Wo201OnHostHandsAsync(h);   // WO-201 B23: the tool in the host NPC's hand, as a value

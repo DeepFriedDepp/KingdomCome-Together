@@ -291,9 +291,74 @@ in the two games (matched by class and place, never by id); and a joiner's figur
 makes the host's smith leave his anvil to confront it — two probe runs measured a crime scene, not a workplace (the work scenes now
 put the weapon away and turn crime sharing off; said as staging in section 1).
 
+Three causes found on the way to the bar, each named from the bench's own lines [bench, code]:
+
+- **The smith's hammer never arrived.** The host's word for an NPC's hands was refused for every copy the animation owner holds —
+  a rule written in WO-208 for the bench's one probe copy; since every copy near a player is the owner's, a copy kept the tools it
+  held when it was first taken and nothing after (one three-minute run: 100 hand words refused, the smith's hands taken twice at
+  the bind and never again). With `mp_w226_work` on the hands are taken for the owner's copies too.
+- **The cook stood idle.** The owner tells a standing idle from a posture by the fragment's number, and the number that is the
+  standing idle in the men's animation table is "Cooking" in the women's. Her cooking was installed as a standing idle, under the
+  copy's own idle, and never started (installed eight times in a run, shown never). The idle is now told by its name in the body's
+  own table. A third loop of that kind (a housekeeper at the spindle) is still not shown: written as a miss.
+- **A tool order inside a transition moved the copy off its place.** An order wakes the brain for about a second. Given while the
+  host's smith walked from the anvil to the fire, it cut the copy's own walk short: the copy heated 2.4 m from the fire for the
+  rest of the loop (place 12 % in that run, 97–100 % without the orders), and nothing brought it back — a held body is left alone
+  until it is 4 m off. Now a tool order waits for the host's loop (at most 8 s), and a working copy more than 0.35 m from its host
+  NPC's place for 1.5 s is taken there by the position writer.
+
 ### 4.4 Results against the bar
 
-*Written at the close of Phase 2 (the five workplaces by day, with their frames).*
+The bar: at five workplaces by day — the same object and the same work within 5 s on at least 90 % of samples, the right prop in
+hand on at least 90 %, leaks 0. Measured on the build this phase pushes, in two runs (one from 10:00, one from 13:00 — the weavers
+sit down to their baskets after midday), one sample a second for 75 s a place, the host's game and the joiner's read side by side
+[bench]:
+
+| Workplace | Run | Samples | Same work | Same place (0.5 m) | Right prop | Shown by |
+|---|---|---|---|---|---|---|
+| Forge (the smith: forging, heating) | 10:00 | 70 | 100 % | 81 % | 88 % | the host's animation, the tool by order |
+| Forge | 13:00 | 70 | 90 % | 83 % | 77 % | the same |
+| Kitchen (a cook at the hearth) | 10:00 | 71 | 100 % | 100 % | 100 % | the host's animation, the tool by order |
+| Basket weaver | 13:00 | 71 | 100 % | 100 % | 100 % | the copy's own work, ordered |
+| A second basket weaver | 13:00 | 71 | 100 % | 100 % | 100 % | the copy's own work, ordered |
+| Sweeper | 10:00 | 73 | 100 % | 100 % | 100 % | the copy's own work, ordered |
+| Sweeper | 13:00 | 71 | 100 % | 100 % | 100 % | the host's animation, the broom by order |
+| Fence repair (hammer) | 10:00 | 70 | 100 % | 100 % | 100 % | the host's animation, the tool by order |
+| **All, 10:00** | | 284 | **100 %** | 95 % | **98 %** | |
+| **All, 13:00** (with five samples at the fence) | | 288 | **98 %** | 96 % | **97 %** | |
+
+Leaks (a copy deciding for itself while awake for an order): **0** in both runs. Empty hands where the host's NPC holds nothing:
+20 of 20 samples. **The bar is met** over the five workplaces. One run on the build before it also saw a sawyer (75 samples, 100 %
+work and prop) and a second cook (100 %).
+
+The twin (same build, `mp_w226_work off`, the 10:00 list, 359 samples at five workplaces): the right prop in hand on **0 %** of 324
+samples, the same work on 37 % (the smith and one sweeper move with the host's animation as before this WO; all three cooks stand
+idle, 0 %), no order given. The twin fails the test, as it must.
+
+What is not met, said plainly:
+
+- **The smith's prop is under 90 % on its own (88 %, 77 %).** His tools change in the middle of his walks between the anvil and
+  the fire. A tool order inside a walk cuts the walk (above), so the order waits for the loop: the copy carries the hammer to the
+  fire and puts it away there, up to 16 s after the host's smith did. The game has no way known to us to change a copy's tool
+  without waking it.
+- **The smith's place is 81–83 %.** The walk between the anvil and the fire has more than one take, and each game picks its own:
+  the copy can walk the long way round while the host's smith walks straight, and arrive up to 2.4 m off. It is taken to the
+  right place within about five seconds of the loop's start. Carrying the host's pick of the take in the stream was not built.
+- **A housekeeper at the spindle sits with empty hands** (0 % of 75 samples, both builds measured). The seat is ordered before the
+  host's NPC names the work; from the seat the planner refuses the spindle (and a scribe's writing, and a meal with a spoon), and
+  the spindle's loop is one of the object loops that play nothing when installed from outside. Such a refusal now costs one try of
+  6 s a session instead of three of 14 s at every sitting.
+- The copy's own state holds the work only for the seated and unaligned works (4.2); at the forge, the hearth and the fence it is
+  the host's animation with the right tool.
+
+A loop's own variation (the animation's pick among its takes, named "…VAR") is counted as the loop: the first runs scored a cook
+stirring one take while the host's stirred another as "not the same work" (80 %).
+
+`mp_w226_seat_work` (on, its own switch): a seated copy takes up and puts down what its host NPC takes up on the seat after sitting
+down — a doze, the sun — in 1.3–4.2 s awake each time (18 such orders in the three runs read; the refused ones as above).
+
+Frames of every workplace, host and joiner side by side, are in the WO's notes (the forge with the blank in the tongs on both
+screens; the weaver on her bench with the basket in her lap on both).
 
 ## 5. Phase 3 — duels between the two players (`mp_w226_pduel`)
 

@@ -23,7 +23,8 @@ namespace {
 struct N { const char* n; uint32_t b; };
 const N kNames[] = {
     {"w226_seat_object", kBitSeatObject}, {"w226_order_dress", kBitOrderDress}, {"w226_sched_quiet", kBitSchedQuiet},
-    {"w226_fight_over", kBitFightOver}, {"w226_kill", kBitKill}, {"w226_work", kBitWork}, {"w226_pduel", kBitPduel}, {"w226_camp", kBitCamp}};
+    {"w226_fight_over", kBitFightOver}, {"w226_kill", kBitKill}, {"w226_work", kBitWork}, {"w226_pduel", kBitPduel}, {"w226_camp", kBitCamp},
+    {"w226_seat_work", kBitSeatWork}};
 }
 
 uint32_t twin_off_bits(const char* names) {

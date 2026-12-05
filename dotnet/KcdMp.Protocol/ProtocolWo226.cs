@@ -17,6 +17,9 @@ public static partial class Protocol
     /// <summary>[6][on:1][figure name]: the game's own sparring rule (the entity context its camp friendly fights set) on this player
     /// and the partner's figure while the duel runs -- no crime, no bystander, no hit reaction between the two.</summary>
     public const byte Wo226DuelSpar = 6;
+    /// <summary>[7][on:1][figure name]: this player's combat actor takes the partner's figure as its opponent the engine's own way (so a
+    /// combo's chain and a clinch can start); asked twice a second while the duel runs. on = 0 only reads.</summary>
+    public const byte Wo226DuelLock = 7;
 }
 
 /// <summary>Phase 3: the duel's messages between the two games, on the WO-203 side channel (kind <see cref="Protocol.W203PlayerDuel"/>):
@@ -65,6 +68,7 @@ public static class W226Switch
     public static readonly string[] NativeNames =
     [
         "w226_seat_object", "w226_order_dress", "w226_sched_quiet", "w226_fight_over", "w226_kill", "w226_work", "w226_pduel", "w226_camp",
+        "w226_seat_work",
     ];
 
     /// <summary>The mod file's own (no native bit): field fix 6, debug flight is refused where it is asked for; field fix 9, a horse the
@@ -73,7 +77,7 @@ public static class W226Switch
 
     /// <summary>The agent's own: field fix 3 a host NPC's swing is watched (and its row played) only on a copy this player can see;
     /// field fix 7 the activity lane never waits inside one frame.</summary>
-    public static readonly string[] AgentNames = ["w226_swing_sight", "w226_lane"];
+    public static readonly string[] AgentNames = ["w226_swing_sight", "w226_lane", "w226_pduel_lock"];
 
     public static readonly string[] Names = [.. NativeNames, .. LuaNames, .. AgentNames];
 

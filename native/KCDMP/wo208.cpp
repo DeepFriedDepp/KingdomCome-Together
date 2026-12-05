@@ -711,8 +711,34 @@ std::string frag_name_of(uint32_t eid, uint32_t frag) {
 }
 // WO-215 A: a routed copy's walk start and stop are its own movement system's (the engine's request plays IdleToMove / MoveToIdle itself):
 // for such a copy the host's walk transitions are locomotion -- the copy's base -- never an install of ours (E.1's rule is for written copies)
+// WO-226 Phase 2 (the cook): standing_idle_frag() knows the standing idle by its NUMBER -- 5 in the male table, 0 in the female one --
+// so a woman's fragment 5, "Cooking", was her standing idle to the owner: a base, installed under the copy's own idle at the base's
+// priority (2), where it never starts (the bench: installed 8 times in 4 minutes, never shown; in the queue at priority 2, status 1,
+// under CAnimActionAIMovement/MotionIdle at 2). An idle state's 0 or 5 is the standing idle only when the body's own table calls it
+// MotionIdle; a name that cannot be read counts as before. Main thread; the switch w226_work off: by the number, as 0.65.6.
+std::unordered_map<uint64_t, uint8_t> g_w226IdleName;   // (eid, fragment) -> 1 MotionIdle (or unread), 2 another fragment
+std::atomic<uint32_t> c_w226NotIdle{0};
+bool w226_idle_by_name(uint32_t eid, uint32_t frag) {
+    const uint64_t key = (static_cast<uint64_t>(eid) << 32) | frag;
+    const auto it = g_w226IdleName.find(key);
+    if (it != g_w226IdleName.end()) return it->second == 1;
+    if (g_w226IdleName.size() > 8192) g_w226IdleName.clear();
+    const std::string nm = frag_name_of(eid, frag);
+    const bool idle = nm.empty() || nm == "MotionIdle";
+    g_w226IdleName[key] = idle ? 1 : 2;
+    if (!idle) {
+        const uint32_t k = c_w226NotIdle.fetch_add(1, std::memory_order_relaxed) + 1;
+        void* e = engine::entity_by_id(eid);
+        const char* en = e ? engine::entity_name(e) : nullptr;
+        if (k <= 60 || k % 100 == 0)
+            logf("W226-WORK npc=%s its idle state's fragment %u is '%s' in its own table, not the standing idle: a posture of the host's, installed as one [n=%u]",
+                 en ? en : "?", frag, nm.c_str(), k);
+    }
+    return idle;
+}
 Fam fam_of(uint32_t eid, uint8_t cls, uint32_t frag) {
     if (cls == kClsMoveTransition && walk_transition_frag(frag) && (wo215::walk_own(eid) || bodydrive::driven(eid))) return Fam::Loco;   // WO-221 C
+    if (cls == kClsIdleState && standing_idle_frag(frag) && wo226::on(wo226::kBitWork) && !w226_idle_by_name(eid, frag)) return Fam::Other;
     return family_of_id(cls, frag);
 }
 wo210rules::PFam pfam_of(uint32_t eid, uint8_t cls, uint32_t frag) {
@@ -1519,7 +1545,7 @@ void own_apply(uint32_t eid, OwnCopy& oc, int cm, const HostScope hsc[2], const 
                     if (oursT && oc.own[0].act == cs[0].act) { oc.pr11TransBlockHost = oc.own[0].hostAct; own_retire(oc, oc.own[0], now, "PR11-13: a walk transition held too long"); }
                     else rttr::stop_action(const_cast<void*>(cs[0].act));
                     bool walked = false;
-                    if (oc.hostHave && is_base(family_of_id(oc.host.cls, oc.host.frag))) walked = own_handover(eid, oc, now, wo210rules::kPathUnknown);
+                    if (oc.hostHave && is_base(fam_of(eid, oc.host.cls, oc.host.frag))) walked = own_handover(eid, oc, now, wo210rules::kPathUnknown);
                     if (!walked) walked = motion::request_idle_pulse(eid);
                     const uint32_t k = c_pr11TransCut.fetch_add(1) + 1;
                     if (k <= 60 || k % 100 == 0)
@@ -2058,6 +2084,14 @@ bool host_fullbody(uint32_t eid, uint8_t* cls, uint32_t* frag) {
     if (it == g_owned.end() || !it->second.hostHave) return false;
     if (cls) *cls = it->second.host.cls;
     if (frag) *frag = it->second.host.frag;
+    return true;
+}
+bool host_fullbody_more(uint32_t eid, int32_t* prio, uint32_t* flags, uint32_t* status) {
+    const auto it = g_owned.find(eid);
+    if (it == g_owned.end() || !it->second.hostHave) return false;
+    if (prio) *prio = it->second.host.prio;
+    if (flags) *flags = it->second.host.flags;
+    if (status) *status = it->second.host.status;
     return true;
 }
 

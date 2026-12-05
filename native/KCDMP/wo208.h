@@ -33,6 +33,8 @@ int status(char* out, int n);
 // probe's -- every other writer leaves it alone (any thread; false when no probe runs).
 // WO-210 0.3: an owned copy's host NPC FullBody as the owner last applied it (the probe's "hf"); false when not owned or unknown
 bool host_fullbody(uint32_t eid, uint8_t* cls, uint32_t* frag);
+// WO-226 Phase 2 (research, read-only): the same with the host action's priority, flags and status as the stream gave them
+bool host_fullbody_more(uint32_t eid, int32_t* prio, uint32_t* flags, uint32_t* status);
 bool probe_owned(uint32_t eid);
 // WO-221 C.1: the family of the host NPC's FullBody state as the owner last had it (wo208_rules.h Fam), 0xFF when the owner has no
 // word for this copy. Main thread.

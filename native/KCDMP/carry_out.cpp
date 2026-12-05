@@ -21,6 +21,7 @@
 #include "npcstate.h"
 #include "wo187.h"
 #include "wo208.h"
+#include "wo208_rules.h"
 #include "hits.h"
 #include "engine.h"
 #include "npc_drive.h"
@@ -72,6 +73,12 @@ struct Order {
     int reapplied = 0;   // WO-141's apply asked again while the brain is up (0.3 s and 3 s after the wake)
     bool broughtNear = false; double nearAskAt = -1, lastApplyAt = -1e9;   // far from its seat: the writer brings it to its host NPC first
     int relost = 0;      // times its seat loop ended under the frozen brain during this order (each one a fresh order)
+    double offSince = -1, placeAt = -1e9;   // WO-226 work: off its host NPC's place since; the writer was last given it then
+    int places = 0;
+    bool transitWaited = false;
+    int reworks = 0;     // WO-226 seat_work: times this seated order was given again because its host NPC took up or put down a work
+    bool rework = false; // ...and it is being carried out now (frozen when its own state holds the work, or after kWorkTimeoutS as it is)
+    double workCheckAt = -1e9, workDiffSince = -1;
     float minObjM = -1;  // the nearest it has been to its seat or bed while woken (a walk away from it is not the order's)
     bool forceStand = false;   // WO-226: its host NPC's body is getting up before its activity line says so -- the stand-up's order
     // WO-226 Phase 2 (mp_w226_work): the order is a WORK at an object -- the host NPC's object use, seated (the seat rule's order, with
@@ -289,11 +296,28 @@ bool work_name(const char* un) {
     for (const char* k : kNot) if (std::strncmp(un, k, std::strlen(k)) == 0) return false;
     return true;
 }
+// WO-226 seat_work: on a seat every work of the game is unaligned and needs no location object (79 rows of its table) -- the kind its
+// planner takes from a copy. Ordered with the seat: a doze, a meal, the sewing; never a conversation's pose, a quest's or the dice.
+bool seated_work_name(const char* un) {
+    if (!un || !*un) return false;
+    if (work_name(un)) return true;
+    if (!wo226::on(wo226::kBitSeatWork)) return false;
+    static const char* const kYes[] = {"camper_snooze", "guest_eating", "housekeeper_eat", "housekeeper_sunbathing"};
+    for (const char* k : kYes) if (std::strncmp(un, k, std::strlen(k)) == 0) return true;
+    return false;
+}
+// A re-order the planner carries out is done in 1.3-4.2 s (a doze, the sun); one it refuses from the seat (the spindle, the scribe's
+// writing: "exec 0") kept the brain awake the whole timeout, three times a sitting. So: a short timeout of its own, and a work
+// refused once from the seat is not ordered on a seat again this session (its copy sits as it sat).
+constexpr int kMaxRework = 8;
+constexpr double kReworkTimeoutS = 6.0;
+std::unordered_map<std::string, int> g_seatRefused;   // main thread
+std::atomic<uint32_t> c_reworks{0}, c_reworkPlaced{0}, c_reworkAsIs{0};
 struct WorkSeen { std::string name; double since = 0, checkAt = -1e9; };
 std::unordered_map<uint32_t, WorkSeen> g_workSeen;      // eid -> the host NPC's work as last seen (its settle time; main thread)
 std::unordered_map<uint32_t, double> g_workCool;        // eid -> no new work order before
 std::unordered_map<uint32_t, int> g_workTimeoutsOf;     // eid -> its work orders' timeouts in a row (the hold grows: 30 s, 1, 2, 4, 8 min)
-std::unordered_map<std::string, int> g_noPlan;          // a work's name -> orders this game's planner took no way into (2: tools only from now on)
+std::unordered_map<std::string, int> g_noPlan;          // a work's name -> orders this game's planner took no way into (1: tools only from now on)
 constexpr double kWorkTimeoutS = 14.0, kWorkReapplyS = 2.5, kToolsWaitS = 5.0, kWorkCoolS = 30.0, kWorkCheckS = 1.0, kWorkNeedS = 0.7;
 // The order's form (the host's capture, run c12: the game's own work node asks "RightHand Req item class <hammer>; Unstance <work> at
 // <object>, hand items invalid" as a state-change REQUEST; probe run c13: asked that way the planner takes the order for a copy -- it
@@ -306,10 +330,31 @@ int work_form() {
 constexpr double kWorkReqTimeoutS = 32.0, kWorkReqAgainS = 9.0;   // a request walks to its tool and plays the work's own way in
 std::unordered_map<uint32_t, double> g_walkUntil;      // research: a probe's own request is given the same room (eid -> until)
 constexpr int kWorkMaxApplies = 4;
+// A tool order wakes the brain for about a second and loads its state: given inside a transition of the host's (the smith walking from
+// the anvil to the fire, a C_CallbackAction) it cut the copy's transition short -- the copy heated 2.4 m from the fire for the rest of
+// the loop (run c28: place 12 %, 97-100 % without the orders). So (1) a tool order waits for the host's loop (at most kTransitWaitS:
+// the smith's walk from the anvil to the fire takes 16 s, and an order after 8 s of it left the copy standing idle for the other 8
+// -- run c30; the hammer carried to the fire and put away there is the smaller fault),
+// and (2) a frozen working copy more than kWorkPlaceM from its host NPC's place for kWorkPlaceS while its host NPC plays a loop is
+// taken there by the position writer (at most kWorkMaxPlaces times an order, kWorkPlaceAgainS apart).
+constexpr double kTransitWaitS = 20.0, kWorkPlaceS = 1.5, kWorkPlaceAgainS = 6.0, kWorkPlaceForS = 1.5;
+constexpr float kWorkPlaceM = 0.35f;
+constexpr int kWorkMaxPlaces = 6;
+std::atomic<uint32_t> c_workTransitWaits{0}, c_workPlaces{0};
+bool host_in_transition(uint32_t eid) {
+    uint8_t c = 0; uint32_t f = 0;
+    return wo208::host_fullbody(eid, &c, &f) && c == wo208rules::kClsCallback;
+}
+bool host_in_loop(uint32_t eid) {
+    uint8_t c = 0; uint32_t f = 0;
+    return wo208::host_fullbody(eid, &c, &f) && c == wo208rules::kClsIdleState;
+}
 std::atomic<uint32_t> c_workOrders{0}, c_workPlaced{0}, c_workTools{0}, c_workAgain{0}, c_workEnded{0}, c_workTimeouts{0}, c_workApplies{0},
                       c_workSeatOrders{0}, c_workNoPlan{0}, c_workToolsWaited{0};
 
-bool no_plan(const char* un) { const auto it = g_noPlan.find(un); return it != g_noPlan.end() && it->second >= 2; }
+// one body's two orders without the work are enough (WO-226 c30: the smith's hammer came 8 s late twice a session while the second
+// failure of each of its works was being collected; a work wrongly marked is still shown by the host's animation, with its tool)
+bool no_plan(const char* un) { const auto it = g_noPlan.find(un); return it != g_noPlan.end() && it->second >= 1; }
 
 void end_work(uint32_t eid, std::unordered_map<uint32_t, Order>::iterator it, double now, const char* why) {
     Order& o = it->second;
@@ -402,9 +447,9 @@ bool work_body(uint32_t eid, void* e, const char* nm, bool hostSeat, bool seatOr
                 // item of the copy's), the work shown by the host's own animation, as the stream already plays it
                 if (!done && hostWork && !sameWork && !toolsOnly && o.reapplied >= 2 && now - o.lastApplyAt >= 2.0) {
                     int& n = g_noPlan[hw];
-                    if (++n == 2) {
+                    if (++n == 1) {
                         c_workNoPlan.fetch_add(1, std::memory_order_relaxed);
-                        logf("W226-WORK the work '%s' is not one this game's planner gives a copy (two bodies, two orders each, their own state without "
+                        logf("W226-WORK the work '%s' is not one this game's planner gives a copy (two orders, its own state without "
                              "the work): from now on its tools alone are ordered and the work is shown by the host's own animation", hw);
                     }
                     if (hm != 0) done = true;                    // its hands are its host NPC's already
@@ -449,6 +494,21 @@ bool work_body(uint32_t eid, void* e, const char* nm, bool hostSeat, bool seatOr
             o.checkAt = now;
             const int hm = wo141::work_hands_match(nm);
             const bool need = hm == 0 || (!sameWork && !toolsOnly);
+            // (2) off its host NPC's place while both play the loop: the writer takes it there
+            if (hostWork && o.places < kWorkMaxPlaces && host_in_loop(eid)) {
+                npcdrive::HitCheck hc{};
+                const bool off = npcdrive::hit_check(nm, &hc) && hc.bound && hc.ageS >= 0 && hc.distM > kWorkPlaceM && hc.distM < 4.0f;
+                if (!off) o.offSince = -1;
+                else if (o.offSince < 0) o.offSince = now;
+                else if (now - o.offSince >= kWorkPlaceS && now - o.placeAt >= kWorkPlaceAgainS) {
+                    o.placeAt = now; o.offSince = -1; ++o.places;
+                    npcdrive::work_place(eid, kWorkPlaceForS);
+                    const uint32_t k = c_workPlaces.fetch_add(1, std::memory_order_relaxed) + 1;
+                    if (k <= 80 || k % 50 == 0)
+                        logf("W226-WORK npc=%s works %.2f m from its host NPC's place (the host's NPC in its loop): the writer takes it there (%d of %d this "
+                             "order) [n=%u]", nm, hc.distM, o.places, kWorkMaxPlaces, k);
+                }
+            } else o.offSince = -1;
             if (!need) {
                 o.diffSince = -1;
                 if (!hostWork) { c_workEnded.fetch_add(1, std::memory_order_relaxed); g_work.erase(it); return true; }   // nothing of the order is left on it
@@ -456,6 +516,12 @@ bool work_body(uint32_t eid, void* e, const char* nm, bool hostSeat, bool seatOr
             }
             if (o.diffSince < 0) o.diffSince = now;
             if (now - o.diffSince < kWorkNeedS || awake >= kMaxAwake) break;
+            // (1) the host's NPC is between two loops: the order waits for the loop
+            if (hostWork && now - o.diffSince < kTransitWaitS && host_in_transition(eid)) {
+                if (!o.transitWaited) { o.transitWaited = true; c_workTransitWaits.fetch_add(1, std::memory_order_relaxed); }
+                break;
+            }
+            o.transitWaited = false;
             // the host's NPC changed its work or its tools (or stopped): the next order
             c_workAgain.fetch_add(1, std::memory_order_relaxed);
             o.step = Step::Wake; o.since = now; o.reapplied = 0; o.lastApplyAt = -1e9; o.toolsAskAt = -1e9; o.okSince = -1; o.tools = 0;
@@ -485,18 +551,48 @@ int work_status(char* out, int n) {
     int awake = 0, frozen = 0;
     for (const auto& kv : g_work) { if (kv.second.woken) ++awake; else ++frozen; }
     std::string np;
-    for (const auto& kv : g_noPlan) if (kv.second >= 2 && np.size() < 300) { np += np.empty() ? "" : ","; np += kv.first; }
+    for (const auto& kv : g_noPlan) if (kv.second >= 1 && np.size() < 300) { np += np.empty() ? "" : ","; np += kv.first; }
     return std::snprintf(out, static_cast<size_t>(n),
                          "work=%d orders=%u (again for a changed work or tool %u) own_state_holds_the_work=%u tools_alone=%u work_over=%u timeouts=%u "
-                         "order_asks=%u seated_work_orders=%u waited_for_tools=%u awake_now=%d at_work_frozen_now=%d works_the_planner_gives_no_copy=%u [%s]",
+                         "order_asks=%u seated_work_orders=%u waited_for_tools=%u awake_now=%d at_work_frozen_now=%d works_the_planner_gives_no_copy=%u [%s] "
+                         "seat_work=%d taken_up_or_put_down=%u carried=%u frozen_as_it_sat=%u | tool_orders_that_waited_for_the_loop=%u taken_to_its_place=%u",
                          wo226::on(wo226::kBitWork) ? 1 : 0, c_workOrders.load(), c_workAgain.load(), c_workPlaced.load(), c_workTools.load(), c_workEnded.load(),
-                         c_workTimeouts.load(), c_workApplies.load(), c_workSeatOrders.load(), c_workToolsWaited.load(), awake, frozen, c_workNoPlan.load(), np.c_str());
+                         c_workTimeouts.load(), c_workApplies.load(), c_workSeatOrders.load(), c_workToolsWaited.load(), awake, frozen, c_workNoPlan.load(), np.c_str(),
+                         wo226::on(wo226::kBitSeatWork) ? 1 : 0, c_reworks.load(), c_reworkPlaced.load(), c_reworkAsIs.load(), c_workTransitWaits.load(),
+                         c_workPlaces.load());
 }
 const bool kRegWork = wo226::add_status("Phase 2 work", &work_status);
 } // namespace
 
-struct Watch { std::string name; double until = 0, nextAt = 0; };
+struct Watch { std::string name; double until = 0, nextAt = 0, scopesAt = 0; };
 std::vector<Watch> g_watch;   // research, main thread: probe mode 12
+// research, read-only (main thread): every scope of the body with what plays on it, its queued actions, and (a copy) what its host NPC's
+// full body plays as the stream gave it -- why an action of ours waits in the queue (the cook's "Cooking": installed, never started)
+void watch_scopes(const char* name) {
+    void* e = wo141::x::entity_named(name);
+    const uint32_t eid = e ? engine::entity_id(e) : 0;
+    if (!eid) return;
+    wo187::ScopeInfo sc[16];
+    const int cn = wo187::read_all_scopes(eid, sc, 16);
+    char t[1100] = ""; size_t k = 0;
+    for (int i = 0; i < cn && k + 120 < sizeof t; ++i) {
+        if (!sc[i].ok) continue;
+        if (sc[i].empty) { k += static_cast<size_t>(std::snprintf(t + k, sizeof t - k, " %s=-", sc[i].name)); continue; }
+        char f[96] = "";
+        wo208::fragment_name_of(eid, sc[i].frag, f, sizeof f);
+        const uint32_t st = wo187::action_status(sc[i].act);
+        k += static_cast<size_t>(std::snprintf(t + k, sizeof t - k, " %s=%s/%s(%u)/%d/0x%X/%u@%04X", sc[i].name, sc[i].action, f, sc[i].frag, sc[i].prio, sc[i].flags, st,
+                                               static_cast<unsigned>(reinterpret_cast<uintptr_t>(sc[i].act) & 0xFFFF)));
+    }
+    char q[700] = "";
+    const int qn = wo187::queue_text(eid, q, sizeof q);
+    uint8_t hc = 0; uint32_t hf = 0, hfl = 0, hst = 0; int32_t hp = 0; char hn[96] = "-";
+    const bool hh = wo208::host_fullbody(eid, &hc, &hf) && wo208::host_fullbody_more(eid, &hp, &hfl, &hst);
+    if (hh) wo208::fragment_name_of(eid, hf, hn, sizeof hn);
+    logf("W226-SCOPES npc=%s scopes(%d, class/fragment/prio/flags/status):%s | queue(%d): %s | host full body: %s", name, cn, t, qn, q[0] ? q : "-",
+         hh ? (std::string("class ") + std::to_string(hc) + " " + hn + "(" + std::to_string(hf) + ") prio " + std::to_string(hp) + " flags " + std::to_string(hfl) +
+               " status " + std::to_string(hst)).c_str() : "none here");
+}
 void watch_tick(double now) {
     for (auto it = g_watch.begin(); it != g_watch.end();) {
         if (now >= it->until) { it = g_watch.erase(it); continue; }
@@ -505,6 +601,7 @@ void watch_tick(double now) {
             char t[500] = "";
             probe(13, it->name.c_str(), t, static_cast<int>(sizeof t));
             logf("W226-WATCH %s", t);
+            if (now >= it->scopesAt) { it->scopesAt = now + 8.0; watch_scopes(it->name.c_str()); }
         }
         ++it;
     }
@@ -592,7 +689,7 @@ void tick(double now) {
             o.wuid = w;
             if (wo226::on(wo226::kBitWork)) {   // WO-226 Phase 2: its host NPC works on that seat (a weaver's bench): the seat, the work and its tools in one order
                 char swn[64] = ""; uint64_t swo = 0; int sws = 0;
-                if (wo141::desired_work(nm, swn, sizeof swn, &swo, &sws) && sws > 0 && work_name(swn)) { o.work = true; o.workName = swn; c_workSeatOrders.fetch_add(1, std::memory_order_relaxed); }
+                if (wo141::desired_work(nm, swn, sizeof swn, &swo, &sws) && sws > 0 && seated_work_name(swn)) { o.work = true; o.workName = swn; c_workSeatOrders.fetch_add(1, std::memory_order_relaxed); }
             }
             // 1. a hidden local body on this machine that holds the object gives it up first
             if (ownObj != hostObj && wo216::release_hidden_holder(hostObj, eid)) c_released.fetch_add(1);
@@ -611,7 +708,7 @@ void tick(double now) {
         char fb[96];
         const bool loop = own_seat_loop(eid, fb, sizeof fb);
         switch (o.step) {
-            case Step::Wake:
+            case Step::Wake: {
                 if (!sameOrder) { o.step = Step::Stand; o.stepAt = now; break; }
                 // the order itself: WO-141 puts its NPC state on that object -- asked again now that the brain is up (the planner refuses a
                 // seat to a suspended body), and once more at 3 s
@@ -674,7 +771,21 @@ void tick(double now) {
                     ++o.reapplied; o.lastApplyAt = now;
                     if (o.reapplied == 1) o.stepAt = std::max(o.stepAt, now - 0.3);   // the timeout counts from the order, not from the walk
                 }
-                if (ownObj == o.obj && loop) {
+                bool reworkWaits = false;
+                if (o.rework) {   // seat_work: seated already -- frozen when its own state holds the work asked for (or none, the work over)
+                    char ow2[64] = ""; uint64_t oo2 = 0;
+                    const bool own2 = wo141::own_work(eid, ow2, sizeof ow2, &oo2) && seated_work_name(ow2);
+                    const bool there = o.work ? (own2 && o.workName == ow2) : !own2;
+                    if (there) { o.rework = false; c_reworkPlaced.fetch_add(1, std::memory_order_relaxed); }
+                    else if (now - o.stepAt > kReworkTimeoutS) {
+                        o.rework = false; c_reworkAsIs.fetch_add(1, std::memory_order_relaxed);
+                        if (o.work) ++g_seatRefused[o.workName];
+                        logf("W226-WORK npc=%s seated: its own state did not take '%s' in %.0f s (it holds '%s') -- frozen as it sits%s", o.name.c_str(),
+                             o.work ? o.workName.c_str() : "the seat alone", kReworkTimeoutS, ow2[0] ? ow2 : "no work",
+                             o.work ? "; that work is not ordered on a seat again this session" : "");
+                    } else reworkWaits = true;
+                }
+                if (ownObj == o.obj && loop && !reworkWaits) {
                     if (o.loopSince < 0) o.loopSince = now;
                     if (now - o.loopSince >= kSeatedHoldS) {
                         c_seated.fetch_add(1);
@@ -720,8 +831,35 @@ void tick(double now) {
                     continue;
                 }
                 break;
+            }
             case Step::Frozen:
                 if (!sameOrder) { o.step = Step::Stand; o.stepAt = now; wake(eid, o, now, "its host NPC stood up"); c_stands.fetch_add(1); break; }
+                // WO-226 seat_work: a work its host NPC takes up on the seat after the copy sat (a guest dozing off, a meal served), or puts
+                // down, is the same order once more with the work as it is now -- after it held 2 s, at most kMaxRework times a sitting
+                if (wo226::on(wo226::kBitSeatWork) && wo226::on(wo226::kBitWork) && o.stance == 1 && loop && now - o.workCheckAt >= kWorkCheckS) {
+                    o.workCheckAt = now;
+                    char swn[64] = "", ow2[64] = ""; uint64_t swo = 0, oo2 = 0; int sws = 0;
+                    const bool hw = wo141::desired_work(o.name.c_str(), swn, sizeof swn, &swo, &sws) && sws > 0 && seated_work_name(swn) &&
+                                    (g_seatRefused.empty() || !g_seatRefused.count(swn));
+                    const bool own2 = wo141::own_work(eid, ow2, sizeof ow2, &oo2) && seated_work_name(ow2);
+                    const bool differs = hw ? !(own2 && std::strcmp(ow2, swn) == 0) : own2;
+                    if (!differs) o.workDiffSince = -1;
+                    else if (o.workDiffSince < 0) o.workDiffSince = now;
+                    else if (now - o.workDiffSince >= kHostSettleS && o.reworks < kMaxRework && awake < kMaxAwake) {
+                        ++o.reworks;
+                        const uint32_t k = c_reworks.fetch_add(1, std::memory_order_relaxed) + 1;
+                        if (k <= 80 || k % 50 == 0)
+                            logf("W226-WORK npc=%s seated: its host NPC %s '%s' (its own state: %s) -- the seat's order with it (%d of %d) [n=%u]", o.name.c_str(),
+                                 hw ? "took up" : "put down", hw ? swn : ow2, own2 ? ow2 : "no work", o.reworks, kMaxRework, k);
+                        o.work = hw; o.workName = hw ? swn : "";
+                        o.rework = true; o.tools = 0; o.toolsAskAt = -1e9;
+                        o.step = Step::Wake; o.stepAt = now; o.since = now; o.loopSince = -1; o.lostSince = -1; o.workDiffSince = -1;
+                        o.reapplied = 0; o.lastApplyAt = -1e9;
+                        wake(eid, o, now, hw ? "its host NPC took up a work on its seat" : "its host NPC put its work down");
+                        ++awake;
+                        break;
+                    }
+                }
                 if (loop || own_seat_state(eid, nullptr, 0) < 0) { o.lostSince = -1; break; }   // seated (a gesture over it too), or unread
                 if (o.lostSince < 0) o.lostSince = now;
                 if (now - o.lostSince >= 0.75) {
@@ -875,7 +1013,7 @@ int probe(int mode, const char* name, char* out, int n) {
         case 12: {   // research: watch it for two minutes (a W226-WATCH line a second in this game's log)
             for (auto& w : g_watch) if (w.name == name) { w.until = now + 120.0; return std::snprintf(out, static_cast<size_t>(n), "%s watched for 120 s more", name); }
             if (g_watch.size() >= 4) return std::snprintf(out, static_cast<size_t>(n), "four bodies are watched already");
-            g_watch.push_back({name, now + 120.0, 0.0});
+            g_watch.push_back({name, now + 120.0, 0.0, 0.0});
             return std::snprintf(out, static_cast<size_t>(n), "%s watched for 120 s", name);
         }
         case 11: {   // research: the world's items around it, found by the DLL itself (an entity whose own WUID is an item's)
@@ -943,9 +1081,14 @@ int probe(int mode, const char* name, char* out, int n) {
     engine::entity_world_pos(e, cp);
     if (void* oe = hWorkObj ? engine::entity_by_guid(hWorkObj) : nullptr; oe && engine::entity_world_pos(oe, op)) objM = dist3(cp, op);
     if (mode == 13)   // the watch's line
-        return std::snprintf(out, static_cast<size_t>(n), "npc=%s brain=%s full_body=%s host_full_body=%s own_work=%s@%016llX own_hands=%s/%s hands_match=%d host_work=%s pos=%.2f,%.2f,%.2f",
+    {
+        wo143rules::Hands want;   // research: the hands the host's word asks of it (the smith's hammer never showed in hands_match)
+        const bool hw2 = wo141::x::desired_hands(name, &want);
+        return std::snprintf(out, static_cast<size_t>(n), "npc=%s brain=%s full_body=%s host_full_body=%s own_work=%s@%016llX own_hands=%s/%s hands_match=%d host_work=%s pos=%.2f,%.2f,%.2f want_%s",
                              name, st > 0 ? "frozen" : st == 0 ? "awake" : "?", fb, hn, ow, static_cast<unsigned long long>(ownObj), hl, hr,
-                             wo141::work_hands_match(name), work ? hw : "-", static_cast<double>(cp[0]), static_cast<double>(cp[1]), static_cast<double>(cp[2]));
+                             wo141::work_hands_match(name), work ? hw : "-", static_cast<double>(cp[0]), static_cast<double>(cp[1]), static_cast<double>(cp[2]),
+                             hw2 ? wo141::x::hand_classes_text(want).c_str() : "hands unset");
+    }
     return std::snprintf(out, static_cast<size_t>(n), "%s brain=%s probe_held=%d full_body=%s(%d) host_full_body=%s own_work=%s@%016llX own_hands=%s/%s obj_m=%.1f | own state '%s' | host activity: %s%s%s",
                          name, st > 0 ? "frozen" : st == 0 ? "awake" : "?", g_probe.count(eid) ? 1 : 0, fb, seat, hn, ow, static_cast<unsigned long long>(ownObj), hl, hr,
                          static_cast<double>(objM), own, host, work ? " work=" : "", work ? hw : "");

@@ -340,6 +340,12 @@ public partial class GameBridge
         string line = FormattableString.Invariant(
             $"MP-FF dir=out victim_eid=0x{victimEid:X} ghost={(victim is byte v0 ? v0.ToString() : "?")} hp={health:F2} st={stamina:F2} unarmed={((flags & PlayerHitV8.FlagUnarmed) != 0 ? 1 : 0)} missile={((flags & PlayerHitV8.FlagMissile) != 0 ? 1 : 0)} session={On(_ffSession)}");
         bool duel = victim is byte dv && Wo226DuelPvpOpen(dv);   // WO-226 Phase 3: the pair's blows count whatever friendly fire is set to
+        if (!duel && victim is byte pv && Wo226DuelPeace(pv))
+        {
+            int k = Interlocked.Increment(ref _w226dPeaceDrops);
+            Console.WriteLine(line + $" result=dropped reason=duel-just-ended (the {Wo226DuelPeaceMs / 1000} s after a duel: its blows no longer count) [n={k}]");
+            return;
+        }
         bool ffOpen = _ffSession || duel;
         if (!ffOpen || victim is not byte vid || _wo121Stream is not Stream s || (health <= 0 && stamina <= 0))
         {

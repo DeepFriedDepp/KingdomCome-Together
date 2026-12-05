@@ -564,6 +564,7 @@ WORK_HOUR = float(os.environ.get('KCDMP_RIG_W226_WORK_HOUR', '10.0'))
 WORK_WATCH_S = float(os.environ.get('KCDMP_RIG_W226_WORK_WATCH_S', '75'))
 WORK_WAIT_S = float(os.environ.get('KCDMP_RIG_W226_WORK_WAIT_S', '45'))
 WORK_STEP_S = 2.0
+WORK_WANT_WAIT_S = float(os.environ.get('KCDMP_RIG_W226_WORK_WANT_WAIT_S', '300'))
 WORK_SETTLE_S = 5.0
 WORK_MAX = int(os.environ.get('KCDMP_RIG_W226_WORK_MAX', '6'))
 NOT_WORK = ('ingameDialogPose', 'waiting_', 'Leaning', 'LookingAround', 'guard', 'animal_', 'horse_', 'dog_', 'seller', 'bartender_talk', 'Pillory', 'Beggar',
@@ -614,6 +615,12 @@ def watch_rows(c, off, npc):
     return out
 
 
+def _loop(n):
+    """a loop's own variation (X_VAR, XVAR: the animation's pick among its takes) is that loop"""
+    if n and n.endswith('VAR'): n = n[:-3].rstrip('_')
+    return n
+
+
 def pair_rows(host, copy, settle_s=WORK_SETTLE_S):
     """each of the copy's rows against what its host NPC did in the <settle_s> seconds before it (the bar's "within 5 s")"""
     rows = []
@@ -631,7 +638,7 @@ def pair_rows(host, copy, settle_s=WORK_SETTLE_S):
         apart = round(((cur['pos'][0] - c['pos'][0]) ** 2 + (cur['pos'][1] - c['pos'][1]) ** 2) ** 0.5, 2)
         rows.append({'t': round(c['t'] - t0, 1), 'host_work': cur['own'] if is_work else None, 'host_fb': cur['fb'], 'copy_fb': c['fb'], 'copy_own': c['own'],
                      'brain': c['brain'], 'host_hands': cur['hands'], 'copy_hands': c['hands'], 'apart_m': apart,
-                     'shown': c['fb'] in set(h['fb'] for h in win),
+                     'shown': _loop(c['fb']) in set(_loop(h['fb']) for h in win),
                      'own_same': c['own'] != '-' and c['own'] in works and c['obj'] in set(h['obj'] for h in win if h['own'] == c['own']),
                      'host_holds': holds, 'counts_hands': holds or empty, 'prop_same': c['hands'] in set(h['hands'] for h in win)})
     return rows
@@ -648,6 +655,7 @@ def work(r):
         a0 = r.b.size(r.b.nlog)
         for npc in WORK_NPCS:
             if done >= WORK_MAX: break
+            npc, _, want = npc.partition(':')                                   # name:work = wait (longer) for that work of its day
             q = S.pos_of(r.a, npc)
             if not q: out['places'][npc] = {'skipped': 'not in the host game'}; continue
             r.a.lua(scen222.PLACE_NEAR % (npc, 5.0, 2.0)); time.sleep(4)
@@ -655,14 +663,14 @@ def work(r):
             time.sleep(6)
             for c in (r.a, r.b): c.keep_up()
             t0, seen, wname = time.time(), None, None
-            while time.time() - t0 < WORK_WAIT_S:
+            while time.time() - t0 < (WORK_WANT_WAIT_S if want else WORK_WAIT_S):
                 h = _read(r.a, npc)
                 w = h['own'] if h['own'] and h['own'] != '-' and not h['own'].startswith(NOT_WORK) else None
-                if w and w == seen: wname = w; break
+                if w and w == seen and (not want or w == want): wname = w; break
                 seen = w
                 time.sleep(3)
             if not wname:
-                out['places'][npc] = {'skipped': 'no work at an object in %d s (its own state: %s)' % (WORK_WAIT_S, seen)}
+                out['places'][npc] = {'skipped': 'no %s in %d s (its own state: %s)' % (want or 'work at an object', WORK_WANT_WAIT_S if want else WORK_WAIT_S, seen)}
                 rig.say('  work', npc, out['places'][npc])
                 for c in (r.a, r.b): c.stop_keep()
                 continue
@@ -679,8 +687,12 @@ def work(r):
                     hands_seen.append({'t': round(time.time() - t1, 1), 'host': hands_of(r.a, npc), 'copy': hands_of(r.b, npc)})   # the game's own GetItemInHand
                 time.sleep(max(0.0, 4.0 - (time.time() - ts)))
             time.sleep(1.5)
-            for c in (r.a, r.b): c.stop_keep()
             hrows, crows = watch_rows(r.a, offs[0], npc), watch_rows(r.b, offs[1], npc)
+            # the picture for the findings, after the measured rows: both viewers on one clear spot 3-8 m off, facing the workplace
+            # (the two frames above are taken where the players stand: a wall, as often as not)
+            try: frames.append(scen217.frame_pair(r, 'w226-work-%s-view' % npc, npc, move=True))
+            except Exception as ex: frames.append({'frame_err': str(ex)})
+            for c in (r.a, r.b): c.stop_keep()
             rows = pair_rows(hrows, crows)
             counted = [x for x in rows if x['host_work']]
             works = sorted(set(x['host_work'] for x in counted))
@@ -827,7 +839,7 @@ DUEL_N = int(os.environ.get('KCDMP_RIG_W226_DUELS', '20'))
 DUEL_S = float(os.environ.get('KCDMP_RIG_W226_DUEL_S', '150'))
 DUEL_HP = {'sword': float(os.environ.get('KCDMP_RIG_W226_DUEL_HP', '35')), 'fist': float(os.environ.get('KCDMP_RIG_W226_DUEL_FIST_HP', '12'))}
 DUEL_BLOCKS = int(os.environ.get('KCDMP_RIG_W226_DUEL_BLOCKS', '3'))
-DUEL_EXTRAS = [x for x in os.environ.get('KCDMP_RIG_W226_DUEL_EXTRAS', 'yield-host,yield-joiner,apart,npc,town,reload').split(',') if x]
+DUEL_EXTRAS = [x for x in os.environ.get('KCDMP_RIG_W226_DUEL_EXTRAS', 'yield-host,yield-joiner,apart,ffoff,npc,town,reload').split(',') if x]
 DUEL_FRAMES = os.environ.get('KCDMP_RIG_W226_DUEL_FRAMES', '1') == '1'
 
 VIT_Q = ('local s = player.soul; local h, st, d, u, pe, w = -1, -1, false, false, false, false; '
@@ -1082,6 +1094,7 @@ def one_duel(r, label, winner, weapon, challenger, mode='knockout', blocks=DUEL_
     if mode == 'hold':
         row['swings'] = sw
         return row
+    stop.set()                                                               # at once: c24 d00 swung on through the frames, 15 s
     if end and end.group(1) == 'knockout' and 'knockout' in frames:
         knock_frame = pair_frames(r, '%s-knockout' % label)
         time.sleep(1.5); row['frame_knockout_later'] = pair_frames(r, '%s-knockout-later' % label)   # the loser lying (c22: the first is the instant of the blow)
@@ -1221,6 +1234,14 @@ def duels(r, n=DUEL_N):
                     row['ok'] = bool(e.get('host') and e.get('joiner') and e['host']['reason'] == e['joiner']['reason'] == 'fight' and e['host']['loser'] == e['joiner']['loser'] == 'none')
                     for c in (r.a, r.b): c.stop_keep()
                 else: row = {'label': ex, 'mode': 'npc', 'fail': 'no bandit found'}
+            elif ex == 'ffoff':                                                 # "works whatever the friendly-fire setting is"
+                r.a.lua('KCD2MP_Wo121SetFriendlyFire("off")'); time.sleep(6)
+                row = one_duel(r, ex, 'host', 'sword', 'joiner', 'knockout')
+                r.a.lua('KCD2MP_Wo121SetFriendlyFire("on")'); time.sleep(4)
+                e = row.get('end') or {}
+                bc = row.get('blow_counts') or {}
+                row['ok'] = bool(e.get('host') and e.get('joiner') and e['host']['reason'] == e['joiner']['reason'] == 'knockout' and bc.get('judged', 0) > 0
+                                 and bc.get('judged') == bc.get('same_both') and row.get('health_as_before') and row.get('deaths', 0) == 0)
             elif ex == 'town':
                 t = r.a.ask(S.FIND_INN % os.environ.get('KCDMP_RIG_INN', 'ttkc_woman_2'), 'W207I', 6)
                 if t and t != 'none':
@@ -1288,6 +1309,161 @@ def duel_link(r):
         a, b = row['after'], row['before']
         ok = (bool(cut) and all(ends[k] and ends[k]['loser'] == 'none' for k in ends) and all(a[k] and b[k] and abs(a[k]['hp'] - b[k]['hp']) <= 2.0 and a[k]['phase'] == 'idle' for k in ('host', 'joiner')))
         return ok, 'called off on both, nobody lost' if ok else 'not called off cleanly', row
+    return fn
+
+
+# ---------------------------------------------------------------- Phase 3: the moves between the two players in a duel (measures)
+# One duel a side held open (both topped up before every exchange; send-only keys to the bench's own windows):
+#   chain    the attacker's three clicks 0.7 s apart, four rounds: every swing a claim, judged, the same on both screens?
+#   perfect  the defender's short block (180 ms) pressed <lead> ms after the attacker's click, each lead PB_REPS times, and his own
+#            click 260 ms after it (the riposte): which leads the defender's game calls a perfect block; is his riposte judged?
+#   clinch   the attacker locks on and walks into the defender (the game's clinch starts by itself when two fighters in guard meet):
+#            which bodies each game shows in a clinch (the DLL's W224-STATE lines), a clinch move, apart again
+MOVES = [x for x in os.environ.get('KCDMP_RIG_W226_MOVES', 'chain,perfect,clinch').split(',') if x]
+PB_LEADS = [int(x) for x in os.environ.get('KCDMP_RIG_W226_PB_LEADS', '200,400,600,800,1000').split(',') if x]
+PB_REPS = int(os.environ.get('KCDMP_RIG_W226_PB_REPS', '3'))
+CLINCH_N = int(os.environ.get('KCDMP_RIG_W226_CLINCH_N', '6'))
+MOVES_WHO = [x for x in os.environ.get('KCDMP_RIG_W226_MOVES_WHO', 'host,joiner').split(',') if x]
+CLINCH_RE = re.compile(r'W224-STATE (\S+) (in a clinch: master=(\d) guard_type=(-?\d+) opponent=(\S+)|out of the clinch after (\d+) ms)')
+REACT_TOKENS = ('AvatarHit', 'WO165-REPLAY seq=', 'WO178-REACT', 'W222-FLINCH', 'WO222-FLINCH', 'flinch')
+
+
+def moves_side(r, who):
+    import scen222
+    S = __import__('scenarios')
+    sys.path.insert(0, os.path.join(rig.REPO, 'tools', 'dev-input'))
+    import game_input
+    att, dfn = (r.a, r.b) if who == 'host' else (r.b, r.a)
+    row = one_duel(r, 'moves-' + who, who, 'sword', who, mode='hold')
+    out = {'id': row.get('id'), 'start_after_yes_ms': row.get('start_after_yes_ms'), 'before': row.get('before')}
+    if row.get('fail'): out['fail'] = row['fail']; return out
+    ga = game_input.Game('w226-moves-%s-att' % who); ga.pids = {S.rec_of(att)['pid']}
+    gd = game_input.Game('w226-moves-%s-def' % who); gd.pids = {S.rec_of(dfn)['pid']}
+    gap = DUEL_GAPS.get('sword', DUEL_GAP)
+
+    def ready():
+        for c in (att, dfn): c.lua(SET_ME % (100.0, 100.0))
+        pa, pd = att.pos(), dfn.pos()
+        if pa and pd and ((pa[0] - pd[0]) ** 2 + (pa[1] - pd[1]) ** 2) ** 0.5 > gap + 0.3: face_pair(att, dfn, gap)
+        v = vit(att)
+        return bool(v) and v['phase'] == 'running'
+
+    def blows(c_att, c_def, m_att, m_def):
+        return [{k: b[k] for k in ('n', 'def', 'att', 'same', 'how', 'hp')} for b in blows_of(duel_rows(c_att, m_att['a']), duel_rows(c_def, m_def['a']), [])]
+
+    def exchange(clicks=1, click_gap=0.7, block=None, riposte=False):
+        """the attacker's click(s); block = (lead_ms, hold_ms) of the defender's right button after the first click"""
+        e = {'clicks': 0}
+        if not ready(): e['err'] = 'the duel is not running'; return e
+        ma, mb = att.mark(), dfn.mark()
+        if not S.put_front(att): e['err'] = 'the attacker\'s window is not in front'; return e
+        time.sleep(0.3)
+        try:
+            t0 = tick(); ga.click('left', 90); e['clicks'] = 1
+            if block:
+                lead, hold = block
+                if fast_front(dfn):
+                    w = lead / 1000.0 - (tick() - t0) / 1000.0
+                    if w > 0: time.sleep(w)
+                    tb = tick(); gd.click('right', hold); e['block_ms'] = [tb - t0, tick() - t0]
+                    if riposte:
+                        time.sleep(0.26); e['riposte_ms'] = tick() - t0; gd.click('left', 90)
+                else: e['err'] = 'the defender\'s window did not come to the front'
+            else:
+                for _ in range(clicks - 1):
+                    time.sleep(click_gap); ga.click('left', 90); e['clicks'] += 1
+        except game_input.NotFocused:
+            e['err'] = 'not focused'
+            for g in (ga, gd):
+                try: g.release_all()
+                except game_input.NotFocused: pass
+        time.sleep(3.4)                                                         # the last verdict's way back
+        e['blows'] = blows(att, dfn, ma, mb)
+        if riposte: e['riposte_blows'] = blows(dfn, att, mb, ma)
+        e['react'] = {k: {tok: sum(1 for l in c.lines(c.nlog, m['n']) if tok in l) for tok in REACT_TOKENS}
+                      for c, m, k in ((att, ma, 'attacker'), (dfn, mb, 'defender'))}
+        e['swing_lines'] = [l.strip()[-170:] for l in att.lines(att.nlog, ma['n']) if 'W222-SWING' in l][-3:]
+        return e
+
+    try:
+        if 'chain' in MOVES:
+            out['chain'] = [exchange(clicks=3) for _ in range(4)]
+            c = out['chain']
+            out['chain_sum'] = {'clicks': sum(x['clicks'] for x in c), 'judged': sum(len([b for b in x.get('blows', []) if b['def']]) for x in c),
+                                'same_both': sum(len([b for b in x.get('blows', []) if b['same']]) for x in c)}
+            rig.say('  moves', who, 'chain', out['chain_sum'])
+        if 'perfect' in MOVES:
+            out['perfect'] = []
+            for lead in PB_LEADS:
+                for _ in range(PB_REPS):
+                    e = exchange(block=(lead, 180), riposte=True); e['lead'] = lead
+                    out['perfect'].append(e)
+            by = {}
+            for e in out['perfect']:
+                v = [b['def'] for b in e.get('blows', []) if b['def']]
+                d = by.setdefault(e['lead'], {'n': 0, 'verdicts': {}, 'same_both': 0, 'ripostes_judged': 0, 'block_ms': []})
+                d['n'] += 1
+                for x in v: d['verdicts'][x] = d['verdicts'].get(x, 0) + 1
+                d['same_both'] += sum(1 for b in e.get('blows', []) if b['same'])
+                d['ripostes_judged'] += sum(1 for b in e.get('riposte_blows', []) if b['def'])
+                if e.get('block_ms'): d['block_ms'].append(e['block_ms'][0])
+            out['perfect_sum'] = by
+            rig.say('  moves', who, 'perfect', by)
+        if 'clinch' in MOVES:
+            out['clinch'] = []
+            for c in (att, dfn): c.lua(scen222.DRAW)
+            time.sleep(2.0)
+            for k in range(CLINCH_N):
+                e = {}
+                if not ready(): e['err'] = 'the duel is not running'; out['clinch'].append(e); break
+                face_pair(att, dfn, 2.2)
+                ma, mb = att.mark(), dfn.mark()
+                if not S.put_front(att): e['err'] = 'not in front'; out['clinch'].append(e); continue
+                try:
+                    if k % 3 == 0: ga.tap('tab', 80)
+                    ga.tap('w', 1300)
+                    time.sleep(0.9)
+                    if k < 2: e['frame'] = pair_frames(r, 'moves-%s-clinch-%d' % (who, k + 1))
+                    ga.click('left', 90)
+                    time.sleep(1.2)
+                    ga.tap('s', 900)
+                except game_input.NotFocused:
+                    e['err'] = 'not focused'
+                    try: ga.release_all()
+                    except game_input.NotFocused: pass
+                time.sleep(2.5)
+                for c, m, key in ((att, ma, 'attacker_game'), (dfn, mb, 'defender_game')):
+                    e[key] = [mm.group(0)[10:110] for l in c.lines(c.nlog, m['n']) for mm in [CLINCH_RE.search(l)] if mm]
+                e['blows'] = blows(att, dfn, ma, mb)
+                out['clinch'].append(e)
+            cl = out['clinch']
+            out['clinch_sum'] = {'rounds': len(cl), 'attacker_game_showed_one': sum(1 for e in cl if any(' in a clinch' in x for x in e.get('attacker_game', []))),
+                                 'defender_game_showed_one': sum(1 for e in cl if any(' in a clinch' in x for x in e.get('defender_game', []))),
+                                 'both': sum(1 for e in cl if any(' in a clinch' in x for x in e.get('attacker_game', [])) and any(' in a clinch' in x for x in e.get('defender_game', [])))}
+            rig.say('  moves', who, 'clinch', out['clinch_sum'])
+    finally:
+        for g in (ga, gd):
+            try: g.release_all()
+            except BaseException: pass
+    # the bench's own way out: the attacker yields
+    v = vit(att)
+    out['phase_at_end'] = v and v['phase']
+    att.lua('KCD2MP_W226DuelYield()')
+    time.sleep(10)
+    out['after'] = {'host': vit(r.a), 'joiner': vit(r.b)}
+    out['deaths'] = sum(1 for k in ('host', 'joiner') if out['after'][k] and out['after'][k]['dead'])
+    out['opponent_lines'] = [t[:150] for t, _ in duel_rows(att, 0) if t.startswith('opponent id=%s' % out['id'])][-3:]
+    return out
+
+
+def moves(r):
+    def fn():
+        out = {'quiet': duel_quiet_place(r)}
+        for who in MOVES_WHO:
+            out[who] = moves_side(r, who)
+            time.sleep(6)
+        ok = all(not out[w].get('fail') for w in MOVES_WHO)
+        return ok, 'measured' if ok else 'a duel did not start', out
     return fn
 
 
@@ -1410,6 +1586,8 @@ def plans(r, name, args):
         return [('join', S.s_join(r)), ('day', scen217.daytime(r, 10.0)), ('duel-link', duel_link(r))]
     if name == 'w226pvp':
         return [('join', S.s_join(r)), ('day', scen217.daytime(r, 10.0)), ('pvp', pvp(r))]
+    if name == 'w226moves':        # Phase 3: chained swings, timed blocks and ripostes, the clinch, in a duel held open
+        return [('join', S.s_join(r)), ('day', scen217.daytime(r, 10.0)), ('moves', moves(r))]
     if name == 'w226work':
         return [('join', S.s_join(r)), ('day', scen217.daytime(r, WORK_HOUR)), ('work', work(r))]
     if name == 'w226probe':
@@ -1425,4 +1603,4 @@ def plans(r, name, args):
     return None
 
 
-CONTINUE_ON_FAIL = ('w226kill', 'w226horse', 'w226p1', 'w226sight', 'w226probe', 'w226work', 'w226pvp', 'w226duel', 'w226duellink', 'w226dice')
+CONTINUE_ON_FAIL = ('w226kill', 'w226horse', 'w226p1', 'w226sight', 'w226probe', 'w226work', 'w226pvp', 'w226duel', 'w226duellink', 'w226dice', 'w226moves')

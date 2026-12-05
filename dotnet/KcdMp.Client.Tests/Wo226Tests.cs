@@ -12,13 +12,14 @@ public class Wo226Tests
     [Fact]
     public void TheNativeNamesFollowTheDllsBits()
     {
-        Assert.Equal(8, W226Switch.NativeNames.Length);
+        Assert.Equal(9, W226Switch.NativeNames.Length);
         Assert.Equal("w226_seat_object", W226Switch.NativeNames[0]);
         Assert.Equal("w226_sched_quiet", W226Switch.NativeNames[2]);
         Assert.Equal("w226_work", W226Switch.NativeNames[5]);
         Assert.Equal("w226_pduel", W226Switch.NativeNames[6]);
         Assert.Equal("w226_camp", W226Switch.NativeNames[7]);
-        Assert.Equal((1u << 8) - 1, W226Switch.NativeBits(_ => true));
+        Assert.Equal("w226_seat_work", W226Switch.NativeNames[8]);
+        Assert.Equal((1u << 9) - 1, W226Switch.NativeBits(_ => true));
         Assert.Equal(0u, W226Switch.NativeBits(_ => false));
         Assert.Equal(1u << 5, W226Switch.NativeBits(n => n == "w226_work"));
     }

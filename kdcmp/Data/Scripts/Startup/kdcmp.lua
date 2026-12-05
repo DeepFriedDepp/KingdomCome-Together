@@ -37850,10 +37850,12 @@ do
         w226_work = "Phase 2: (joiner) a copy works at the object its host NPC works at, its tool in hand",
         w226_pduel = "Phase 3: duels between the two players (the host's world setting)",
         w226_camp = "field fix 1: (joiner) a seat or bed that does not exist in this game (a camp the host's game spawned) is never ordered: its copy is shown by the host's own animation",
+        w226_seat_work = "Phase 2: (joiner) a seated copy takes up the work its host NPC takes up on its seat (a doze, a meal) and puts it down with it",
         w226_fly = "field fix 6: (both) the game's debug flight is refused in a session (mp_allow_fly allows it)",
         w226_horses = "field fix 9: (joiner) a horse the host's game spawned (a caravan's) stands in here too",
         w226_swing_sight = "field fix 3: (joiner) a host NPC's swing is played on its copy only where this player can see it",
         w226_lane = "field fix 7: (joiner) the partner's world is never held up behind one slow answer",
+        w226_pduel_lock = "Phase 3: (both) in a duel your partner's figure is your opponent the game's own way (lock-on, combos, the clinch)",
     }
     W226.OFF_BY_DEFAULT = {}
     -- the mod file's own switches: what each one sets here
@@ -38203,9 +38205,14 @@ do
     function KCD2MP_W226DuelLoadLoc(path)
         path = tostring(path or "")
         if path ~= "Mods/kdcmp/Localization/kct_duel.xml" then mp_log("W226-PDUEL refused a path: " .. path); return false end
-        if D.loc then return true end
+        -- the line rides WO-203B's wrapper of the NPC classes' GetActions; that one is installed at this file's load (before the game's
+        -- entity classes exist: nothing wrapped) and at a partner's first conversation -- so, on the bench, a figure offered no challenge
+        -- in a session without a conversation [c24]. Installed here too: the agent calls this in a session, the classes are loaded.
+        if KCD2MP_W203InstallPrompt then pcall(KCD2MP_W203InstallPrompt) end
+        if D.loc then KCD2MP_EmitEvent("w226_dloc", "1"); return true end   -- the agent asks until it hears this
         local ok, err = pcall(System.LoadLocalizationXml, path)
         D.loc = ok
+        if ok then KCD2MP_EmitEvent("w226_dloc", "1") end
         mp_log("W226-PDUEL the challenge's text loaded ok=" .. tostring(ok) .. (ok and "" or (" " .. tostring(err))))
         return ok
     end

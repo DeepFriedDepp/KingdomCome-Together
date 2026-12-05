@@ -44,6 +44,16 @@ public partial class GameBridge
 
     private bool Wo226DuelRunning => _w226dPhase == W226DuelPhase.Running;
 
+    /// <summary>The peace after a duel (bench c24: the winner's swing in flight landed on the loser 14 s after the knockout as an ordinary
+    /// friendly-fire hit, 18 health): for this long after a duel between them ends, a blow of this player on that partner's figure is not
+    /// passed on -- the loser gets up, and both keep the health they were given back.</summary>
+    public const int Wo226DuelPeaceMs = 10_000;
+    private long _w226dEndedAt = long.MinValue / 2;
+    private byte _w226dEndedWith;
+    private int _w226dPeaceDrops;
+    private bool Wo226DuelPeace(byte ghost) =>
+        ghost == _w226dEndedWith && Environment.TickCount64 - Interlocked.Read(ref _w226dEndedAt) < Wo226DuelPeaceMs && W226On("w226_pduel");
+
     private byte Wo226DuelTarget(byte partner) => W137Host ? partner : Protocol.JoinTargetHost;
 
     private Task Wo226DuelSendAsync(byte partner, string verb, uint id, string a = "", string b = "") =>
@@ -59,6 +69,9 @@ public partial class GameBridge
     {
         switch (name)
         {
+            case "w226_dloc":   // the game has the challenge's text (the load is asked again until it says so)
+                if (!_w226dLocOk) { _w226dLocOk = true; Wo226DuelLog($"the challenge's text is loaded in the game (asked {_w226dLocAsks} time(s))"); }
+                return;
             case "w226_dask":
                 if (byte.TryParse(arg, NumberStyles.None, CultureInfo.InvariantCulture, out byte ghost)) Wo226DuelAsk(ghost);
                 else Wo226DuelLog($"ask refused: '{arg}'");
@@ -231,6 +244,7 @@ public partial class GameBridge
         }
         catch (Exception ex) { native = "failed: " + ex.Message; }
         native += " | " + await Wo226DuelSparAsync(partner, true);
+        _ = Wo226DuelLockLoopAsync(id, partner);
         _ = PushWo121ConfigAsync(_wo121Ct);   // the pair's blows count now
         Wo226DuelBlowsReset();
         Wo226DuelLog($"start id={id} role={(W137Host ? "host" : "joiner")} partner={partner} after_yes_ms={now - _w226dYesAt} native=\"{native}\"");
@@ -252,6 +266,34 @@ public partial class GameBridge
         Wo226DuelLog($"end asked id={id} reason={reason}");
         string verb = reason == Wo226DuelWire.Knockout ? Wo226DuelWire.Down : reason == Wo226DuelWire.Yielded ? Wo226DuelWire.Yield : Wo226DuelWire.Stop;
         _ = Wo226DuelSendAsync(partner, verb, id, reason);
+    }
+
+    /// <summary>The partner's figure as this player's opponent (the DLL's op 251 cmd 7), asked twice a second while this duel runs; one
+    /// read 3 s after its end says what the player's model holds then. The switch: w226_pduel_lock.</summary>
+    private async Task Wo226DuelLockLoopAsync(uint id, byte partner)
+    {
+        if (!W226On("w226_pduel_lock")) return;
+        byte[] name = Encoding.ASCII.GetBytes("kcd2mp_" + partner.ToString(CultureInfo.InvariantCulture));
+        var body = new byte[2 + name.Length];
+        body[0] = Protocol.Wo226DuelLock; body[1] = 1;
+        name.CopyTo(body, 2);
+        string last = "";
+        try
+        {
+            while (true)
+            {
+                lock (_w226dLock) { if (_w226dPhase != W226DuelPhase.Running || _w226dId != id) break; }
+                var r = await _combat.Wo163Async(Protocol.Wo226OpDuel, body);
+                string s = r is { Ok: true } rr ? Encoding.ASCII.GetString(rr.Payload) : "no answer from the DLL";
+                if (s != last) { last = s; Wo226DuelLog($"opponent id={id} {s}"); }
+                await Task.Delay(500);
+            }
+            await Task.Delay(3000);
+            body[1] = 0;
+            var e = await _combat.Wo163Async(Protocol.Wo226OpDuel, body);
+            Wo226DuelLog($"opponent id={id} 3 s after the end: {(e is { Ok: true } er ? Encoding.ASCII.GetString(er.Payload) : "no answer from the DLL")}");
+        }
+        catch (Exception ex) { Wo226DuelLog($"opponent id={id} failed: {ex.GetType().Name}: {ex.Message}"); }
     }
 
     /// <summary>The game's own sparring rule on the two fighters (the DLL's op 251 cmd 6), on for the duel and off at its end.</summary>
@@ -290,6 +332,7 @@ public partial class GameBridge
             if (was == W226DuelPhase.Idle) return;
             id = _w226dId; partner = _w226dPartner;
             _w226dPhase = W226DuelPhase.Idle;
+            if (was == W226DuelPhase.Running) { _w226dEndedWith = partner; Interlocked.Exchange(ref _w226dEndedAt, Environment.TickCount64); }
         }
         if (was != W226DuelPhase.Running)
         {
@@ -349,6 +392,9 @@ public partial class GameBridge
     private void Wo226DuelTick(long n)
     {
         long now = Environment.TickCount64;
+        // the challenge's text: the call at connect reached a joiner's game before it could take it (bench c29: the host's prompt had
+        // the line, the joiner's never) -- asked again every 10 s until the game says it has it
+        if (!_w226dLocOk && _w226dLocFile && n % 40 == 21 && _w226dLocAsks < 60) Wo226DuelAskLoc();
         W226DuelPhase ph = _w226dPhase;
         uint id = _w226dId; byte partner = _w226dPartner;
         if (ph == W226DuelPhase.AskedOut && now - _w226dAt > (Wo226DuelWire.AnswerSeconds + 2) * 1000L)
@@ -413,9 +459,18 @@ public partial class GameBridge
             Directory.CreateDirectory(dir);
             if (!File.Exists(file) || File.ReadAllText(file) != Wo226DuelText.LocXml)
                 File.WriteAllText(file, Wo226DuelText.LocXml, new UTF8Encoding(false));
-            _ = ExecLuaAsync($"if KCD2MP_W226DuelLoadLoc then KCD2MP_W226DuelLoadLoc(\"Mods/kdcmp/Localization/{Wo226DuelText.LocFileName}\") end");
+            _w226dLocFile = true; _w226dLocOk = false; _w226dLocAsks = 0;
+            Wo226DuelAskLoc();
         }
         catch (Exception ex) { Console.WriteLine($"W226-PDUEL the challenge's text file was not written ({ex.GetType().Name}): the challenge is in the mod menu and the console only"); }
+    }
+
+    private volatile bool _w226dLocOk, _w226dLocFile;
+    private int _w226dLocAsks;
+    private void Wo226DuelAskLoc()
+    {
+        _w226dLocAsks++;
+        _ = ExecLuaAsync($"if KCD2MP_W226DuelLoadLoc then KCD2MP_W226DuelLoadLoc(\"Mods/kdcmp/Localization/{Wo226DuelText.LocFileName}\") end");
     }
 
     private string Wo226DuelStats() =>

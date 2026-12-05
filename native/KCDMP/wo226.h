@@ -27,7 +27,8 @@ constexpr uint32_t kBitKill = 1u << 4;         // field fix 8: the joiner's kill
 constexpr uint32_t kBitWork = 1u << 5;         // Phase 2: a copy works at the object its host NPC works at (the carry-out rule, extended)
 constexpr uint32_t kBitPduel = 1u << 6;        // Phase 3: duels between the two players
 constexpr uint32_t kBitCamp = 1u << 7;         // field fix 1: a seat or bed that does not exist in this game is never ordered (a camp the host's game spawned)
-constexpr uint32_t kBitsAll = (1u << 8) - 1;
+constexpr uint32_t kBitSeatWork = 1u << 8;     // Phase 2: a seated copy takes up (and puts down) the work its host NPC takes up on its seat: a doze, a meal
+constexpr uint32_t kBitsAll = (1u << 9) - 1;
 constexpr uint32_t kBitsDefault = kBitsAll;
 
 uint8_t role();            // 0 none, 1 the host, 2 a joiner in the host's world

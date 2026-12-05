@@ -229,7 +229,18 @@ public partial class GameBridge
             switch (kind)
             {
                 case Protocol.ExtraKindHands:
-                    if (Wo216Lined(r.Name)) { Interlocked.Increment(ref _w216HandRowsRetired); break; }   // WO-216 C: the line brings its hands
+                    if (Wo216Lined(r.Name))   // WO-216 C: the line brings its hands
+                    {
+                        // WO-226 Phase 2: ...and where it does not (the smith's hammer: his host NPC's rows named it at every forging,
+                        // his copy's wanted hands never did), the row is the host's word too -- given, and the difference said
+                        string rowKey = Convert.ToHexString(r.Left) + Convert.ToHexString(r.Right);
+                        bool same = _w216LineHands.TryGetValue(r.Name, out var lineKey) && lineKey == rowKey;
+                        if (same || !W226On("w226_work")) { Interlocked.Increment(ref _w216HandRowsRetired); break; }
+                        int k = Interlocked.Increment(ref _w226HandRowsGiven);
+                        if (k <= 40 || k % 500 == 0)
+                            Console.WriteLine($"MP-W226 {r.Name}: its host NPC's hand row ({ExtraRow.ClassText(r.Left)} / {ExtraRow.ClassText(r.Right)}) is not what its line said last ({(lineKey is null ? "nothing" : lineKey[..8] + " / " + lineKey[32..40])}) -- the row is given [n={k}]");
+                        _w216LineHands[r.Name] = rowKey;
+                    }
                     _w143HostHands[r.Name] = r;
                     if (W141Active && _w143Hands) await Wo143ApplyHandsAsync(r);
                     await Wo167OnHostHandsAsync(r);   // WO-167 C2: the weapon in the host NPC's hand
@@ -262,6 +273,7 @@ public partial class GameBridge
 
     // WO-226 Phase 2: a tool row held back says so once a minute per body (a cook's scoop never reached her copy in three bench runs)
     private readonly ConcurrentDictionary<string, long> _w226HandsHeldAt = new(StringComparer.Ordinal);
+    private int _w226HandRowsGiven, _w226LineHandsSeen, _w226HandsNotTaken;
     private void W226HandsHeldNote(ExtraRow r, string why)
     {
         if (r.HandsEmpty) return;
@@ -277,7 +289,13 @@ public partial class GameBridge
         if (W151InFight(r.Name)) { Interlocked.Increment(ref _w151HandsHeld); W226HandsHeldNote(r, "it is in a fight"); return; }
         // WO-164 D1: a fleeing copy is given no tool (its weapon in hand on every placement was half of the field's tug-of-war)
         if (_w164FleeSince.ContainsKey(r.Name)) { Interlocked.Increment(ref _w151HandsHeld); W226HandsHeldNote(r, "its host NPC flees"); return; }
-        await _combat.Wo143HandsAsync(r.Name, r.Left, r.Right);
+        byte? took = await _combat.Wo143HandsAsync(r.Name, r.Left, r.Right);
+        if (took is not 0)   // WO-226 Phase 2 (a measure): a hands row the game did not take (no reply, or its reason)
+        {
+            int k = Interlocked.Increment(ref _w226HandsNotTaken);
+            if (k <= 40 || k % 500 == 0)
+                Console.WriteLine($"MP-W226 {r.Name}: its hands ({ExtraRow.ClassText(r.Left)} / {ExtraRow.ClassText(r.Right)}) were not taken by the game: {(took is null ? "no reply" : "reason " + took)} [n={k}]");
+        }
         // a temporary tool the copy no longer wants goes (once it is out of the hand: the mod checks)
         if (_w143Temps.TryGetValue(r.Name, out var set))
         {
