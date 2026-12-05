@@ -312,6 +312,7 @@ bool seated_work_name(const char* un) {
 constexpr int kMaxRework = 8;
 constexpr double kReworkTimeoutS = 6.0;
 std::unordered_map<std::string, int> g_seatRefused;   // main thread
+std::unordered_map<std::string, int> g_seatWorkTimedOut;   // a seated work's name -> orders of seat AND work that never seated a copy (main thread)
 std::atomic<uint32_t> c_reworks{0}, c_reworkPlaced{0}, c_reworkAsIs{0};
 struct WorkSeen { std::string name; double since = 0, checkAt = -1e9; };
 std::unordered_map<uint32_t, WorkSeen> g_workSeen;      // eid -> the host NPC's work as last seen (its settle time; main thread)
@@ -350,7 +351,7 @@ bool host_in_loop(uint32_t eid) {
     return wo208::host_fullbody(eid, &c, &f) && c == wo208rules::kClsIdleState;
 }
 std::atomic<uint32_t> c_workOrders{0}, c_workPlaced{0}, c_workTools{0}, c_workAgain{0}, c_workEnded{0}, c_workTimeouts{0}, c_workApplies{0},
-                      c_workSeatOrders{0}, c_workNoPlan{0}, c_workToolsWaited{0};
+                      c_workSeatOrders{0}, c_workNoPlan{0}, c_workToolsWaited{0}, c_workSeatAlone{0};
 
 // one body's two orders without the work are enough (WO-226 c30: the smith's hammer came 8 s late twice a session while the second
 // failure of each of its works was being collected; a work wrongly marked is still shown by the host's animation, with its tool)
@@ -555,11 +556,12 @@ int work_status(char* out, int n) {
     return std::snprintf(out, static_cast<size_t>(n),
                          "work=%d orders=%u (again for a changed work or tool %u) own_state_holds_the_work=%u tools_alone=%u work_over=%u timeouts=%u "
                          "order_asks=%u seated_work_orders=%u waited_for_tools=%u awake_now=%d at_work_frozen_now=%d works_the_planner_gives_no_copy=%u [%s] "
-                         "seat_work=%d taken_up_or_put_down=%u carried=%u frozen_as_it_sat=%u | tool_orders_that_waited_for_the_loop=%u taken_to_its_place=%u",
+                         "seat_work=%d taken_up_or_put_down=%u carried=%u frozen_as_it_sat=%u | tool_orders_that_waited_for_the_loop=%u taken_to_its_place=%u "
+                         "seat_alone_after_a_refused_work=%u",
                          wo226::on(wo226::kBitWork) ? 1 : 0, c_workOrders.load(), c_workAgain.load(), c_workPlaced.load(), c_workTools.load(), c_workEnded.load(),
                          c_workTimeouts.load(), c_workApplies.load(), c_workSeatOrders.load(), c_workToolsWaited.load(), awake, frozen, c_workNoPlan.load(), np.c_str(),
                          wo226::on(wo226::kBitSeatWork) ? 1 : 0, c_reworks.load(), c_reworkPlaced.load(), c_reworkAsIs.load(), c_workTransitWaits.load(),
-                         c_workPlaces.load());
+                         c_workPlaces.load(), c_workSeatAlone.load());
 }
 const bool kRegWork = wo226::add_status("Phase 2 work", &work_status);
 } // namespace
@@ -689,7 +691,7 @@ void tick(double now) {
             o.wuid = w;
             if (wo226::on(wo226::kBitWork)) {   // WO-226 Phase 2: its host NPC works on that seat (a weaver's bench): the seat, the work and its tools in one order
                 char swn[64] = ""; uint64_t swo = 0; int sws = 0;
-                if (wo141::desired_work(nm, swn, sizeof swn, &swo, &sws) && sws > 0 && seated_work_name(swn)) { o.work = true; o.workName = swn; c_workSeatOrders.fetch_add(1, std::memory_order_relaxed); }
+                if (wo141::desired_work(nm, swn, sizeof swn, &swo, &sws) && sws > 0 && seated_work_name(swn) && !g_seatRefused.count(swn)) { o.work = true; o.workName = swn; c_workSeatOrders.fetch_add(1, std::memory_order_relaxed); }
             }
             // 1. a hidden local body on this machine that holds the object gives it up first
             if (ownObj != hostObj && wo216::release_hidden_holder(hostObj, eid)) c_released.fetch_add(1);
@@ -804,6 +806,21 @@ void tick(double now) {
                     }
                 } else o.loopSince = -1;
                 if (o.step == Step::Wake && o.loopSince < 0 && now - o.stepAt > (o.work ? kWorkTimeoutS : kWakeTimeoutS)) {   // never while its seat is being confirmed
+                    if (o.work && ownObj != o.obj) {
+                        // Phase 5's re-check: a work named BEFORE the copy sat and refused with its seat by this game's planner (the spindle:
+                        // "exec 0" four times) left the copy standing for the whole sitting -- 0.65.6 sat it with empty hands. So the
+                        // same wake goes on with the seat alone (WO-225's order, its own 8 s). Once seated, seat_work asks for the work
+                        // from the seat (one try of 6 s; a refusal there ends that work on a seat for the session); the second such
+                        // timeout of a work's name does the same here (a first one can be a tool that came late).
+                        const int tn = ++g_seatWorkTimedOut[o.workName];
+                        if (tn >= 2) ++g_seatRefused[o.workName];
+                        const uint32_t k = c_workSeatAlone.fetch_add(1, std::memory_order_relaxed) + 1;
+                        logf("W226-WORK npc=%s not seated after %.0f s with '%s' (%d orders; its own object %016llX, full body %s): the seat alone now%s "
+                             "[n=%u]", o.name.c_str(), kWorkTimeoutS, o.workName.c_str(), o.reapplied, static_cast<unsigned long long>(ownObj), fb,
+                             tn >= 2 ? "; that work is not ordered with a seat again this session" : "", k);
+                        o.work = false; o.workName.clear(); o.reapplied = 0; o.stepAt = now;
+                        break;
+                    }
                     c_timeouts.fetch_add(1);
                     {
                         float cp[3]{}, op[3]{};

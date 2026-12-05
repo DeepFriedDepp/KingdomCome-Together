@@ -73,8 +73,9 @@ or villager takes a side, and when it is over both of you have the health and st
 
 ### Performance
 
-Nothing in this build was found to cost frames: the mod's own share of a frame on our bench is 10.0 ms at the 95th percentile on
-the host (0.65.6: 10.9 ms) and 4.0 ms on the joiner.
+Nothing in this build was found to cost frames: on our bench the final build held the same frame rate as 0.65.6 in the same
+scenes. The mod's own share of a frame is 10.6–10.8 ms at the 95th percentile on the host (0.65.6 on the same day: 10.1–11.2 ms)
+and 5.0 ms on the joiner (0.65.6: 3.6 ms; the average is 2.4 ms on both).
 
 ## Known in this build
 
@@ -88,5 +89,7 @@ The full list is `docs/KNOWN-ISSUES.md`. The ones you are most likely to meet:
 - **The smith** carries his hammer to the fire and puts it away there a few seconds after the host's smith did, and can take the
   long way round between anvil and fire.
 - **A housekeeper at the spindle sits with empty hands**, and so does a scribe at his desk.
+- **A grab in a duel can show on the joiner's screen alone for a while** before the host's screen shows it (once on our bench,
+  by 17 seconds, of 38 clinches).
 - **The camp by the road:** people lying on the camp's own beds are still shown standing or lying on the ground on the joiner's
   screen (the camp's furniture exists only in the host's game).

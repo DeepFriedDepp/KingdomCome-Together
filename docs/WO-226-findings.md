@@ -22,6 +22,7 @@ Every new mechanism ships on, each with a console switch; `mp_w226_status` lists
 | `mp_w226_kill` | fix 8: local fights are the host's world setting | joiner |
 | `mp_w226_horses` | fix 9: a horse the host's game made stands in on the joiner | joiner |
 | `mp_w226_work` | Phase 2: a copy works at the object its host NPC works at, or holds its tool | joiner |
+| `mp_w226_seat_work` | Phase 2: a seated copy takes up and puts down what its host NPC takes up on the seat (a doze, a meal) | joiner |
 | `mp_w226_pduel` | Phase 3: duels between the two players ("Duels between players" in the mod menu) | both, the host's setting |
 | `mp_w226_pduel_lock`, `_pb`, `_clinch`, `_calm` | Phase 3's parts (5.3): the opponent lock, the perfect block by time, the one clinch, the watchers' mark | both; the watchers' mark on the host |
 
@@ -36,6 +37,14 @@ Hour 0 = 2026-12-03 21:40.
 | 2 — work at a prop | 12–22 | 11:30 (Dec 4) | 16:25 | the bar met (4.4); pushed |
 | 3 — duels between the two players | 22–34 | 16:25 | 06:33 (Dec 5) | every bar met (5.5), the town duel on its fourth staging; stopped by the maintainer from 18:57 to 00:02 (section 1); pushed |
 | 4 — the dice probe | 34–38 | read and written beside Phases 1–3; the two staged games 06:33–07:28 (Dec 5) | 07:40 | the answer in `docs/WO-226-dice-probe.md`: the game's table takes the partner's figure as the opponent, with named limits; nothing ships; pushed |
+| 5 — the re-checks, the pull requests | 38–42 | 07:34 (Dec 5), four hours ahead of its box | 14:55 | the first pair of runs found one regression of Phase 2's rule, fixed the same morning (7.1); every bar read on the build with the fix (7.2–7.5); the pull requests not merged at hour 38; pushed |
+| 6 — documents, gates, push | 42–48 | 14:55 (Dec 5) | about 15:40 (hour 42) | `VERSION` 0.66.0, the gates on the final tree, pushed; **no installer** (the maintainer's instruction, section 1) |
+
+**What was cut.** The installer, its signing and the official check on it: by the maintainer's instruction (section 8). The
+copies' lying at a road camp's bed (item 1) and local fights on by default (item 8) are written misses, not cuts (3.10). The
+pull requests' measurements were not due: none was merged (7.4). Nothing else of the order was left out; the pause took about
+five hours of Phase 3's box and Phase 1 ran 1 h 50 min over, both made up by Phase 4's reading having been done beside the
+earlier phases.
 
 ## 1. Conduct
 
@@ -66,6 +75,10 @@ Hour 0 = 2026-12-03 21:40.
   yard (the joiner's trespass on private ground was counted), the second took a guard 1.5 km away, the third stood the host 3 m
   from a guard with the bench save's weapon already drawn — the guard called for his arrest and attacked before the duel had
   begun (the game's own law on drawn weapons). The fourth keeps weapons away until the duel runs (5.5).
+- **A change after the first re-checks.** Phase 5's first two scoreboard runs showed a spinner and a scribe standing where 0.65.6
+  sat them: Phase 2's order for a seated work, when the work is named before the copy sits (7.1). It was changed that morning
+  (hour 35.5, before the hour-42 line), the re-checks were run again on the build with the change, and the two earlier runs are
+  kept in the tables marked "before the last change".
 - **Op numbers.** The first build registered WO-226's pipe ops on numbers a contributor's duel ops already hold; the switch word
   never reached the DLL in that build (run p1a-on). Moved to 248–251, and a failed registration now says so in the log.
 
@@ -361,7 +374,8 @@ What is not met, said plainly:
 - **The smith's place is 81–83 %.** The walk between the anvil and the fire has more than one take, and each game picks its own:
   the copy can walk the long way round while the host's smith walks straight, and arrive up to 2.4 m off. It is taken to the
   right place within about five seconds of the loop's start. Carrying the host's pick of the take in the stream was not built.
-- **A housekeeper at the spindle sits with empty hands** (0 % of 75 samples, both builds measured). The seat is ordered before the
+- **A housekeeper at the spindle sits with empty hands** (0 % of 75 samples, both builds measured; when her work is named
+  before her copy sits, the build of that day left the copy standing — found and changed in Phase 5, section 7.1). The seat is ordered before the
   host's NPC names the work; from the seat the planner refuses the spindle (and a scribe's writing, and a meal with a spoon), and
   the spindle's loop is one of the object loops that play nothing when installed from outside. Such a refusal now costs one try of
   6 s a session instead of three of 14 s at every sitting.
@@ -533,7 +547,8 @@ Accept?", F11 yes / F12 no, with its countdown); a clinch on both screens; the k
   went in: "could not start it" is told only after three of the partner's tries in a row failed (about 3 s), and when the host's
   game starts no clinch for 2.5 s while the joiner's game asks for one every frame, the joiner's own grab goes through (the host's
   game mirrors it with his figure leading; where its engine will not, the joiner keeps his). **In the twenty duels on the build
-  with these changes the stuck state did not come back — and so the second change was never exercised: it is unproven.** Why
+  with these changes the stuck state did not come back — and so the second change was not exercised there. It ran once in
+  Phase 5's moves run (7.3): the joiner's grab went through, and the host's screen showed that clinch 17 s late.** Why
   the engine refuses a clinch between two bodies in that state is not found.
 - **Fists at arm's length are one clinch after another.** At 0.6 m the game grabs by itself; every "punch" of the bench's fist
   duels was a strike out of a clinch. A fist fight between two players will feel like a wrestling match with pauses.
@@ -572,3 +587,267 @@ A probe: it measures, nothing ships. The whole of it is `docs/WO-226-dice-probe.
   own turn with a figure in it, and whether the figure's body sits. There is no script call to stop a game in this build; ending one
   from outside is an engine call.
 - **Size:** two to three work orders for a game at the game's own table; four or more for a table of the mod's own.
+
+
+## 7. Phase 5 — the re-checks, and the pull requests
+
+### 7.1 What the first pair of runs found, and the last change [bench]
+
+The re-checks began on the build Phase 3 and Phase 4 were pushed from. Its first two scoreboard runs read the seated and lying
+bodies on the host's own object **94.5 % and 95.0 %** of the time, under the control's 97.5 %. One body carried each shortfall: a
+housekeeper at her spindle in the first run (0 % of 204 samples; 62 % in the control), the scribe at his desk in the second (0 % of
+105). Both **stood** at their seat for the whole sitting where 0.65.6 sat them down with empty hands.
+
+Cause: Phase 2's order for a work done sitting is one order — the seat, the work and its tools. The joiner's game refuses the
+spindle and the scribe's writing with their seat (section 4.4); when the host's person had named the work **before** the copy sat,
+the order was asked four times, timed out after 14 s, and the seat was given up for that sitting. Phase 2's own scenes only met the
+other order of events (seated first, the work named after), where the copy sits and the refusal leaves it sitting.
+
+The change (the same switch, `mp_w226_work`): an order of seat and work that has not seated the copy in 14 s goes on, in the same
+wake, as **the seat alone** — 0.65.6's order. Once seated, the work is asked from the seat once (the rule Phase 2 already has; a
+refusal there ends that work on a seat for the session), and a work's second such timeout ends it for the session too. One audit
+row; no new engine call (the seat order is WO-225's).
+
+On the build with it (the build this work order ships; every number below is that build unless it says "before the last change"):
+seated and lying on the same object **97.8 %** and **99.8 %** in the two scoreboard runs, 99.5 % in the night scene (7.3). The
+rule ran five times in those three runs (the spinner, the scribe, a housekeeper at the cream, two people at a meal): each copy sat
+down within the next 8 s, was asked for its work from the seat, and was left sitting when the game refused it.
+
+### 7.2 The scoreboards [bench]
+
+The scoreboard's own plan and settings (the smithy, the village, the tavern at night; low settings on both copies), one run after
+another on one bench: the control is 0.65.6 as found (`main` before this work order).
+
+| run | build | place | thing | slide | pulls | flips | lane99 | cost95 (host) | the host held | the joiner held |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ctl0 (Dec 3) | control | 91.9 % | 80.3 % | 14 | 0.24 | 0.005 | 762 ms | 10.9 ms | 48 fps (lowest minute 26) | 77 fps (50) |
+| on-1 | before the last change | 93.1 % | 85.8 % | 11 | 0.10 | 0.016 | 852 ms | 10.6 ms | 44 fps (32) | 62 fps (50) |
+| ctl-1 | control | 95.4 % | 89.7 % | 12 | 0.06 | 0.000 | 831 ms | 10.1 ms | 46 fps (29) | 80 fps (53) |
+| on-2 | before the last change | 91.7 % | 89.4 % | 18 | 0.10 | 0.007 | 694 ms | 11.1 ms | 42 fps (27) | 63 fps (49) |
+| **on-3** | **shipped** | 91.6 % | 87.0 % | 11 | 0.22 | 0.019 | 829 ms | 10.8 ms | 42 fps (30) | 63 fps (51) |
+| ctl-2 | control | 90.7 % | 79.7 % | 15 | 0.14 | 0.019 | 794 ms | 11.2 ms | 40 fps (27) | 60 fps (48) |
+| **on-4** | **shipped** | 91.7 % | 86.2 % | 14 | 0.18 | 0.043 | 848 ms | 10.6 ms | 49 fps (27) | 77 fps (50) |
+
+Seated and lying:
+
+| run | build | same object (day / night) | within 0.5 m | sit-downs within 3 s | seat orders given again | given up | leaks |
+|---|---|---|---|---|---|---|---|
+| ctl0 | control | 97.5 % | 99.4 % | 18 of 20 | 39.3 % | 19 | 0 |
+| on-1 | before the last change | 94.5 % (93.2 / 97.6) | 99.7 % | 41 of 43 | 9.8 % | 4 | 0 |
+| ctl-1 | control | 97.5 % (day only: nobody was in its tavern) | 100.0 % | 8 of 8 | 56.3 % | 0 | 0 |
+| on-2 | before the last change | 95.0 % (95.2 / 94.8) | 98.2 % | 49 of 51 | 5.5 % | 8 | 0 (one walk-off, frozen at once) |
+| **on-3** | **shipped** | **97.8 %** (97.6 / 98.2) | 99.3 % | 52 of 57 | 7.9 % | 3 | 0 |
+| ctl-2 | control | 96.3 % (96.2 / 96.3) | 99.3 % | 48 of 52 | 53.0 % | 4 | 0 (one walk-off, frozen at once) |
+| **on-4** | **shipped** | **99.8 %** (day only: nobody was in its tavern) | 99.9 % | 17 of 18 | 5.2 % | 0 | 0 (one walk-off, frozen at once) |
+
+The runs are not alike, and two things of the bench decide most of the spread:
+
+- **The tavern.** The scene goes where the innkeeper is; in three of the seven runs nobody else was there (ctl0, ctl-1, on-4:
+  5 to 63 windows against 680–990), in the other four it held 10–16 guests. A run without the tavern's guests reads a higher
+  place, fewer pulls and a faster joiner (77–80 fps against 60–63).
+- **The alarm.** The bench save's player is wanted. In six of the seven runs a guard came for him in the village and the
+  villagers ran (a fight on a player was ended at 25 to 131 of about 210 checks); in ctl-1 nobody came (0 of 204). Every "flip"
+  read in these runs is a villager or a guard running in that alarm whom the game put back (WO-221's rule for a body the engine
+  holds): 0 windows in ctl-1, 1 in ctl0, 6 in ctl-2; 4, 2, 5 and 7 on the runs of this work order's builds.
+
+Scene by scene (place within 0.5 m / the same activity):
+
+| run | build | the smithy | the village | the tavern | the alarm (village, host) |
+|---|---|---|---|---|---|
+| ctl0 | control | 94.5 / 80.3 | 90.5 / 80.3 | empty | 131 of 222 |
+| ctl-1 | control | 92.5 / 84.0 | 97.0 / 92.9 | empty | 0 of 204 |
+| ctl-2 | control | 90.5 / 84.6 | 91.1 / 76.7 | 90.4 / 78.5 | 78 of 204 |
+| on-1 | before the last change | 95.3 / 89.8 | 93.2 / 82.0 | 90.6 / 89.0 | 25 of 206 |
+| on-2 | before the last change | 96.2 / 91.4 | 91.2 / 84.6 | 87.8 / 93.6 | 104 of 222 |
+| **on-3** | **shipped** | 97.2 / 88.4 | 91.1 / 86.6 | 86.8 / 86.5 | 34 of 200 |
+| **on-4** | **shipped** | 96.4 / 89.4 | 88.1 / 83.6 | empty | 77 of 222 |
+
+Against the order's bar ("place, pulls, flips, works not worse; seated and lying at least the control's"):
+
+- **Place: not worse.** 91.6 and 91.7 % shipped against 90.7, 91.9 and 95.4 % (the 95.4 % is the run with neither the tavern's
+  guests nor the alarm). In the smithy, the one scene alike in every run, the shipped build reads 96–97 % against 90–95 %.
+- **The same activity: better.** 86–87 % shipped against 80, 80 and 90 % (smithy 88–89 % against 80–85 %): the tools of Phase 2.
+- **Pulls: level.** 0.18 and 0.22 a body-minute against 0.06, 0.14 and 0.24; they follow the alarm (in the village 29 and 44
+  windows shipped, 3, 22 and 41 on the controls).
+- **Flips: not shown worse, and not shown level.** 0.019 and 0.043 shipped against 0.000, 0.005 and 0.019. The 0.043 is seven
+  windows of a run whose tavern was empty (fewer body-minutes under the same count); the control's run with the alarm and a full
+  tavern has six. Every window traced is the alarm's (above). Over the four runs of this work order's builds the village had
+  2–7 such windows, over the three controls 0–4: with one alarm-free control in three, the bench does not separate them. It is in
+  Known Issues as it reads.
+- **Seated and lying: at least the control's**, after the last change: 97.8 and 99.8 % on the same object against 96.3, 97.5
+  and 97.5 %; within half a metre 99.3–99.9 % against 99.3–100 %. Seat orders given again 5–8 % against 39–56 %.
+- **Works**: 7.5.
+- **The frame rate: level.** The joiner (the window in front, the comparable reading) held 63 fps on the shipped run with a full
+  tavern against the control's 60, and 77 against 77 and 80 with an empty one; per scene 83–85 fps in the smithy and 49–56 in the
+  village on every run. The host's reading (42–49 against 40–48) is the bench's unfocused window, as in WO-225. Our own
+  main-thread time: the host's 95th percentile 10.6–10.8 ms against 10.1–11.2; the joiner's mean 2.4 ms on both builds with a
+  full tavern, its 95th percentile 5.0 ms against 3.6 (the woken copies' orders).
+- **One read fault, caught, on the host of on-4** (32 counts at one site during the join's save): WO-189's guarded search for the
+  game's profile manager, older code, seen in 9 of this work order's 69 runs and in WO-225's. Nothing of this work order's faulted
+  in any run.
+
+### 7.3 The scenes [bench]
+
+Each on the shipped build, its own session, the armed joiner where the scene fights.
+
+| scene | measure | this build | the bar or the earlier reading |
+|---|---|---|---|
+| the defence scene (two bandits on the joiner, WO-222) | NPC blows on the joiner judged by his own game | **56 of 56**, no guess of the host's; his verdict back at the host after 156 ms (median), 375 ms (95th) | ≤ 1 % guesses (WO-224) |
+| the reference scene (clean hits make the enemy flinch, WO-222) | the joiner's clean hits the enemy reacts to | **5 of 5** (the host's own 6 of 7); the host's reactions shown on the copies 14 of 14 | 41 of 47 (87 %) and 84 of 84 (WO-224's finals) |
+| the two-player camp (WO-223) | each player has an enemy on him within 5 s | **1 fight of 1**; 17 of 17 blows on the joiner judged by his own game | 5 of 5 fights (WO-224's finals) |
+| the grab drill (the host, 20 grabs, WO-224) | shown on the partner's screen within 1.5 s | **19 of 20**; none left on one screen over 1 s | 18 of 20; none stuck |
+| the chains (one bandit on a standing joiner, WO-224) | the copy plays the host's row | **88 %** of 51 plain attacks (the same guard side 100 %, the same attack zone 94 %); 56 of 57 blows judged by his own game, 1 guess (1.8 %); 38 chain inputs made by the copy, none dropped | 76–86 % the same row; guesses ≤ 1 % |
+| the duel's moves (5.4), each player the attacker in turn | the same verdict on both screens; a clinch on both screens | **51 of 51** judged blows the same (chains at 0.9 m 13 of 13, swings from 1.6 m 15 of 15, timed blocks 20 of 20, held blocks 3 of 3); **38 of 38 clinches on both screens** with matching roles, both at once for 807 of 827 s | 60 of 60 and 12 of 12 on the build of 5.4 |
+| seats and beds by night (the tavern at 21:00, a house of eleven sleepers at 23:30, WO-225) | the same seat or bed | **99.5 %** of 4,818 samples (within 0.5 m 99.9 %); sit-downs within 3 s 17 of 18; leaks 0 | 98.4 % (WO-225, Phase 2); at night ≥ 95 % |
+
+- **The chains' one guess** (1 of 57, over the 1 % bar by that one blow): the second swing of a chain whose copy started its swing
+  more than 400 ms after the host's row. WO-224's own finals read 0.8–2.1 % in its fight scenes.
+- **In the grab drill the joiner was grabbed twice by a bandit's copy of its own accord.** The host's world refused both and his
+  screen let go after 1.0 and 1.1 s — WO-224's rule for a grab the host's game does not have, at its limit of one second.
+- **The duel's clinches, read by time.** The drill's own counter read "0 of 6" and "4 of 6" in this run: its clinches began
+  before its counting window (the two were already at arm's length). Paired by their times in both games' logs: every one of the
+  host's 17 clinch spans and the joiner's 21 is on the other screen as well, the host's game leading by 0.1–0.2 s (1.1 s where
+  the joiner's game began it). **One stretch of 17 s was on the joiner's screen alone**: he grabbed again 0.2 s before a
+  strike ended the clinch before, the host's end word was older than his new clinch and was rightly not taken, and the host's
+  game started its half 17 s later. That is the 2.5 s rule of 5.6 at work for the first time on the bench — the joiner is not
+  stuck, and the host's screen is late. Three more stretches of 1.1–1.6 s on one screen. In Known Issues.
+- **The timed blocks on this build** (5.4's table again): raised 0.7 s after the click — hit ×3 with the host attacking, hit ×2
+  and one perfect block with the joiner attacking; 0.9 s — perfect block 2 of 3 and 3 of 3; 1.1 s — 3 of 3 and 1 of 1 judged;
+  1.3 s — 2 of 2 and 2 of 2 judged. Each judged one reads the same on both screens. Of the three held blocks one let a blow
+  through (a hit, read as a hit on both).
+- **The final tree's own build** (`VERSION` 0.66.0; the same code as the build above) ran one more session after its gates: two
+  duels and the town duel — 3 of 3 started within 3 s and ended with the same winner on both screens, 11 of 11 blows the same
+  verdict, no death, no crime line, nobody wanted, both at their health after.
+- No game of this work order's builds faulted or closed in any run of this phase (the control's joiner closed once, 7.5); every
+  run ended with the real saves' hashes unchanged.
+
+### 7.4 The pull requests
+
+**Not merged at hour 38.** At 11:47 on Dec 5 (hour 38.1) and again before the last push, `origin/main` held this work order's own
+commits on top of the commit it started from and nothing else: pull requests #12, #13 and #14 were open, none merged. Nothing of
+them was built or measured here.
+
+### 7.5 The works-at-all checks [bench]
+
+The scoreboard's ten works-at-all checks, one run each:
+
+| check | shipped | control |
+|---|---|---|
+| the join | yes | yes |
+| a talk to its choices | yes | yes |
+| a trade screen | **no** (no shop screen from two shopkeepers) | **no** (the same) |
+| a forced dialogue | yes | yes |
+| a loot take | yes | not reached |
+| a door use | yes, the same on both screens | yes |
+| a drop picked up by the other | 2 of 2 | 2 of 2 |
+| a knockdown and get-up | 2 of 2 falls shown, 2 get-ups | not reached |
+| a mount | yes | yes |
+| a sleep vote | yes | yes, then the joiner's game closed |
+| **in all** | **9 of 10** | **7 of 10** |
+
+- **Not worse.** Both builds miss the trade screen on this bench (its player is wanted; no shopkeeper opened a shop for him).
+- **The control's joiner closed** in the step after the sleep vote: an access violation in the game's own entity code on its main
+  thread, no mod code on the stack (the crash report is in the WO's notes). That is 0.65.6, and the kind Known Issues already
+  names ("the joiner's game can close now and then"); the shipped build's run went through the same steps without it. One run
+  each proves nothing about how often.
+
+
+## 8. The installer
+
+**Not built.** The order's Phase 6 asks for `tools/Build-Installer.ps1 -Version 0.66.0 -ReleaseCandidate`. The maintainer's
+instruction during the pause (section 1) was that no installer is built when this work order finishes, so that step, the signing and
+the official check on a payload were not run. There is no file name, size or hash to report. `VERSION` reads 0.66.0, the order's own
+string; the tree builds, and every offline gate passes on it (section 10). An installer of this commit is one command away when
+the maintainer wants it; the frame-rate note of section 7.2 and the open points of `docs/KNOWN-ISSUES.md` are what to read first.
+
+
+## 9. README status for 0.66.0 (for the maintainer to paste)
+
+`README.md` is the maintainer's and was not touched. The block below is WO-225's proposed block (section 8 of its findings) with
+this work order's changes; it replaces the README's release badge line, its "Where it's at" table and the "As of" line, and keeps
+the Known Issues link. The badge should change only when an installer of 0.66.0 is out: none was built here (section 8).
+
+The badge (line 11 of the README), for that day:
+
+```html
+<a href="https://github.com/DeepFriedDepp/KingdomCome-Together/releases/latest"><img alt="Latest release" src="https://img.shields.io/badge/latest%20release-v0.66.0-8a3324?style=flat-square"></a>
+```
+
+The table and the two lines under it:
+
+```markdown
+| Works well | Works, but rough | Not yet |
+|---|---|---|
+| Joining a friend's world with your own character, or a new one | Joining each other's conversations: you listen in and vote on answers, but the camera and keys can misbehave | Playing far apart (you are kept within about 650 m) |
+| Seeing each other: walking, riding, clothes, weapons | Walking villagers walk on their own feet on the partner's screen, but not always in the same place | Shared chests and shop stock (each player has their own) |
+| Villagers sit, eat and sleep on the same seat or bed on both screens | Duels between the two of you: swords work; a fist duel is one grab after another, and you see what your blow did about a second late | Road encounters matching on both screens |
+| Villagers at work hold their tools on both screens: the smith's hammer, the cook's spoon, the weaver's basket | A few works still show with empty hands (a spinner, a scribe, a meal with a spoon), and the smith's tool can lag behind | Stolen marks on shared items |
+| Fighting the same enemies: hits, flinches, knockdowns and deaths show for both | An enemy the joiner beats goes down wounded and needs the game's finishing blow, which takes a few seconds to show | The regular (non-Modding-Tools) game |
+| Enemies notice and fight both players | Grabs in fights: both of you are held and see it; the strike out of a grab is a plain one for the joiner | Dice against each other (the game's table can take your partner; not built) |
+| Shared quests: either of you can move a quest forward | Enemy combos play as the same chain on both screens; a finisher is sometimes a plain blow, and some blows on the joiner are still the host's call | |
+| Looting bodies and dropping items for each other | Cutscenes play for both, but one can leave the partner on a black screen for a while | |
+| Sleeping together, one shared clock | The joiner's game can close now and then | |
+| Crime: the host's guards judge both of you | Bows and crossbows: the shot shows, the draw and aim don't | |
+| A horse for each player; trading as the partner | Carts follow about a metre off; lip sync and voice chat are unpolished | |
+| Every build says whether it is official | | |
+
+<sub>As of release 0.66.0.</sub>
+
+The full, current list lives in **[Known issues](docs/KNOWN-ISSUES.md)**. What changed in each build is on the
+**[releases page](https://github.com/DeepFriedDepp/KingdomCome-Together/releases)**.
+```
+
+What backs each changed line (the others are carried over from WO-225's block and its backing, unchanged by this work order):
+
+| line | backed by |
+|---|---|
+| Villagers at work hold their tools | section 4.4: at five workplaces the same work on 98–100 % of samples and the right prop on 97–98 %, against 0 % with the switch off |
+| A few works still show with empty hands; the smith's tool can lag | section 4.4, "what is not met": the spindle, the scribe and the spoon are refused by the game's planner from a seat; the smith's prop alone is 77–88 % |
+| Duels between the two of you | section 5.5 (every bar met on the bench) and 5.6 (fists at arm's length are clinches; the verdict a second late). In "rough" and not in "works well" because no person has played one yet |
+| An enemy the joiner beats goes down wounded and needs the finishing blow | section 3.10, item 8: 10 of 10 and 9 of 9 dead on both screens with local fights off, 9 of the first ten by the finishing prompt, performed by the host's world in 4.5–5 s. It replaces "may stay down, alive"; it stays in "rough" until a field session says the same |
+| Dice against each other (not built) | section 6 and `docs/WO-226-dice-probe.md`: the game's own table takes the partner's figure as the opponent, with named limits; nothing ships. "Dice between players" leaves the "unpolished" line for that reason |
+
+
+## 10. The audit, the saves, the gates, the disk
+
+**Thread and lock audit.** Every engine call or read this work order added is one row of the audit in the WO's notes: 38 rows for
+what ships (the field fixes, work at a prop, the duels) and five research rows that run only when a bench probe asks. In short:
+
+- **Everything that enters an engine function does so on the game's main thread, at the DLL's own frame point** (the pipe's
+  dispatch and its tick), where the NPC-state calls of every earlier work order already run: the work order's seat and tool orders,
+  the duel's start, end, blow, sparring marks, lock and the walk for the watchers' mark.
+- **Two additions run on other threads, and neither enters an engine function**: the gate at the scheduler's update (the engine's
+  AI worker threads; two atomics and three guarded words, it returns "done" for a woken copy) and its learner (the thread a refused
+  request arrives on; guarded words). The duel's rows at the hit processor and at the clinch checks are tables the existing detours
+  of WO-165, WO-178 and WO-224 read; no call was added there.
+- **No engine lock is taken under the mod's fault guard** by anything added: a guarded read reads memory words, it does not call.
+- **One read was taken out again**: a hands read through the game's item manager in the per-body probe row hung the joiner's main
+  thread after a join's load (build p1d, the bench only; section 1).
+- **Nothing added reads a key or a click.** The challenge is a line of the game's own interaction prompt on the partner's figure, a
+  mod-menu action or the console; the answer is the game's own prompt keys, as the sleep vote uses them, or the console.
+- **The shipped mod takes no screenshot.** The frames in the WO's notes are the bench's own, of the two bench windows.
+
+**The saves.** The real save folder was backed up and hashed before the first run (1,143 files; the list's own SHA-256 begins
+`b9939466`), and again after the maintainer's play during the pause (the list's begins `6606b4c7`; section 1). Both backups and both
+lists are kept outside the repository. Every bench run ends with its own comparison against the list: **319 runs read "real saves
+hash list: MATCH"**; 13 reads at the two moments named in section 1 read "differs" with **0 files changed** (7 saves added by the
+0.65.6 field session before hour 0; 19 added and 19 rotated out by the maintainer's own play during the pause) and the rig refused
+to start until the list was renewed. No save of the maintainer's was written, changed or deleted by this work order.
+
+**The gates** on the final tree (`VERSION` 0.66.0, the last change in), with the bench idle, 14:56–15:01 on Dec 5: **102 of 102
+pass** — the native tests 10,578 passed and 0 failed (the instruction decoder's 4,102 vectors agree), the relay's round trips 231,
+the agent's tests 2,199, the setup's 77, the log bundle's 112, the 83 synthetic suites, four static checks, the relay's message
+table and fault-mode gates, the digest analyzer's and the rig's own tests (57), the save tools' tests, the script pak rebuilt
+from its sources, and the no-input-capture gate first and last. The same set passed on the build before the last change (06:07–06:12) and before each push.
+
+**The no-input-capture gate**, first and last in that run, both times:
+`RESULT: PASS -- nothing checked can read what a person types or clicks` (checked: 10 binaries with 474 imports, 2,141 scripts —
+the built DLL, agent, relay and tools, and every script in the repository and in the WO's notes).
+
+**The publishing gate** (no name, handle, address or user path in anything pushed) passed on the pending commits before every
+push of this work order.
+
+**Disk.** 80 GB free at the end (81 GB at hour 0; the lowest read was 68 GB, the floor is 50). The WO's notes hold the bench's
+runs (about 0.3 GB each): they passed the order's 15 GB line during Phase 5's runs and stood at 20 GB when the last run ended;
+the runs' animation traces (756 files) were then compressed in place, which brought the notes to 7.7 GB. Nothing was deleted. The
+save backups (two, outside the repository) are kept.

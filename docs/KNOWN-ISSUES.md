@@ -14,6 +14,9 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
   as little as the host's own); the place is the host's within half a metre about seven times in ten (with the old placed walk
   about eight and a half), and now and then a person is put back a step or more (on our bench about once in five minutes per
   person, a fifth as often as in 0.65.0). A person who falls far behind is put where the host's is in one go. `mp_drive off` gives 0.65.0's placed walk back.
+- **When a village is in alarm** (a guard after a wanted player, villagers running to call for help), a running person can be put
+  back many metres at once on the joiner's screen, and more than once. On our bench that happened to 2–7 people in five minutes
+  of such an alarm with this build and to 0–4 with 0.65.6; the bench could not tell the two apart. Press `.` and say "alarm".
 - **A person may still flicker or jerk between two places** — usually for seconds, now and then for minutes. It is nearly always
   someone the joiner's game itself holds somewhere else than the host's stream says (a guest it keeps on a seat, a worker at a
   spot). 0.65.2 leaves such a person where the game holds them after two tries (`mp_holders`, on), which makes it rarer, not gone
@@ -142,9 +145,12 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 - **The perfect block is a rule of time** — block raised in the last 0.6 s before the blow lands — and has no cue of its own on
   the screen. The riposte after it is an ordinary swing.
 - **A duel that will not go on.** In one bench duel with fists at arm's length neither game would start a clinch any more and
-  the joiner's clicks did nothing for the rest of it. A fix is in (the joiner's own grab goes through after 2.5 s), but the
-  state did not come back in the twenty duels after, so the fix is unproven. If no blow lands for many seconds: step apart, or
-  yield and challenge again — and tell us.
+  the joiner's clicks did nothing for the rest of it. A fix is in (the joiner's own grab goes through after 2.5 s); the
+  state did not come back in the twenty duels after. If no blow lands for many seconds: step apart, or yield and challenge
+  again — and tell us.
+- **A grab can show on the joiner's screen alone for a while.** When the joiner grabs again right after a strike out of a
+  clinch, his game starts the new clinch at once and the host's game can be late with it: once on our bench by 17 seconds
+  (of 38 clinches; the others were on both screens within a second or two). The fight goes on meanwhile.
 - **After a duel in a town, put your weapons away.** While the duel runs the people around do not mind the drawn weapons;
   when it is over a guard who sees one says so, as the game does.
 - **The host's game checks the people around every five seconds during a duel**; each check costs it one frame of about 10 ms
