@@ -97,6 +97,7 @@ public partial class GameBridge
                 {
                     await Wo141BlockTickAsync();
                     if (W141Host) await Wo141NewPeersAsync();
+                    await Wo228ApplyOwedTickAsync();   // WO-228: rows the DLL did not take are given again
                 }
                 long now = Environment.TickCount64;
                 if (now - _w141SyncAtMs >= 5_000)
@@ -146,8 +147,10 @@ public partial class GameBridge
             bool mgWas = _w141Mine.Minigame != ActivityState.NoMinigame, mgNow = r.A.Minigame != ActivityState.NoMinigame;
             _w141Mine = r.A;
             if (mgWas != mgNow) _ = ExecLuaAsync($"if KCD2MP_W137Minigame then KCD2MP_W137Minigame({(mgNow ? "true" : "false")}) end");   // WO-144 3.2
-            var mine = new List<ActivityRow> { new(_myGhostId, "", r.A) };
+            var sent = Wo228Rules.SeatInStretch(W228On("w228_keep_henry"), !host && _w228Stretch, r.A);
+            var mine = new List<ActivityRow> { new(_myGhostId, "", sent) };
             Console.WriteLine($"MP-W141 this player: {r.A}");
+            if (!sent.Equals(r.A)) Wo228OnSeatInStretch(r.A);
             await W164OnLocalActivityAsync(r.A);   // WO-164 S4 / WA: seats, beds, work stations, minigames entered and left
             if (host) foreach (byte j in Wo134Peers()) await Wo141SendAsync(Protocol.ActivityHostUp, j, Protocol.ActivityKindPlayer, mine);
             else await Wo141SendAsync(Protocol.ActivityPeerUp, Protocol.JoinTargetHost, Protocol.ActivityKindPlayer, mine);
@@ -207,6 +210,13 @@ public partial class GameBridge
         {
             if (!W141Host || kind != Protocol.ActivityKindPlayer || rows.Count != 1) return;
             var a = rows[0].A;
+            var kept = Wo228Rules.SeatInStretch(W228On("w228_keep_henry"), _w137HostPlayer != 0, a);
+            if (!kept.Equals(a))
+            {
+                long n = Interlocked.Increment(ref _w228SeatsRefused);
+                if (n <= 20 || n % 50 == 0) Console.WriteLine($"W228-SEAT player {src}: {a} -- not taken while this game plays another character (the seat is the story's) [n={n}]");
+                a = kept;
+            }
             _w141PeerRows[src] = a;
             W164OnPeerRow(src, a);   // WO-164 S2: a seat the stream left
             Console.WriteLine($"MP-W141 player {src}: {a}");

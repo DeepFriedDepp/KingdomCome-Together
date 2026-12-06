@@ -516,6 +516,8 @@ def collect(tag):
         put(os.path.join(p['agent_dir'], 'agent.log'), 'agent.log')
         # WO-210: the probe's rotated piece too (E.1's overlap); WO-215 G: the whole session's file and its rotated piece
         for f in ('kcdmp-anim.jsonl', 'kcdmp-anim.1.jsonl', 'kcdmp-anim-session.jsonl', 'kcdmp-anim-session.1.jsonl', 'digest.jsonl', 'applied.jsonl'):
+            # WO-228: a run whose measures do not read the animation probe leaves its files out (310 MB of a 370 MB bundle)
+            if f.startswith('kcdmp-anim') and os.environ.get('KCDMP_RIG_BUNDLE_NO_ANIM') == '1': continue
             put(os.path.join(p['root'], f), f)
             put(os.path.join(p['agent_dir'], f), f)
         put(os.path.join(rig.run_dir(), 'relay.log'), 'relay.log')

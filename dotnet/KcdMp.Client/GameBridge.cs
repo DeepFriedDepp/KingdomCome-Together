@@ -1856,6 +1856,7 @@ public partial class GameBridge(ClientConfig config)
         Wo224OnConnect(cts.Token);           // WO-224: the switches
         Wo225OnConnect(cts.Token);           // WO-225: the switches
         Wo226OnConnect(cts.Token);           // WO-226: the switches
+        Wo228OnConnect(cts.Token);           // WO-228: the switches
         Wo147OnConnect(cts.Token);           // WO-147: the joiner fights hostile copies, destructive quest steps checked, the leash's stats
         Wo148OnConnect(cts.Token);           // WO-148: carrying on the other screen (the carrier owns the body; the host's world decides)
         Wo154MenuOnConnect(cts.Token);       // WO-154 7b: the mod menu (the saved choices, the host's levers, fast travel)
@@ -2374,6 +2375,17 @@ public partial class GameBridge(ClientConfig config)
                 tailForPause2.SaveLoadAccepted -= Wo124OnSaveLoadAccepted;  // WO-124
                 tailForPause2.LoadFailedToMenu -= Wo124OnLoadFailedToMenu;  // WO-124
                 tailForPause2.MainMenuShown -= Wo124OnMainMenuShown;        // WO-124
+                // WO-228 item 1: six handlers were added at every session start and never taken off -- after one reconnect inside an agent
+                // process every scene stage was handled twice (the field: each scene end logged two and three times)
+                if (W228On("w228_scene_close"))
+                {
+                    tailForPause2.SceneStage -= Wo151OnSceneStage;
+                    tailForPause2.SceneStage -= Wo167OnSceneStage;
+                    tailForPause2.LoadStarted -= Wo206OnLoadStarted;
+                    tailForPause2.GameplayStarted -= Wo206OnGameplayStarted;
+                    tailForPause2.LoadStarted -= Wo189OnLoadStarted;
+                    tailForPause2.SaveLoadAccepted -= Wo175OnSaveLoadAccepted;
+                }
             }
             _sendPauseIfChanged = null;
             _sendPlayerHit = null;
@@ -2387,6 +2399,7 @@ public partial class GameBridge(ClientConfig config)
             _sendWeather = null;
             _sendItemDrop = null;
             _sendItemClaim = null;
+            Wo228Reset("disconnect");   // WO-228: the scene boards, the hold
             Wo226DuelOnDisconnect();   // WO-226 Phase 3: a duel is off, nobody lost (before friendly fire goes back to its default)
             Wo121OnDisconnect();   // WO-121
             await Wo122OnDisconnectAsync();   // WO-122: the joiner may save again
@@ -2575,6 +2588,17 @@ public partial class GameBridge(ClientConfig config)
                 // WO-144 2.1: no world, no Henry to read -- the menu and a load are not a failed read
                 if (_where is GameWhere.Menu or GameWhere.Loading) { await Task.Delay(1000, ct); continue; }
                 var current = await _transport.ReadEquippedItemClassesAsync(ct);
+                if (_w137HostPlayer != 0)
+                {
+                    int k = current?.Length ?? -1;
+                    if (k != _w228ReadCount)
+                    {
+                        _w228ReadCount = k;
+                        Console.WriteLine($"W228-FIGURE while this game plays player {_w137HostPlayer} the equipped-set read gives {(k < 0 ? "no answer" : k + " item class(es)")}");
+                    }
+                }
+                else _w228ReadCount = -2;
+                bool bare = Wo228EmptyOutfitWorn(current?.Length ?? -1);   // WO-228: the other character, stripped by the story
                 if (current is null)
                 {
                     // WO-59: a failed read (either endpoint timed out) is not
@@ -2592,7 +2616,7 @@ public partial class GameBridge(ClientConfig config)
                         Console.WriteLine("[appearance] the game has not answered the equipped-set read three times in a row -- the outfit is left as it was; the read goes on every 3 s and is acted on again when it answers");
                     }
                 }
-                else if (current.Length > 0)
+                else if (current.Length > 0 || bare)
                 {
                     _appearanceReadFails = 0;
                     if (_appearanceReadDown)
@@ -6355,6 +6379,9 @@ public partial class GameBridge(ClientConfig config)
                 return;
             case string w225 when w225.StartsWith("w225_", StringComparison.Ordinal):   // WO-225: the switches, the status
                 Wo225OnEvent(name, arg);
+                return;
+            case string w228 when w228.StartsWith("w228_", StringComparison.Ordinal):   // WO-228: the switches, the status, the bench's verbs
+                Wo228OnEvent(name, arg);
                 return;
             case string w226 when w226.StartsWith("w226_", StringComparison.Ordinal):   // WO-226: the switches, the status
                 Wo226OnEvent(name, arg);

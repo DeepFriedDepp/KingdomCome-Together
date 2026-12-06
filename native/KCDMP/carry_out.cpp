@@ -609,6 +609,20 @@ void watch_tick(double now) {
     }
 }
 
+// WO-228: why a copy whose host NPC sits is given no order -- every quiet way out of the seat rule says so, once per copy and reason
+// in 20 s (main thread only). Run p1r-run2: the prison's seated speaker stood through the whole conversation, no order, no line.
+void seat_why(uint32_t eid, const char* nm, uint64_t obj, const char* why, double now) {
+    static std::unordered_map<uint32_t, std::pair<std::string, double>> s_said;
+    auto& s = s_said[eid];
+    if (s.first == why && now - s.second < 20.0) return;
+    s.first = why; s.second = now;
+    static uint32_t s_n = 0;
+    const uint32_t k = ++s_n;
+    if (k <= 600 || k % 50 == 0)
+        logf("W228-SEATWHY npc=%s its host NPC sits at %016llX and this copy is given no order: %s [n=%u]", nm ? nm : "?",
+             static_cast<unsigned long long>(obj), why, k);
+}
+
 void tick(double now) {
     static double s_at = 0;
     if (now - s_at < 0.25) return;
@@ -643,7 +657,10 @@ void tick(double now) {
         {   // WO-226 Phase 2: a standing work is the work rule's (a body it holds is not the seat rule's this tick)
             float wp[3]{};
             const bool nearW = havePlayer && engine::entity_world_pos(e, wp) && (wp[0] - pp[0]) * (wp[0] - pp[0]) + (wp[1] - pp[1]) * (wp[1] - pp[1]) <= kNearM * kNearM;
-            if (work_body(eid, e, nm, hostSeat, it != g_orders.end(), nearW, now, awake)) continue;
+            if (work_body(eid, e, nm, hostSeat, it != g_orders.end(), nearW, now, awake)) {
+                if (hostSeat && it == g_orders.end() && nearW) seat_why(eid, nm, hostObj, "the work rule holds this body", now);
+                continue;
+            }
         }
         if (it == g_orders.end()) {
             if (auto gu = g_gaveUp.find(eid); gu != g_gaveUp.end()) {   // WO-226: the sitting it was given up for -- over?
@@ -654,17 +671,22 @@ void tick(double now) {
                 }
             }
             if (!hostSeat) g_notHere.erase(eid);
-            if (!hostSeat || wo208::pr11_in_duel(eid)) continue;
+            if (!hostSeat) continue;
+            if (wo208::pr11_in_duel(eid)) { seat_why(eid, nm, hostObj, "it is in a duel", now); continue; }
             float cp[3]{};
             if (!havePlayer || !engine::entity_world_pos(e, cp) || (cp[0] - pp[0]) * (cp[0] - pp[0]) + (cp[1] - pp[1]) * (cp[1] - pp[1]) > kNearM * kNearM) continue;
             char fb[96];
             const bool loop = own_seat_loop(eid, fb, sizeof fb);
             if (ownObj == hostObj && loop) continue;                                  // seated there, its own loop plays: nothing to order
             auto cu = g_coolUntil.find(eid);
-            if (cu != g_coolUntil.end() && now < cu->second) continue;
+            if (cu != g_coolUntil.end() && now < cu->second) { seat_why(eid, nm, hostObj, "cooling down after its last order (or an unreadable brain)", now); continue; }
             if (wo226::on(wo226::kBitSeatObject)) {   // WO-226: given up on this very object for this sitting
                 auto gu = g_gaveUp.find(eid);
-                if (gu != g_gaveUp.end() && gu->second.obj == hostObj) { c_gaveUpHeld.fetch_add(1, std::memory_order_relaxed); continue; }
+                if (gu != g_gaveUp.end() && gu->second.obj == hostObj) {
+                    c_gaveUpHeld.fetch_add(1, std::memory_order_relaxed);
+                    seat_why(eid, nm, hostObj, "given up on this object for this sitting", now);
+                    continue;
+                }
             }
             if (wo226::on(wo226::kBitCamp) && !engine::entity_by_guid(hostObj)) {
                 // WO-226 field fix 1: the object is not in this game at all (a camp the host's game spawned: its people are stand-ins
@@ -682,12 +704,16 @@ void tick(double now) {
                 }
                 continue;
             }
-            if (wo226::on(wo226::kBitSeatObject) && stream_away_m(bb[i], e, hostObj) > 0) { c_hostAway.fetch_add(1, std::memory_order_relaxed); continue; }
-            if (awake >= kMaxAwake || held >= kMaxHeld) continue;
+            if (wo226::on(wo226::kBitSeatObject) && stream_away_m(bb[i], e, hostObj) > 0) {
+                c_hostAway.fetch_add(1, std::memory_order_relaxed);
+                seat_why(eid, nm, hostObj, "the copy stands over 3.5 m from that object (its host NPC is not at the seat yet)", now);
+                continue;
+            }
+            if (awake >= kMaxAwake || held >= kMaxHeld) { seat_why(eid, nm, hostObj, awake >= kMaxAwake ? "the cap: 8 copies sit down or stand up now" : "the cap: 32 copies are held awake", now); continue; }
             Order o;
             o.name = nm; o.obj = hostObj; o.stance = hostStance; o.since = now; o.hostSince = now;
             uint64_t w = 0; int st = -1, mask = -1;
-            if (!actions::brain_state(e, &w, &st, &mask) || !w) { g_coolUntil[eid] = now + kCoolS; continue; }
+            if (!actions::brain_state(e, &w, &st, &mask) || !w) { g_coolUntil[eid] = now + kCoolS; seat_why(eid, nm, hostObj, "its brain state could not be read", now); continue; }
             o.wuid = w;
             if (wo226::on(wo226::kBitWork)) {   // WO-226 Phase 2: its host NPC works on that seat (a weaver's bench): the seat, the work and its tools in one order
                 char swn[64] = ""; uint64_t swo = 0; int sws = 0;

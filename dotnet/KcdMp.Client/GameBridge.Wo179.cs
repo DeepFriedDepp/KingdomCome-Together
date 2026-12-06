@@ -508,6 +508,7 @@ public partial class GameBridge
 
     private async Task Wo179OnBusAsync(byte src, string text)
     {
+        if (Wo228Rules.IsStageOp(text)) { Wo228OnBus(src, text); return; }               // WO-228: the host's scene stages (letter H)
         if (Wo194Rules.IsIngameOp(text)) { await Wo194OnBusAsync(src, text); return; }   // WO-194: the in-game cutscene's letters
         if (!Wo179Rules.TryParse(text, out var m)) { Interlocked.Increment(ref _w164Malformed); return; }
         Interlocked.Increment(ref _w179BusIn);

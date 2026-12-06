@@ -365,7 +365,7 @@ public partial class GameBridge
     private async Task Wo143OnPlayerRowAsync(byte peer, ActivityState a)
     {
         if (!_w143Minigames || !W141Active || peer == _myGhostId) return;
-        var show = Wo143Rules.AvatarShow(a, _w143Herbs);
+        var show = Wo228Rules.BenchShow(Wo143Rules.AvatarShow(a, _w143Herbs), W228On("w228_bench_pose"));   // WO-228: the craftsman's work, not the rest pose
         // WO-160 5: herb gathering is a plain bend-and-pick clip on the avatar, never the minigame's PickingHerbs fragment
         await W160HerbProxyAsync(peer, Wo160Rules.HerbProxyWanted(a.Minigame, Wo143Rules.HerbMinigame, _w143Herbs));
         if (show is null && a.Minigame == Wo143Rules.HerbMinigame && !_w143Herbs && Environment.TickCount64 - _w143HerbsWithheldAtMs > 60_000)

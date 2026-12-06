@@ -107,6 +107,7 @@ public partial class GameBridge
     /// <summary>true = nothing is running and the load may be issued; false = a fight never ended (the caller does not load).</summary>
     internal async Task<bool> Wo177WaitQuietAsync(string why)
     {
+        if (W228On("w228_join_fight")) return await Wo228WaitQuietAsync(why);   // WO-228 Phase 2: whose fight; a join never waits on a held world
         var sw = Stopwatch.StartNew();
         var gate = new Wo177Rules.Gate();
         string? told = null;

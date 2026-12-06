@@ -71,6 +71,7 @@ public partial class GameBridge
             c.Lines.Add(msg);
             if (c.Lines.Count > Wo204Rules.ConvLinesKept) c.Lines.RemoveAt(0);
         }
+        Wo228ProbeLine('S', msg.Cid, _myGhostId, msg.Speaker, msg.DurMs, l.AgeMs);
         if (to.Length == 0) return;
         // WO-213 E.4: the line's start on the relay's clock (both agents' shared clock), so the listener can tell how late it is
         string text = Wo204Rules.LineText(msg, UnixMs() + (long)Math.Round(ClockOffsetMs is double o && double.IsFinite(o) ? o : 0.0) - l.AgeMs);
@@ -234,6 +235,8 @@ public partial class GameBridge
             case Protocol.ConvLine when Wo204Rules.TryParseLine(m.Text, out var line):
                 Interlocked.Increment(ref _w204LinesIn);
                 if (!mine || l!.Cid != line.Cid) return;
+                Interlocked.Increment(ref l.LinesIn);
+                Wo228ProbeLine('L', line.Cid, src, line.Speaker, line.DurMs, 0);
                 _ = Wo210DeliverLineAsync(src, line);   // WO-210 F.2b: held behind a pick for its second (in order); else at once
                 return;
             case Protocol.ConvHover when Wo210Rules.TryParseHover(m.Text, out int hcid, out int hdec, out int hrow, out long hseq):   // WO-210 F.2a
@@ -243,6 +246,7 @@ public partial class GameBridge
             case Protocol.ConvOptions when Wo204Rules.TryParseOptions(m.Text, out int ocid, out int dec, out var rows):
                 Interlocked.Increment(ref _w204OptionsIn);
                 if (!mine || l!.Cid != ocid) return;
+                Interlocked.Increment(ref l.OptionsIn);
                 _w204ListenDec = (src, ocid, dec);
                 Wo210NoteOptions(src, ocid, dec);   // WO-210 F.2b: a decision is up -- a line before its pick waits for it
                 _ = ExecLuaAsync($"if KCD2MP_W204Options then KCD2MP_W204Options({src}, {ocid}, {dec}, \"{EscapeLua(Wo204Rules.RowsForLua(rows))}\") end");
@@ -287,6 +291,7 @@ public partial class GameBridge
         var r = await W3cNativeAsync(93, Wo207Rules.ConvArgs(93, a, W207("conv_op_frame")));
         if (r is { Ok: true } x && x.Payload.Length > 0 && x.Payload[0] == 0)
         {
+            if (_w3cListen is { } wl1) Interlocked.Increment(ref wl1.Voiced);
             if (Interlocked.Increment(ref _w204LinesVoiced) <= 3) Console.WriteLine($"WO207-VOICE a line of '{line.Speaker}' voiced on its body here{(byName ? " (found by name)" : $" (0x{eid:X})")}");
         }
         else Wo207VoiceRefused(line.Speaker, eid, r is { Ok: true } y && y.Payload.Length > 0
@@ -307,6 +312,7 @@ public partial class GameBridge
     private void Wo207VoiceRefused(string speaker, uint eid, string why)
     {
         Interlocked.Increment(ref _w204LinesNoBody);
+        if (_w3cListen is { } wl2) Interlocked.Increment(ref wl2.VoiceRefused);
         if (Interlocked.Increment(ref _w207VoiceRefusedLogged) <= 10)
             Console.WriteLine($"WO207-VOICE a line of '{speaker}' not voiced here (body 0x{eid:X}): {why}");
     }

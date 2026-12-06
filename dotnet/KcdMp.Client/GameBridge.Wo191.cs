@@ -203,28 +203,44 @@ public partial class GameBridge
         _ = Task.Run(async () =>
         {
             await Task.Delay((int)Wo191Rules.FaderBoundMs);
-            if (Interlocked.Read(ref _w191FadeSeq) != seq || _w179FadeOnAt == 0 || !W137Joiner || !_w191FaderBound) return;   // ended, or another edge came
-            string label = _w179FadeScene != "-" ? _w179FadeScene : Wo179SceneLabel();   // a scene at the fade's start, or one since
-            string? content = _w192WakeHolding ? "the wake waiting for the host (WO-192)"
-                             : Wo191Rules.FaderContent(label, Wo138PauseState(), _w167FtActive, W179NotInWorld, _sentDeathForThisLife);
-            long held = Environment.TickCount64 - whenMs;
-            if (content is not null)
+            // WO-228 item 2 (mp_w228_fader_host): the black is looked at again every second for as long as it lasts, and a scene's label
+            // alone is no content -- only a scene whose content plays here is (the field: "left alone: it shows scene X" for 502 s, said
+            // once at 3 s of a scene the host's game had long finished). Off = the one look at 3 s by the label.
+            string said = "";
+            while (true)
             {
-                Console.WriteLine(FormattableString.Invariant($"WO191-FADER held {held / 1000.0:F1} s, left alone: it shows {content}"));
-                return;
-            }
-            int waiting = _w191Conv.Waiting;
-            Interlocked.Increment(ref _w191FaderReleases);
-            Console.WriteLine(FormattableString.Invariant($"WO191-FADER released after {held / 1000.0:F1} s ({Wo191Rules.HolderText(waiting)})"));
-            if (waiting >= 0)
-            {
-                _w179TwinReleasedFor = W200("joiner_scoped_twins") ? Volatile.Read(ref _w200AttemptMs) : _w179DudeStartMs;   // WO-179 A3 would end the same conversation at 3.5 s (WO-200 I.6: its bound's start)
-                await ExecLuaAsync($"if KCD2MP_W179ReleaseDialog then KCD2MP_W179ReleaseDialog(\"wo191-fader-3s\", {(Wo201OwnTalk() ? 1 : 0)}) end");   // WO-201 B6
-            }
-            else
-            {
-                Volatile.Write(ref _w167FaderHeldMs, W167NowMs());
-                await ExecLuaAsync("if KCD2MP_W167SceneReleased then KCD2MP_W167SceneReleased(false, \"wo191-fader-3s\", 0) end");   // WO-201 B19: no scene of the partner's
+                if (Interlocked.Read(ref _w191FadeSeq) != seq || _w179FadeOnAt == 0 || !W137Joiner || !_w191FaderBound) return;   // ended, or another edge came
+                bool byHost = W228On("w228_fader_host");
+                string label = _w179FadeScene != "-" ? _w179FadeScene : Wo179SceneLabel();   // a scene at the fade's start, or one since
+                string? content = _w192WakeHolding ? "the wake waiting for the host (WO-192)"
+                                 : byHost ? Wo228BlackContent()
+                                 : Wo191Rules.FaderContent(label, Wo138PauseState(), _w167FtActive, W179NotInWorld, _sentDeathForThisLife);
+                long held = Environment.TickCount64 - whenMs;
+                if (content is not null)
+                {
+                    if (content != said) Console.WriteLine(FormattableString.Invariant($"WO191-FADER held {held / 1000.0:F1} s, left alone: it shows {content}"));
+                    said = content;
+                    if (!byHost) return;
+                    await Task.Delay(1000);
+                    continue;
+                }
+                int waiting = _w191Conv.Waiting;
+                Interlocked.Increment(ref _w191FaderReleases);
+                Console.WriteLine(FormattableString.Invariant($"WO191-FADER released after {held / 1000.0:F1} s ({Wo191Rules.HolderText(waiting)})"));
+                if (byHost) Wo228NoteBlackLift(held / 1000.0);
+                if (waiting >= 0)
+                {
+                    _w179TwinReleasedFor = W200("joiner_scoped_twins") ? Volatile.Read(ref _w200AttemptMs) : _w179DudeStartMs;   // WO-179 A3 would end the same conversation at 3.5 s (WO-200 I.6: its bound's start)
+                    await ExecLuaAsync($"if KCD2MP_W179ReleaseDialog then KCD2MP_W179ReleaseDialog(\"wo191-fader-3s\", {(Wo201OwnTalk() ? 1 : 0)}) end");   // WO-201 B6
+                }
+                else
+                {
+                    Volatile.Write(ref _w167FaderHeldMs, W167NowMs());
+                    await ExecLuaAsync("if KCD2MP_W167SceneReleased then KCD2MP_W167SceneReleased(false, \"wo191-fader-3s\", 0) end");   // WO-201 B19: no scene of the partner's
+                }
+                if (!byHost) return;
+                said = "";
+                await Task.Delay((int)Wo228Rules.BlackAgainMs);
             }
         });
     }

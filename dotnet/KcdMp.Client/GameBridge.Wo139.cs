@@ -190,12 +190,19 @@ public partial class GameBridge
         _w139TrespassLevel = level;
         bool now = level >= 3, before = prev >= 3 && prev != 0xFF;
         Console.WriteLine(FormattableString.Invariant($"MP-W139 trespass level {prev} -> {level} at ({x:F1}, {y:F1}, {z:F1}){(now && !before ? " -- entered someone's property" : !now && before ? " -- left it" : "")}"));
+        if (!now) Wo228TrespassLeft();
         if (now && W139Joiner && W139On) await Wo139ReportTrespassAsync(x, y, z, "entered");
     }
 
     private async Task Wo139ReportTrespassAsync(float x, float y, float z, string why)
     {
         _w139TrespassSentMs = Environment.TickCount64;
+        // WO-228 item 5: a player who is held, black or was placed by a scene in the last 10 s is not judged by the host's world
+        if (Wo228TrespassExemptWhy() is string exempt)
+        {
+            Console.WriteLine(FormattableString.Invariant($"W228-TRESPASS not reported ({why}) at ({x:F1}, {y:F1}, {z:F1}): {exempt} -- asked again in 8 s while he stays inside"));
+            return;
+        }
         await Wo139ReportAsync(new Wo139Rules.Report("trespass", x, y, z, "", "", "area"), why);
     }
 

@@ -422,6 +422,7 @@ public partial class GameBridge
             if (!_w147Local.IsEmpty) await Wo147ReleaseAllAsync(!_w147HostileEngage ? "mp_hostile_engage off" : "not a joiner in the host's world");
             return;
         }
+        if (Wo228JoinQuiet()) return;   // WO-228 Phase 2: a join's load is about to start (the gate let every hostile copy go)
         string reply = await AskModAsync("KCD2MP_W147Hostiles", 1500);
         if (reply is "timeout" or "missing") return;
         var parsed = Wo147Rules.ParseHostiles(reply);

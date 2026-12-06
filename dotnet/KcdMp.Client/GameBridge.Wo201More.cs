@@ -53,6 +53,7 @@ public partial class GameBridge
         Wo223Tick(n);                                     // WO-223: the native word, the host's look at every figure, the joiner's stealth
         Wo225Tick(n);                                     // WO-225: the native word, the status
         Wo226Tick(n);                                     // WO-226: the native word, the status
+        Wo228Tick(n);                                     // WO-228: the native word, the scene tick
         Wo224Tick(n);                                     // WO-224: the native word, the status, a clinch nobody speaks of any more
     }
 

@@ -39,6 +39,7 @@ public partial class GameBridge
         public string Anchor = "";
         public bool Joining, Listening, ViewOn, SceneHold;
         public long AskedMs;
+        public long EnterMs, LinesIn, Voiced, VoiceRefused, OptionsIn;   // WO-228: what this listener got, said once at its end
         public CancellationTokenSource? Watch;
     }
 
@@ -194,6 +195,7 @@ public partial class GameBridge
                 // WO-208 C.4 (mp_conv_autojoin): a conversation that started by itself -- the mod listens in when this player is near and free
                 bool auto = joinable && Wo203CamRules.AnnounceStartsByItself(m.Text) && W208("conv_autojoin");
                 Console.WriteLine($"WO203B-OFFER partner {src}: conversation {acid} with '{anchor}' {(joinable ? "joinable" : "not joinable")}{(auto ? " (started by itself: auto-join within 30 m)" : "")}");
+                Wo228OnOffer(src, acid, auto);
                 _ = ExecLuaAsync($"if KCD2MP_W203Offer then KCD2MP_W203Offer({src}, {acid}, {(joinable ? 1 : 0)}, \"{EscapeLua(anchor)}\", {(auto ? 1 : 0)}) end");
                 break;
             case Protocol.ConvJoin:
@@ -243,6 +245,7 @@ public partial class GameBridge
                 if (!Wo203CamRules.TryParseReason(m.Text, out int ecid, out string reason)) { Interlocked.Increment(ref _w3cBad); return; }
                 Interlocked.Increment(ref _w3cEndsIn);
                 lock (_w3cLock) if (_w3cOffers.TryGetValue(src, out var o) && o.Cid == ecid) _w3cOffers.Remove(src);
+                Wo228OnOfferGone(src, ecid);
                 if (_w209PartnerForced.TryGetValue(src, out var pf) && pf.Cid == ecid) _w209PartnerForced.TryRemove(src, out _);   // WO-209 D.2
                 _ = ExecLuaAsync($"if KCD2MP_W203Gone then KCD2MP_W203Gone({src}, {ecid}) end");
                 _ = W3cOutAsync(src, ecid, reason == "ended" ? "end" : reason, tellStarter: false, luaReason: reason);
@@ -269,6 +272,7 @@ public partial class GameBridge
             case "w203_join" when f.Length is 2 or 3 && byte.TryParse(f[0], out byte starter) && int.TryParse(f[1], out int cid):
             {
                 bool autoJoin = f.Length == 3 && f[2] == "auto";   // WO-208 C.4: the mod listened in by itself
+                if (Wo228HoldsJoin(starter, cid, autoJoin)) break;   // WO-228: not while this player's own scene plays; asked again after it
                 bool ok;
                 lock (_w3cLock)
                 {
@@ -276,7 +280,7 @@ public partial class GameBridge
                     if (ok) _w3cListen = new W203Listen { Starter = starter, Cid = cid, Anchor = _w3cOffers[starter].Anchor, Joining = true, AskedMs = Environment.TickCount64 };
                 }
                 Console.WriteLine($"WO203B-JOIN asking partner {starter} to join conversation {cid}{(autoJoin ? " (auto)" : "")}{(ok ? "" : " -- refused here (no such offer / already listening / switched off)")}");
-                if (ok) _ = Wo203SendConvAsync(W3cPeerOf(starter), Protocol.ConvJoin, Wo203CamRules.JoinText(cid, autoJoin));
+                if (ok) { Wo228OnJoinAsked(starter, cid); _ = Wo203SendConvAsync(W3cPeerOf(starter), Protocol.ConvJoin, Wo203CamRules.JoinText(cid, autoJoin)); }
                 break;
             }
             case "w203_leave" when f.Length >= 2 && byte.TryParse(f[0], out byte st) && int.TryParse(f[1], out int lcid):
@@ -292,13 +296,14 @@ public partial class GameBridge
         {
             l = _w3cListen;
             if (l is null || l.Starter != starter || l.Cid != cid || !l.Joining) { l = null; }
-            else { l.Joining = false; l.Listening = true; l.Anchor = anchor; }
+            else { l.Joining = false; l.Listening = true; l.Anchor = anchor; l.EnterMs = Environment.TickCount64; }
         }
         if (l is null) { Console.WriteLine($"WO203B-JOIN snapshot of {starter}:{cid} not asked for -- ignored"); return; }
         if (_w3cCameraOn && !await W3cViewOnAsync(l))
         {
+            bool again = Wo228RetriesJoin(starter, cid);   // WO-228: asked again in a moment -- nothing is said
             await W3cOutAsync(starter, cid, "fault", tellStarter: true, luaReason: null);
-            _ = ExecLuaAsync("if KCD2MP_ShowNativeToast then KCD2MP_ShowNativeToast(\"Your partner's conversation could not be shown.\") end");
+            if (!again) _ = ExecLuaAsync("if KCD2MP_ShowNativeToast then KCD2MP_ShowNativeToast(\"Your partner's conversation could not be shown.\") end");
             return;
         }
         await ExecLuaAsync($"if KCD2MP_W203Enter then KCD2MP_W203Enter({starter}, {cid}, \"{EscapeLua(anchor)}\") end");
@@ -387,6 +392,7 @@ public partial class GameBridge
         l.ViewOn = false;
         if (luaReason is not null) await ExecLuaAsync($"if KCD2MP_W203End then KCD2MP_W203End({starter}, {cid}, \"{EscapeLua(luaReason)}\") end");
         Console.WriteLine($"WO203B-LISTEN {starter}:{cid} over ({why}){(tellStarter ? " -- Leave sent" : "")}");
+        Wo228ListenOver(l, why);
         if (tellStarter && l.Listening)
         {
             Interlocked.Increment(ref _w3cLeavesOut);

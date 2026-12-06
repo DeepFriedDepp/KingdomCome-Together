@@ -243,7 +243,7 @@ public partial class GameBridge
     private readonly HashSet<int> _w151CpDone = new();
     private bool _w151CpComplete;
     private readonly object _w151CpLock = new();
-    private readonly ConcurrentDictionary<int, (int NParts, List<Wo137Rules.CheckpointEntry> Entries, long AtMs)> _w151CpStash = new();
+    private readonly ConcurrentDictionary<int, (int NParts, List<Wo137Rules.CheckpointEntry> Entries, long AtMs, uint AsOf)> _w151CpStash = new();
     private readonly ConcurrentQueue<QuestChange> _w151HeldAsks = new();
     private readonly ConcurrentDictionary<string, List<int>> _w151Passed = new(StringComparer.Ordinal);
     private long _w151CatchUps, _w151HeldAskSent, _w151HeldAskDropped, _w151PassedVerdicts, _w151StashedParts, _w151SceneDeferred;
@@ -316,7 +316,7 @@ public partial class GameBridge
         {
             if (!_w151CpStash.TryRemove(part, out var p)) continue;
             if (now - p.AtMs > 120_000) continue;   // a newer checkpoint has come since
-            await Wo137CompareCheckpointAsync(part, p.NParts, p.Entries);
+            await Wo137CompareCheckpointAsync(part, p.NParts, p.Entries, 0, p.AsOf);
             if (_w137Queue.Count > 0) break;        // its corrections first; the rest after them
         }
     }
@@ -399,6 +399,7 @@ public partial class GameBridge
 
     private void Wo151OnSceneStage(string stage, string type, string name)
     {
+        Wo228OnSceneStage(stage, type, name);   // WO-228: this game's scene board; the host tells its stages
         Wo179OnSceneStage(stage, type, name);   // WO-179: shared scenes (videos, relocations) and the fade log
         Wo189OnSceneStage(stage, type, name);   // WO-189 C: a cutscene stuck at "initialized", a release's normal sequence
         Wo194OnSceneStage(stage, type, name);   // WO-194: shared in-game cutscenes (runs, its end positioning, the figure, its time of day)
@@ -413,6 +414,7 @@ public partial class GameBridge
                 var s = _w151Scenes.GetOrAdd(name, _ => new W151Scene { Type = type, Name = name, PlayAtMs = now });
                 s.EndAtMs = now;
                 Interlocked.Increment(ref _w151SceneEnds);
+                if (W137Joiner && W228On("w228_scene_close")) _ = Task.Delay(350).ContinueWith(_ => Wo228SceneTickAsync());   // WO-228: the finish is asked right after the content, not at the next second
                 Console.WriteLine($"MP-W151 scene {type} '{name}' content ended -- the engine positions its NPCs now{(_w151SceneGuard ? "; the end edge waits for the release" : "")}");
                 break;
             }
@@ -430,7 +432,7 @@ public partial class GameBridge
                 if (rs is not null && (rs.Resumed || stage == "Interrupt" || rs.EndAtMs > 0))
                     Console.WriteLine(FormattableString.Invariant($"MP-W151 scene {type} '{name}' {(stage == "Interrupt" ? "interrupted" : "released")}{(rs.EndAtMs > 0 ? $" {(now - rs.EndAtMs) / 1000.0:F1} s after its content" : "")}"));
                 if (rs is { Resumed: true }) _ = ExecLuaAsync("if KCD2MP_W151SceneRelease then KCD2MP_W151SceneRelease(\"" + stage + "\") end");
-                if (_w151SceneGuard) ApplyLocalCutsceneEdge(false, type, name);   // the end edge, at the engine's release
+                if (_w151SceneGuard && Wo228EndEdgeDue(type, name, stage)) ApplyLocalCutsceneEdge(false, type, name);   // the end edge, at the engine's release (WO-228: once)
                 break;
             case "PositioningLate":
                 Console.WriteLine($"MP-W151 scene: the engine's positioning took {name} s (\"took longer than expected\")");
@@ -460,7 +462,7 @@ public partial class GameBridge
                 Interlocked.Increment(ref _w151SceneGiveUps);
                 Console.WriteLine(FormattableString.Invariant($"MP-W151 scene {s.Type} '{s.Name}' not released {since:F0} s after its content -- the guard gives up: copies handed back, the end edge sent"));
                 if (s.Resumed) await ExecLuaAsync("if KCD2MP_W151SceneRelease then KCD2MP_W151SceneRelease(\"gave-up\") end");
-                if (_w151SceneGuard) ApplyLocalCutsceneEdge(false, s.Type, s.Name);
+                if (_w151SceneGuard && Wo228EndEdgeDue(s.Type, s.Name, "the guard gave up")) ApplyLocalCutsceneEdge(false, s.Type, s.Name);
                 continue;
             }
             if (s.Positioned || !_w151SceneGuard || !W137Joiner) continue;
@@ -635,6 +637,7 @@ public partial class GameBridge
     {
         Wo151SceneReset("load");   // 3.4: a load interrupts every scene (the field's two never-released ones)
         Wo179Reset("load");        // WO-179: no shared scene survives a load
+        Wo228Reset("load");        // WO-228: the finish and play memories; the boards close with the load's own stage lines
         Wo184OnLoad();             // WO-184: a load ends every conversation and arrest step and cancels any pending save (LoadSavedGame does)
         Wo189OnLoad();             // WO-189: the watches start again; the DLL forgets its profile handles (never released into a new world)
         Wo194OnLoad();             // WO-194: no in-game scene survives a load; a held copy is released

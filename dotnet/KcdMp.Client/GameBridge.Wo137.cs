@@ -240,6 +240,7 @@ public partial class GameBridge
             if (_w154Contest.IsContested(c.Path)) { Wo137Veto("host-contested"); return; }
             if (c.Old != c.New) Wo151NoteHostValue(c.Path, c.Old);   // WO-151 3.1: the value this State leaves behind here
             _w137HostSeen[c.Path] = (c.New, c.Port, Environment.TickCount64);
+            if (c.Seq > _w228HostSeq) _w228HostSeq = c.Seq;   // WO-228: after the value it stands for (a checkpoint reads the number first)
             if (_w137HostSeen.Count > 4000) Wo137TrimSeen();
             _w137HostSeenDirty = true;
             string text = Wo137Rules.ChangeText(c);
@@ -341,9 +342,11 @@ public partial class GameBridge
                         // TCP keeps the host's order and nothing is sent twice: a number that does not
                         // grow is a host game that started again (its DLL counts from 1).
                         int n = _w137Queue.Reset();
+                        Wo228CheckpointReset();
                         Console.WriteLine($"MP-W137 joiner: the host's change numbers started again ({_w137LastHostSeq} -> {c.Seq}) -- a new host game; {n} queued change(s) of the old one dropped");
                     }
                     _w137LastHostSeq = c.Seq;
+                    if (c.Seq != 0) _w228PathSeq[c.Path] = c.Seq;   // WO-228: the host's newest word on this State
                     _w137Queue.Enqueue(c with { WorldEpoch = _w206FrameStamp });   // WO-206 E: the drain drops it if the host loaded since
                     Wo200NoteHostChange(c);   // WO-200 I.4: a dropped clock fire's comparison
                     return;
@@ -363,7 +366,7 @@ public partial class GameBridge
                 case Protocol.QuestHostCheckpoint when Wo137Rules.TryParseCheckpointText(m.Text, out int part, out int nparts, out var entries):
                 {
                     uint st = _w206FrameStamp;
-                    Wo137Post(() => Wo137OnCheckpointAsync(part, nparts, entries, st));
+                    Wo137Post(() => Wo137OnCheckpointAsync(part, nparts, entries, st, m.Tok));
                     return;
                 }
                 case Protocol.QuestHostMode when Wo137Rules.TryParseModeText(m.Text, out bool on, out string why):
@@ -371,6 +374,7 @@ public partial class GameBridge
                         Console.WriteLine($"MP-W137 joiner: the host's quest sync is {(on ? "ON" : "OFF")} ({why})");
                     _w137HostModeKnown = true;
                     _w137HostModeOn = on;
+                    Wo228OnHostMode(on, why);   // WO-228: a stretch where the host plays another character
                     if (!on) { int n = _w137Queue.Reset(); if (n > 0) Console.WriteLine($"MP-W137 joiner: {n} queued host change(s) dropped -- the host's quest sync is off"); }
                     return;
                 case Protocol.QuestHostHold when Wo137Rules.TryParseTalkText(m.Text, out bool hon, out string npc):
@@ -450,6 +454,7 @@ public partial class GameBridge
     private void Wo137OnJoinLoading(uint joinId)
     {
         int n = _w137Queue.Reset();
+        Wo228CheckpointReset();
         _w137LastHostSeq = 0;
         _w137Retries.Clear();
         _w208QuestNextTry.Clear();
@@ -477,6 +482,7 @@ public partial class GameBridge
                 if (!sceneWait)
                     await Wo208Rules.DrainQuestTickAsync(_w137Queue, c => Wo208QuestStepAsync(c, aside), () => W137Joiner && Wo137Active(W151MirrorHolding), aside, budget);
                 if (W137Joiner && Wo137Active(W151MirrorHolding)) await Wo151ProcessStashedPartsAsync();   // WO-151 3.1
+                Wo228CheckpointSettleTick();   // WO-228: corrections that waited out their settle time
             }
             catch (Exception ex) { Console.WriteLine($"MP-W137 drain failed: {ex.GetType().Name}: {ex.Message}"); }
         }
@@ -586,20 +592,20 @@ public partial class GameBridge
         await Task.CompletedTask;
     }
 
-    private async Task Wo137OnCheckpointAsync(int part, int nparts, List<Wo137Rules.CheckpointEntry> entries, uint stamp = 0)
+    private async Task Wo137OnCheckpointAsync(int part, int nparts, List<Wo137Rules.CheckpointEntry> entries, uint stamp = 0, uint asOf = 0)
     {
         if (!Wo206Admit(Wo206Cat.Quest, stamp, $"checkpoint part {part}/{nparts}")) return;   // WO-206 E: the host loaded since it was sent
         if (!W137Joiner || !Wo137Active(W151MirrorHolding)) return;
         if (_w137Queue.Count > 0 || !_w137Asked.IsEmpty)
         {
             // not caught up yet: WO-151 3.1 keeps the part for when the queue is empty (was: dropped)
-            if (_w151CatchUp) { _w151CpStash[part] = (nparts, entries, Environment.TickCount64); Interlocked.Increment(ref _w151StashedParts); }
+            if (_w151CatchUp) { _w151CpStash[part] = (nparts, entries, Environment.TickCount64, asOf); Interlocked.Increment(ref _w151StashedParts); }
             return;
         }
-        await Wo137CompareCheckpointAsync(part, nparts, entries, stamp);
+        await Wo137CompareCheckpointAsync(part, nparts, entries, stamp, asOf);
     }
 
-    private async Task Wo137CompareCheckpointAsync(int part, int nparts, List<Wo137Rules.CheckpointEntry> entries, uint stamp = 0)
+    private async Task Wo137CompareCheckpointAsync(int part, int nparts, List<Wo137Rules.CheckpointEntry> entries, uint stamp = 0, uint asOf = 0)
     {
         var local = await _combat.Wo137ReadStatesAsync(entries.Select(e => e.Path).ToList());
         if (local is null || local.Count != entries.Count) return;
@@ -611,6 +617,7 @@ public partial class GameBridge
             if (l.Found && l.Ok && l.Val == e.Val) W164NoteMatch(e.Path);   // WO-164 T6: a mismatch that is over
             if (!l.Found || !l.Ok || l.Val == e.Val) continue;
             if (_w154Contest.IsContested(e.Path)) { Interlocked.Increment(ref _w154ContestSkippedCp); continue; }   // WO-154 1: each world's own
+            if (Wo228CheckpointStale(e.Path, asOf, l.Val, e.Val, "at the comparison")) continue;   // WO-228: the host changed it after this checkpoint was taken
             mism++;
             Interlocked.Increment(ref _w137Mismatch);
             // WO-147: only a port known to produce the host's value (the field: "carryingBags SetCart 4->2
@@ -621,7 +628,8 @@ public partial class GameBridge
             if (port is not null && Wo144CorrectionSkipped(e.Path, port, e.Val)) continue;
             Console.WriteLine(FormattableString.Invariant($"MP-W137 MISMATCH {e.Path}: this copy {l.Val}, the host {e.Val}{(port is null ? " -- no port to correct it (WO-164: written directly once it stands 10 s, an int or bool State only)" : $" -- corrected toward the host ({port})")}"));
             if (port is null) { W164NoteMismatch(e.Path, e.Val, l.Val); continue; }
-            _w137Queue.EnqueueFront(new QuestChange(0, QuestChange.FNotify, l.Val, e.Val, port, "", e.Path, 0) { WorldEpoch = stamp });
+            var fix = new QuestChange(0, QuestChange.FNotify, l.Val, e.Val, port, "", e.Path, 0) { WorldEpoch = stamp };
+            if (!Wo228CheckpointSettles(fix, asOf)) _w137Queue.EnqueueFront(fix);   // WO-228: made after its settle time, if the host says nothing newer
             fixedN++;
             Interlocked.Increment(ref _w137Corrected);
         }
@@ -752,6 +760,7 @@ public partial class GameBridge
         var reads = await _combat.Wo137ReadStatesAsync(paths);
         if (reads is null || reads.Count != paths.Count) return;
         var entries = new List<Wo137Rules.CheckpointEntry>(paths.Count);
+        uint asOf = W228On("w228_cp_order") ? _w228HostSeq + 1 : 0;   // WO-228: every entry below holds the changes up to this number
         int inFlight = 0;
         for (int i = 0; i < paths.Count; i++)
         {
@@ -762,7 +771,7 @@ public partial class GameBridge
         }
         var texts = Wo137Rules.CheckpointTexts(entries);
         foreach (byte g in peers)
-            foreach (var t in texts) await Wo137SendAsync(Protocol.QuestHostUp, g, Protocol.QuestHostCheckpoint, 0, t);
+            foreach (var t in texts) await Wo137SendAsync(Protocol.QuestHostUp, g, Protocol.QuestHostCheckpoint, asOf, t);
         Interlocked.Increment(ref _w137Checkpoints);
         Console.WriteLine($"MP-W137 host: {why} checkpoint of {entries.Count} changed quest State(s) in {texts.Count} part(s) -> {peers.Count} joiner(s){(inFlight > 0 ? $" ({inFlight} still on their way left out)" : "")}");
     }

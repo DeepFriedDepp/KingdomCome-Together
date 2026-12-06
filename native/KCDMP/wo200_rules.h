@@ -31,6 +31,7 @@ enum class Kind : uint8_t {
     BodyEffect,       // C_BuffEffect, C_ClothingPresetOverride, C_WeaponPresetOverride: whose body is the soul input's
     SceneStarter,     // WO-203 I.5: C_CutsceneHandler -- a scene (a fader, an in-game cutscene) a consequence starts; its AfterPlay starts the
                       // next conversation frames later, outside the pulse that queued it (the closure is carried there: Tap::ContinueLocal)
+    PlayerSwitch,     // WO-228: C_PlayerSwitcherConceptNode -- the quest's own <SwitchPlayer> (the game's one player becomes another character)
     Count
 };
 
@@ -84,6 +85,8 @@ enum class Verdict : uint8_t {
     JoinerStoryBark,      // WO-201 B7: the joiner's own quest logic starts no player monologue, dialogue, urged dialogue or focus camera
     HostScene,            // WO-203 I.5: in a replay's closure the host starts no fader or in-game scene (session C: its AfterPlay started the
                           // forced trialog for the host's Henry)
+    JoinerKeepsHenry,     // WO-228: a joiner's own quest switches this game's player to no other character -- the stretch is the host's, and
+                          // this game's quest never switched back (0.65.6 field, bench p1b-on1: the joiner stayed the other character)
     Count
 };
 
@@ -107,6 +110,8 @@ struct Cfg {
     bool hostClosure = true;   // s1_replay (the host's I.2 rules inside a replay's closure)
     bool route = true;         // s1_route (talker-only, both machines)
     bool storyBarks = true;    // WO-201 B7 joiner_no_story_barks (gate bit 8)
+    bool talkOpen = false;     // WO-228 mp_w228_talk_open: inside a replay closure the host lets a conversation's wrapper open
+    bool keepHenry = false;    // WO-228 mp_w228_keep_henry: a joiner's own quest switches its player to no other character
 };
 
 // Does the decision for this node need its soul inputs read? (Only then does the caller read them: a read runs the node's data inputs.)
@@ -125,14 +130,23 @@ inline bool needs_target(uint8_t role, Kind k, Method m, bool inClosure, bool mi
 
 // The decision. `urgeParent`: a Behaviour node inside an UrgeADialog library (an NPC walks up and starts a dialogue with the player);
 // `moneyParent`: an Items function inside a money library (MoveMoney_*, createmoney*); `scene`: a SceneStarter's read (WO-203 I.5).
+//
+// WO-228 (`wrapper`): a C_DialogueWrapper is the module around a conversation -- its own Execute is its awakening (the data input
+// "Awake" a quest State feeds): that arms the conversation on its NPC (the speak trigger inside it) and starts nothing. What STARTS a
+// conversation for a player is the dialogue node inside it (EnqueueDialogue, from the speak trigger, a wrapper's own trigger in-port,
+// a scene's out-port -- never from Awake: 0 of 494 in the game's quest data). The 0.65.6 field: the joiner's step set a State, the
+// host's replay refused the wrapper it wakes, and the host could not talk to that NPC at all while every later step of the joiner's
+// was "not loaded" there. With talkOpen the wrapper runs; the dialogue nodes inside it stay refused in the closure as before.
 inline Verdict decide(uint8_t role, Kind k, Method m, Target t, bool inClosure, bool mirrorTalker, bool urgeParent, bool moneyParent,
-                      const Cfg& c, Scene scene = Scene::Unknown) {
+                      const Cfg& c, Scene scene = Scene::Unknown, bool wrapper = false) {
     if (k == Kind::None) return Verdict::Run;
     const bool playerBody = (k == Kind::BodyEffect || k == Kind::Interrupt ||
                              (k == Kind::Function && (m == Method::AddBuff || m == Method::SetState || m == Method::Damage))) && t == Target::Player;
     const bool alwaysPlayer = k == Kind::RewardPlayer || (k == Kind::Function && m == Method::PlayerReward) ||
                               (k == Kind::Function && m == Method::Items && moneyParent);
     if (role == kRoleJoiner && c.joined) {
+        // WO-228: the other-character stretch is the host's; this game shows its scenes and listens, as Henry
+        if (k == Kind::PlayerSwitch) return c.keepHenry ? Verdict::JoinerKeepsHenry : Verdict::Run;
         // I.5 first: a quest behaviour on a puppet never runs here, whatever started it (the WO's list: behaviours -- duels, tours,
         // skirmishes --, entity contexts, scheduler links, the teleport interrupts, KillNpc's damage), nor a health written into a copy
         // (II.1: the host's value). The joiner's own Henry is not a puppet. A copy's looks (clothing / weapon presets, buffs) are not
@@ -154,7 +168,9 @@ inline Verdict decide(uint8_t role, Kind k, Method m, Target t, bool inClosure, 
         if (c.hostClosure) {
             // WO-203 I.5: a dialogue or dialogue-wrapper node executed in the closure starts a follow-on conversation for the host's Henry
             // (the replay's own source node is not executed: its out-port is fired directly, so the replay itself runs)
-            if (k == Kind::DialogueStarter || k == Kind::Dialogue || (k == Kind::Function && m == Method::Monologue) || (k == Kind::Behaviour && urgeParent))
+            const bool opens = k == Kind::Dialogue && wrapper && c.talkOpen;   // WO-228: the wrapper's awakening is no start
+            if (k == Kind::DialogueStarter || (k == Kind::Dialogue && !opens) || (k == Kind::Function && m == Method::Monologue) ||
+                (k == Kind::Behaviour && urgeParent))
                 return Verdict::HostDialogue;
             // WO-203 I.5 (session C's hijack): a fader or in-game scene the replay would start for the host's Henry; a scene not read is
             // refused too (fail closed). A rendered video stays WO-179's; a busy handler's input is the host's own scene's.
@@ -224,6 +240,7 @@ inline SceneMark scene_mark(uint32_t cid, Scene s, Verdict v) {
 // machine, at most once per node per kStoryLogEveryMs. Routine refusals (barks, puppets, views, rewards) keep the cap.
 constexpr uint64_t kStoryLogEveryMs = 10ull * 1000;
 inline bool always_logged(Verdict v, Kind k) {
+    if (v == Verdict::JoinerKeepsHenry) return true;   // WO-228: every refused switch of the player is said
     return (v == Verdict::JoinerStoryBark || v == Verdict::HostDialogue || v == Verdict::HostScene) &&
            (k == Kind::DialogueStarter || k == Kind::SceneStarter || k == Kind::Dialogue);
 }
@@ -289,6 +306,7 @@ inline const char* kind_name(Kind k) {
         case Kind::RewardPlayer: return "RewardPlayer";
         case Kind::BodyEffect: return "BodyEffect";
         case Kind::SceneStarter: return "SceneStarter";
+        case Kind::PlayerSwitch: return "PlayerSwitch";
         default: return "None";
     }
 }
@@ -311,6 +329,7 @@ inline const char* verdict_name(Verdict v) {
         case Verdict::TalkerOnlyJoiner: return "talker-only-joiner";
         case Verdict::JoinerStoryBark: return "joiner-story";
         case Verdict::HostScene: return "host-scene";
+        case Verdict::JoinerKeepsHenry: return "joiner-keeps-henry";
         default: return "run";
     }
 }

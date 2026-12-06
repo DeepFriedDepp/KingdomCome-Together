@@ -15,6 +15,7 @@
 #include "wo137.h"
 #include "wo178.h"
 #include "wo189.h"
+#include "wo228.h"
 
 #include <windows.h>
 #include <algorithm>
@@ -282,6 +283,8 @@ void enqueue_detour(void* player, void* spRef) {
     if (g_armed.load(std::memory_order_relaxed)) {
         KCDMP_FAULT_CALL(site, "wo194::note_enqueue");
         fault::guarded(site, [&] { note_enqueue(player, spRef); });
+        KCDMP_FAULT_CALL(site2, "wo228::note_enqueue");
+        fault::guarded(site2, [&] { wo228::note_enqueue(spRef); });   // WO-228: which quest node holds it (every kind of scene)
     }
     g_origEnqueue(player, spRef);
 }

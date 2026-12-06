@@ -101,6 +101,7 @@ add_library(KCDMP SHARED
     wo226.cpp
     wo226_sched.cpp
     wo226_duel.cpp
+    wo228.cpp
     carry_out.cpp
     blow_ledger.cpp
     combat_actions.cpp

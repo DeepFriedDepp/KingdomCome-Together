@@ -93,7 +93,7 @@ public partial class GameBridge
                 foreach (var (name, e) in _w132Engaged.ToArray())
                 {
                     // WO-209 A (adds only): the mirror's stream still has its host NPC fighting -- it stays in my fight
-                    if (now - e.At > Wo132Rules.EngageStale && Wo209MirrorFights(name))
+                    if (now - e.At > Wo132Rules.EngageStale && Wo209MirrorFights(name) && !Wo228JoinQuiet())
                     {
                         _w132Engaged[name] = (now, e.Eid);
                         long k = Interlocked.Increment(ref _w209StaleKept);
@@ -363,6 +363,7 @@ public partial class GameBridge
     {
         if (!NpcCombatEvent.TryFromBytes(a.Payload, out var ev)) { Console.WriteLine($"MP-W132 npc-combat in malformed len={a.Payload.Length}"); return; }
         Interlocked.Increment(ref _w132CombatIn);
+        if (Wo228JoinQuiet()) return;   // WO-228 Phase 2: a join's load is about to start -- no copy is taken into this player's fight
         Wo201NoteHostCombat(ev);   // WO-201 B4: the host's word on who fights
         if (ev.InCombat) Wo151NoteFight(ev.Name, "the host's NPC is in combat");   // WO-151 1.1
         if (ev.InCombat) W164NoteHostCombat(ev.Name);   // WO-164: its copy is never holstered while the host's NPC fights

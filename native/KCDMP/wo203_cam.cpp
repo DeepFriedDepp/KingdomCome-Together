@@ -688,6 +688,62 @@ bool fault_test_due() {
     return true;
 }
 
+// ---------------------------------------------------------------- WO-228 Phase 4: the measure (mp_w228_cam_probe)
+// What each game really draws during a joined conversation, on one clock: the frame's rendered view (the same read on the starter
+// and on the listener) at most every 50 ms and at every jump of it, with the anchor as this machine has it. Rows are kept only while
+// the agent reads them (op 94 cmd 10 arms the probe for 2 s): the switch off = no read, no row. The reads are the sampler's own
+// (read_camera, entity_tm), made at the same point of the frame.
+struct ProbeRow { int64_t t; uint8_t role, flags; float p[3], q[4], fov, anchor[3], yaw; };
+constexpr int kProbeRing = 256;
+constexpr int kProbeRowBytes = 8 + 2 + 12 * 4;
+constexpr int64_t kProbeEveryMs = 50, kProbeArmMs = 2000;
+ProbeRow g_pr[kProbeRing];
+int g_prN = 0;
+SRWLOCK g_prLock = SRWLOCK_INIT;
+std::atomic<int64_t> g_probeUntil{0};
+std::atomic<uint32_t> c_probeRows{0}, c_probeDropped{0};
+Pose g_probePrev{};
+bool g_probeHavePrev = false;
+uint8_t g_probePrevRole = 0;
+int64_t g_probeLastMs = 0;
+
+void probe_frame() {
+    const int64_t now = now_ms();
+    if (now > g_probeUntil.load(std::memory_order_relaxed)) { g_probeHavePrev = false; return; }
+    const uint8_t role = g_s.armed ? 1 : g_v.st == St::On ? 2 : 0;   // 1 the starter, 2 the listener
+    if (!role) { g_probeHavePrev = false; return; }
+    float m[12]{}, fov = 0;
+    if (!read_camera(m, &fov)) return;
+    const Pose cam = wo203cam::pose_from_camera(m, fov);
+    const bool jump = g_probeHavePrev && g_probePrevRole == role && wo203cam::is_jump(g_probePrev, cam);
+    g_probePrev = cam;
+    g_probeHavePrev = true;
+    g_probePrevRole = role;
+    if (!jump && now - g_probeLastMs < kProbeEveryMs) return;
+    g_probeLastMs = now;
+    ProbeRow r{};
+    r.t = now;
+    r.role = role;
+    r.flags = jump ? 1 : 0;
+    std::memcpy(r.p, cam.p, sizeof r.p);
+    r.q[0] = cam.q.x; r.q[1] = cam.q.y; r.q[2] = cam.q.z; r.q[3] = cam.q.w;
+    r.fov = cam.fov;
+    if (role == 1) {
+        float am[12]{};
+        if (entity_tm(g_s.anchorEid, am)) { r.anchor[0] = am[3]; r.anchor[1] = am[7]; r.anchor[2] = am[11]; r.yaw = wo203cam::yaw_from_m34(am); r.flags |= 2; }
+        if (g_s.haveFeet && wo203cam::in_player_head(cam.p, g_s.feet)) r.flags |= 4;   // the starter's own first-person view: no dialogue shot
+    } else if (g_v.haveAnchor) {
+        std::memcpy(r.anchor, g_v.anchor, sizeof r.anchor);
+        r.yaw = g_v.yaw;
+        r.flags |= 2;
+    }
+    AcquireSRWLockExclusive(&g_prLock);
+    if (g_prN == kProbeRing) { std::memmove(&g_pr[0], &g_pr[1], sizeof(ProbeRow) * (kProbeRing - 1)); --g_prN; c_probeDropped.fetch_add(1, std::memory_order_relaxed); }
+    g_pr[g_prN++] = r;
+    ReleaseSRWLockExclusive(&g_prLock);
+    c_probeRows.fetch_add(1, std::memory_order_relaxed);
+}
+
 void tick() {
     fault::guarded_silent([] { trace_frame(); });
     if (g_v.st != St::Off) {
@@ -701,6 +757,10 @@ void tick() {
     if (g_s.armed) {
         const bool ok = fault::guarded(g_callSite, [] { tick_sampler(); });
         if (!ok) { g_s.armed = false; logf("WO203B-CAMPOLL sampler FAULTED -- disarmed"); }
+    }
+    if (g_probeUntil.load(std::memory_order_relaxed) && !fault::guarded(g_callSite, [] { probe_frame(); })) {
+        g_probeUntil.store(0);   // a fault in the measure: the measure is off until it is asked for again
+        logf("W228-CAM probe FAULTED -- off");
     }
 }
 
@@ -825,6 +885,28 @@ uint8_t op_view(uint8_t, const uint8_t* body, size_t len, uint8_t* out, size_t c
             *outLen = o;
             return wo163::kROk;
         }
+        case 10: {   // WO-228: the probe's rows (and its arming): [n:1] n x {t:i64, role:1, flags:1 (1 jump, 2 anchor, 4 own view), pos 3f, quat 4f,
+                     // fov f, anchor 3f, yaw f}. Its own ring under its own lock: served on the pipe's reader thread.
+            g_probeUntil.store(now_ms() + kProbeArmMs, std::memory_order_relaxed);
+            size_t o = 1;
+            int n = 0;
+            AcquireSRWLockExclusive(&g_prLock);
+            while (n < g_prN && n < 16 && o + kProbeRowBytes <= cap) {
+                const ProbeRow& r = g_pr[n];
+                put(out, &o, r.t); put(out, &o, r.role); put(out, &o, r.flags);
+                for (float f : r.p) put(out, &o, f);
+                for (float f : r.q) put(out, &o, f);
+                put(out, &o, r.fov);
+                for (float f : r.anchor) put(out, &o, f);
+                put(out, &o, r.yaw);
+                ++n;
+            }
+            if (n > 0) { std::memmove(&g_pr[0], &g_pr[n], sizeof(ProbeRow) * (g_prN - n)); g_prN -= n; }
+            ReleaseSRWLockExclusive(&g_prLock);
+            out[0] = static_cast<uint8_t>(n);
+            *outLen = o;
+            return wo163::kROk;
+        }
         default: return wo163::kRBadRequest;
     }
 }
@@ -928,7 +1010,7 @@ int status(char* out, int n) { return view_status(out, n); }
 
 // Op 94 cmd 2 (samples) on the pipe's reader thread; every other command goes to the main thread as before.
 bool op_view_off_main(uint8_t op, const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t* outLen, uint8_t* reason) {
-    if (len < 2 || body[1] != 2) return false;
+    if (len < 2 || (body[1] != 2 && body[1] != 10)) return false;   // samples in; WO-228: the probe's rows out
     *reason = op_view(op, body, len, out, cap, outLen);
     return true;
 }

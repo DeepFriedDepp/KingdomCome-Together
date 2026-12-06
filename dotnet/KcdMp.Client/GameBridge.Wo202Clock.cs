@@ -14,7 +14,7 @@ namespace KcdMp.Client;
 public partial class GameBridge
 {
     private long _w202VoiceUntilMs;   // the end of the latest voice line this machine's engine started (the speech capture's poll)
-    private long _w202ClockSeeks, _w202ClockSpeedSets, _w202ClockBackRefused, _w202ClockStale;
+    private long _w202ClockSeeks, _w202ClockSpeedSets, _w202ClockBackRefused, _w202ClockStale, _w228JumpsWaited;
 
     /// <summary>The speech poll saw a line start (its age and length): a cutscene jump waits until it has ended.</summary>
     private void Wo202NoteVoice(int ageMs, float durS)
@@ -26,7 +26,7 @@ public partial class GameBridge
     private async Task Wo202ClockV2Async(W194Own o, byte src, double partnerS, long arrivedMs)
     {
         long runsAt = _w194Remote.TryGetValue(src, out var rr) && rr.Name == o.Name ? rr.RunsAtMs : 0;
-        if (!Wo194Rules.IsFollower(o.PlayMs, runsAt)) return;   // this copy ran first: the partner follows it
+        if (!Wo228Follows(o, src, runsAt)) return;   // this copy ran first: the partner follows it (WO-228: a joiner's copy always follows the host's)
         long now = Environment.TickCount64;
         double est;
         int kept;
@@ -44,7 +44,15 @@ public partial class GameBridge
         o.FirstAligned = true;
         if (drift > Wo202Rules.SeekOverS) { if (o.V2BehindSinceMs == 0) o.V2BehindSinceMs = now; }
         else o.V2BehindSinceMs = 0;
-        if (Wo202Rules.SeekNow(drift, o.V2BehindSinceMs, now, _w202VoiceUntilMs))
+        bool early = Wo228Rules.JumpTooEarly(W228On("w228_scene_follow"), own.T);   // WO-228: speed only in the scene's first seconds
+        if (early && drift > Wo202Rules.SeekOverS && !o.V2EarlySaid)
+        {
+            o.V2EarlySaid = true;
+            Interlocked.Increment(ref _w228JumpsWaited);
+            Console.WriteLine(FormattableString.Invariant(
+                $"W228-FOLLOW '{o.Name}' is {drift:F3} s behind the host's copy at {own.T:F3} s: no jump in its first {Wo228Rules.JumpAfterS:F0} s (the scene takes its people over there) -- speed closes it until then"));
+        }
+        if (!early && Wo202Rules.SeekNow(drift, o.V2BehindSinceMs, now, _w202VoiceUntilMs))
         {
             var s = await _combat.Wo194SeqSetAsync(o.Name, (float)est);
             o.V2Seeks++;

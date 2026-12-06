@@ -1,0 +1,49 @@
+// Copyright (C) 2026 the Kingdom Come: Together contributors (AUTHORS). SPDX-License-Identifier: GPL-3.0-only
+// GPLv3 section 7 additional terms: NOTICE. This project's own code only; Kingdom Come: Deliverance II and its
+// content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
+#pragma once
+// WO-228 (docs/WO-228-findings.md): the fixes from the long 0.65.6 session -- the native half.
+//
+// A scene closes when it ends. A cutscene whose quest node has AutoFinish off stays "ended, waiting for the FinishCutscene signal" until
+// its quest sends that signal (C_CutsceneHandler::Execute: the FinishCutscene input is taken only at handler state 4). On a joiner whose
+// quest is a bystander the signal never comes: the scene is never finalized, its end fade stays, and every later scene queues behind it.
+// This half reads that state (the cutscene player's active configuration, its handler and the handler's state) and, when the agent asks,
+// pulses the handler's own FinishCutscene input -- the engine's own entry, the same C_Node::Execute an edge into it makes. Nothing is
+// written to the engine's memory here.
+//
+// One pipe op in the WO-163 family, registered through wo203.h (main thread), with a sub-command byte:
+//   252 [sub:1] ...
+//     sub 1 Config [bits:4][role:1] -> [effective bits:4]            (role 0 none, 1 the host, 2 a joiner in the host's world)
+//     sub 2 Status -> text
+//     sub 3 Scene -> text "active=<0|1> name=<scene> hstate=<n> autoplay=<n> autofinish=<n> pstate=<n> play=<n> pos=<n> finish=<n>
+//                          handler=<path|-> known=<n>"              (read only)
+//     sub 4 Finish [len:1][name] -> [result:1][text]                 result 1 fired, 0 refused (not the active scene / not waiting /
+//                          AutoFinish on / no handler path), 2 not armed, 5 refused on this machine (the host, or the switch off)
+#include <cstddef>
+#include <cstdint>
+
+namespace kcdmp::wo228 {
+
+constexpr uint8_t kOp = 252;
+constexpr uint8_t kSubConfig = 1, kSubStatus = 2, kSubScene = 3, kSubFinish = 4;
+constexpr uint8_t kSubEnqueued = 5;   // [len][name] -> "known=0|1 age_ms=<n>": this game's newest enqueue of a scene of that name
+
+// the native word's bits (the agent's W228Switch.NativeNames, in order)
+constexpr uint32_t kBitSceneClose = 1u << 0;   // Phase 1: a joiner's ended scene whose finish signal never came is finished the engine's own way
+constexpr uint32_t kBitTalkOpen = 1u << 1;     // Phase 3: (host) a conversation's wrapper opens inside a joiner's replayed step
+constexpr uint32_t kBitKeepHenry = 1u << 2;    // Phase 1: a joiner's own quest never switches this game's player (the other-character stretch is the host's)
+constexpr uint32_t kBitBlowGuard = 1u << 3;   // a blow struck with an item that is no weapon wears no weapon (wo228_blow.h): the game's own way out, not its crash
+constexpr uint32_t kBitsAll = (1u << 4) - 1;
+constexpr uint32_t kBitsDefault = kBitsAll;
+
+uint8_t role();
+bool on(uint32_t bit);     // the agent's word, less the bench twin's (KCDMP_TEST_W228_OFF=<names>|all)
+uint32_t twin_off_bits(const char* names);
+bool ops_registered();
+
+void install();            // dllmain, after wo194::install (RTTI anchors; no patch; one first-chance handler for the blow guard's one instruction)
+// wo194's EnqueueCutscene detour, on the thread the enqueue came on, before the engine's own function: which quest node holds this
+// configuration (every kind of scene). Reads only.
+void note_enqueue(void* spRef);
+
+} // namespace kcdmp::wo228

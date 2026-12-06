@@ -8,6 +8,7 @@
 #include "wo202_rules.h"
 #include "wo200_rules.h"
 #include "wo221.h"
+#include "wo228.h"
 
 #include <windows.h>
 #include <atomic>
@@ -166,6 +167,7 @@ const ClassRow kClasses[] = {
     {"RPGModule.dll", ".?AVC_ClothingPresetOverride@rpgmodule@wh@@", Kind::BodyEffect},
     {"RPGModule.dll", ".?AVC_WeaponPresetOverride@rpgmodule@wh@@", Kind::BodyEffect},
     {"GUIModule.dll", ".?AVC_CutsceneHandler@guimodule@wh@@", Kind::SceneStarter},   // WO-203 I.5
+    {"PlayerModule.dll", ".?AVC_PlayerSwitcherConceptNode@playermodule@wh@@", Kind::PlayerSwitch},   // WO-228
 };
 constexpr int kNClasses = static_cast<int>(sizeof kClasses / sizeof kClasses[0]);
 const void* g_vft[kNClasses]{};
@@ -186,6 +188,9 @@ constexpr char kRttiIngame[] = ".?AVC_IngameCutscene@guimodule@wh@@";   // E_Cut
 const void* g_vftSceneCfg = nullptr;
 const void* g_vftFader = nullptr;
 const void* g_vftIngame = nullptr;
+
+constexpr int kRowWrapper = 1;        // WO-228: kClasses' C_DialogueWrapper row
+std::atomic<uint32_t> c_wrapperOpened{0};
 
 int class_row(const void* vt) {
     if (!vt) return -1;
@@ -813,7 +818,21 @@ bool gate(void* node, void* /*ctx*/) {
     // WO-203 I.5: a scene handler -- may its Execute start a scene, and (the host inside a replay closure) is that scene the player's?
     HandlerRead hr;
     if (k == Kind::SceneStarter) read_handler(node, role == kRoleHost && inClosure && c.hostClosure, &hr);
-    Verdict v = decide(role, k, m, t, inClosure, mirror, urge, money, c, hr.scene);
+    // WO-228 (mp_w228_talk_open): a conversation's wrapper -- its Execute opens the conversation on its NPC, it starts none
+    const bool wrapper = k == Kind::Dialogue && class_row(vt) == kRowWrapper;
+    c.talkOpen = wo228::on(wo228::kBitTalkOpen);
+    c.keepHenry = wo228::on(wo228::kBitKeepHenry);
+    Verdict v = decide(role, k, m, t, inClosure, mirror, urge, money, c, hr.scene, wrapper);
+    if (wrapper && role == kRoleHost && inClosure && c.hostClosure && c.talkOpen && v == Verdict::Run) {
+        const uint32_t n = c_wrapperOpened.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (n <= 40 || n % 50 == 0) {
+            char wp[480] = "?";
+            ++t_inGate;
+            wo137::path_of(node, wp, sizeof wp);
+            --t_inGate;
+            logf("W228-TALK host: %s runs in closure %08X -- a conversation's wrapper opens here, it starts none [n=%u]", wp, cid, n);
+        }
+    }
     // WO-201 B7: the joiner's own quest logic starts no story bark (his own conversation's chain and interactions stay his; WO-203 I.5: a
     // chain carried across a scene his conversation started is his own too)
     if (v == Verdict::Run && role == kRoleJoiner && c.joined && c.storyBarks && story_starter(k, m)) {
@@ -1182,14 +1201,15 @@ int status_text(char* out, int n) {
     return _snprintf_s(out, static_cast<size_t>(n), _TRUNCATE,
         "wo200 tap=%d gate=%d ports=%d classes=%d/%d role=%u joined=%d tapBits=%u gateBits=%u taps=%u captured=%u quiet=%u continued=%u "
         "scene_continues=%u gates=%u classified=%u reads=%u puppet=%u host_dialogue=%u host_view=%u talker_host=%u talker_joiner=%u joiner_story=%u "
-        "host_scene=%u replays=%u replay_refused=%u marks=%zu player=%d npc_triggers=%zu npc_trigger_quiet=%u npc_trigger_resolved=%u npc_trigger_missing=%u",
+        "host_scene=%u replays=%u replay_refused=%u marks=%zu player=%d npc_triggers=%zu npc_trigger_quiet=%u npc_trigger_resolved=%u npc_trigger_missing=%u keeps_henry=%u",
         A.tap, A.gate, A.ports, g_found, kNClasses, g_role.load(), g_joined.load(), g_tapBits.load(), g_gateBits.load(), c_tapCalls.load(),
         c_captured.load(), c_quiet.load(), c_continued.load(), c_sceneContinued.load(), c_gateCalls.load(), c_gateClassified.load(), c_targetReads.load(),
         c_verdict[static_cast<int>(Verdict::PuppetRefused)].load(), c_verdict[static_cast<int>(Verdict::HostDialogue)].load(),
         c_verdict[static_cast<int>(Verdict::HostView)].load(), c_verdict[static_cast<int>(Verdict::TalkerOnlyHost)].load(),
         c_verdict[static_cast<int>(Verdict::TalkerOnlyJoiner)].load(), c_verdict[static_cast<int>(Verdict::JoinerStoryBark)].load(),
         c_verdict[static_cast<int>(Verdict::HostScene)].load(), c_replays.load(), c_replayRefused.load(), g_marks.size(), g_playerFull.load() != nullptr,
-        g_npcTrig.size(), c_npcTrigQuiet.load(), c_npcTrigResolved.load(), c_npcTrigMissing.load());
+        g_npcTrig.size(), c_npcTrigQuiet.load(), c_npcTrigResolved.load(), c_npcTrigMissing.load(),
+        c_verdict[static_cast<int>(Verdict::JoinerKeepsHenry)].load());
 }
 
 uint8_t handle(uint8_t op, const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t* outLen) {

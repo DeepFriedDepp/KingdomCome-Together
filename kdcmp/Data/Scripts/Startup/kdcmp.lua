@@ -889,6 +889,7 @@ end
 -- Transient feedback: "Declined", "PeerDisconnected", and so on.
 function KCD2MP_ShowInteractionMsg(text)
     mp_log_text("msg", text)   -- WO-98 Phase 6
+    if KCD2MP_W228KeepOff and KCD2MP_W228KeepOff("line", text) then return end   -- WO-228: not over a scene or a conversation (logged)
     KCD2MP.interactionMsg = { text = tostring(text), shownAt = os.clock() }
 end
 
@@ -1082,10 +1083,11 @@ end
 -- middle of the screen using the standard KCD2 font... it looks janky being
 -- in the top left and is not immersive." DrawText remains the fallback if
 -- the UIAction path ever fails.
-function KCD2MP_ShowNativeToast(text)
+function KCD2MP_ShowNativeToast(text, always)
     if KCD2MP_W201ToastAscii then text = KCD2MP_W201ToastAscii(text) end   -- WO-201 B19: the HUD's font draws ASCII only (the field lost an em dash)
     mp_log_text("native", text)   -- WO-98 Phase 6
     if KCD2MP_W164NoteToast then pcall(KCD2MP_W164NoteToast, text) end   -- WO-164 M
+    if not always and KCD2MP_W228KeepOff and KCD2MP_W228KeepOff("toast", text) then return end   -- WO-228: not over a scene or a conversation (logged)
     if KCD2MP.w154menu and KCD2MP.w154menu.clean then return end   -- WO-154: the clean screen shows no toast (still logged)
     local ok = pcall(function()
         UIAction.CallFunction("hud", -1, "ShowInfoText", tostring(text), 10, 5000, true)
@@ -5564,6 +5566,10 @@ function KCD2MP_JoinBarText(partner, phase, pct, stageS)
     if phase == "loading" then title = string.format("%s is loading your world... %d s", who, secs)
     elseif phase == "sending" then title = string.format("Sending the world to %s... %d%%", who, p)
     else title = string.format("%s is joining -- saving the world... %d s", who, secs) end
+    -- WO-228 Phase 2: what the partner is really waiting on, while their load has not started (the agent's word, 8 s fresh)
+    if phase == "loading" and W228 and W228.joinWait and W228.joinWait.text and os.clock() - (W228.joinWait.at or 0) < 8 then
+        title = string.format("%s %s... %d s", who, W228.joinWait.text, secs)
+    end
     local order = { "saving", "sending", "loading" }
     local names = { saving = "save", sending = "send", loading = "load" }
     local at = 1
@@ -12419,6 +12425,8 @@ function KCD2MP_LabelTick()
     -- WO-154: the name badges and the ping line are the player's to hide (mp_name_badges, mp_ping_line, mp_clean_screen)
     local mm = KCD2MP.w154menu
     local badges = not (mm and (mm.clean or mm.nameBadges == false))
+    if badges and KCD2MP_W228BadgesOff and KCD2MP_W228BadgesOff() then badges = false end   -- WO-228: no name over a conversation
+    if W228 and W228.body and W228.body.off then pcall(KCD2MP_W228BodyTick) end   -- WO-228: never left unseen
     local w194hid = KCD2MP.w194 and KCD2MP.w194.hidden   -- WO-194: a figure hidden for a cutscene shows no name over the scene either
     for id, lbl in pairs(KCD2MP.labelCache) do
         if badges and lbl.size > 0 and not (w194hid and w194hid[id]) then
@@ -22315,12 +22323,17 @@ function KCD2MP_W164Frame()
             if t.id and not t.started and not t.sawDialog and not t.w164Retried and (now - t.since) > W164_RETRY_S
                and t.via ~= "request-fallback" and t.via ~= "forced"   -- WO-166 T1: only the player's own press is retried
                and not (KCD2MP_W167RetryHeld and KCD2MP_W167RetryHeld(name, t)) then   -- WO-167 T1: never within 3 s of a dialogue's end
-                KCD2MP_W164Retry(name, t)
+                -- WO-228 (mp_w228_talk_close): a player who listens to the partner's conversation opens none of his own under it
+                if not (KCD2MP_W228TalkWhileListening and KCD2MP_W228TalkWhileListening(name, t, "its retry was due")) then
+                    KCD2MP_W164Retry(name, t)
+                end
             end
             -- WO-221 B (mp_talk_force): the retry was not taken either -> the conversation is forced, once
             if t.w164Retried and not t.started and not t.sawDialog and not t.w221Forced and (now - t.since) > W164_RETRY_S
                and t.via ~= "request-fallback" and t.via ~= "forced" and KCD2MP_W221TalkForce then
-                KCD2MP_W221TalkForce(name, t)
+                if not (KCD2MP_W228TalkWhileListening and KCD2MP_W228TalkWhileListening(name, t, "its forced start was due")) then
+                    KCD2MP_W221TalkForce(name, t)
+                end
             end
         end
     end
@@ -33606,6 +33619,10 @@ do   -- the area's locals end with it (the main chunk's locals stay under the WO
     -- with the starter's own dialogue frame, 2026-10-22)
     local W3C_HUD = { "Compass", "Cursor", "CursorCross", "CursorOutline", "Hints", "Stats", "Buffs", "QAMWeapon", "QAMFood" }
     local W3C_HUD_ON = { "RatioStrips" }
+    -- WO-228 (mp_w228_clear_view): hidden whenever they show while this player listens -- the game's own marks, and the HUD again (a
+    -- listen that begins on a black screen finds nothing visible to hide: run p1m-look1 had the compass and the bars over it)
+    local W3C_HUD_LATE = { "Trespassing", "Crime", "Wanted", "TutorialMessage", "Compass", "Cursor", "CursorCross", "CursorOutline", "Hints", "Stats",
+                           "Buffs", "QAMWeapon", "QAMFood" }
     local W3C_RANGE = 6.0
 
     local function w3c_figure(starter)
@@ -33633,13 +33650,23 @@ end
     -- opened it) -- this player listens in when he is within 30 m of the partner and free: not listening already, no talk of his own, no
     -- fight. Otherwise the prompt stays, as for any talk.
     local W3C_AUTO_RANGE = 30.0
+    -- WO-228 (mp_w228_listen): the story moves this player with the host -- the agent says so (KCD2MP_W228Carried), again every
+    -- minute while it lasts. Then the host's conversation is his to hear from its first line, wherever his body still is.
+    local function w3c_carried()
+        local c = W228 and W228.clear
+        if not c or c.carried ~= true or os.clock() - (c.carriedAt or -1000) > 150 then return false end
+        if not (KCD2MP_W228On and KCD2MP_W228On("w228_listen")) then return false end
+        W3C.stats.carriedJoins = (W3C.stats.carriedJoins or 0) + 1
+        if W3C.stats.carriedJoins <= 12 then mp_log("W228-LISTEN the 30 m rule is not asked: the story moves this player with the host [n=" .. W3C.stats.carriedJoins .. "]") end
+        return true
+    end
     local function w3c_autojoin(starter, cid)
         local why = nil
         local fig = w3c_figure(starter)
         if W3C.listening then why = "listening already"
         elseif not W3C.join then why = "joining is off"
         elseif not fig then why = "no partner figure here"
-        elseif not w3c_near(fig, W3C_AUTO_RANGE) then why = "the partner is farther than 30 m"
+        elseif not w3c_near(fig, W3C_AUTO_RANGE) and not w3c_carried() then why = "the partner is farther than 30 m"
         else
             local own, danger = false, false
             pcall(function() own = player.human:IsInDialog() == true end)
@@ -33649,7 +33676,67 @@ end
         if why then W3C.stats.autoNot = (W3C.stats.autoNot or 0) + 1 else W3C.stats.auto = (W3C.stats.auto or 0) + 1 end
         mp_log(string.format("WO208-AUTOJOIN partner=%s cid=%s %s [auto=%d not=%d]", starter, cid,
             why and ("not joined -- " .. why) or "listening in: it started by itself and the partner is near", W3C.stats.auto or 0, W3C.stats.autoNot or 0))
-        if not why then KCD2MP_EmitEvent("w203_join", starter .. " " .. cid .. " auto") end
+        if not why then W3C.autoAt = os.clock(); KCD2MP_EmitEvent("w203_join", starter .. " " .. cid .. " auto") end
+end
+    function KCD2MP_W203IsListening() return W3C.listening ~= nil end
+
+    -- WO-228 (mp_w228_keep_henry; the agent, when this player's own story seated his Henry while the host plays another character):
+    -- the seat is the other character's. The player's own seat state is reset the way the Unstuck command resets it (the game's own
+    -- console words on the player's own body) and he stands up; nothing else of the Unstuck command's steps is touched.
+    function KCD2MP_W228LeaveSeat()
+        local nm = nil
+        pcall(function() if player and player.GetName then nm = player:GetName() end end)
+        local reset = "no"
+        if nm and string.find(tostring(nm), "^[%w_]+$") and System and System.ExecuteCommand then
+            local ok1 = pcall(System.ExecuteCommand, "wh_ai_NPCStateResetElement " .. tostring(nm) .. " Unstance")
+            local ok2 = pcall(System.ExecuteCommand, "wh_ai_NPCStateResetElement " .. tostring(nm) .. " Stance")
+            reset = (ok1 and ok2) and "asked" or "err"
+        end
+        local stood = pcall(function() player.actor:StandUp() end)
+        mp_log(string.format("W228-SEAT this Henry leaves the other character's seat: seat state reset=%s stand-up=%s", reset, tostring(stood)))
+    end
+
+    -- WO-228 (mp_w228_listen; the agent asks every second while the offer stands and this player is not in it): WO-208's try came
+    -- once, at the offer -- a player 879 m away at that instant (pulled to the partner 0.3 s later) never heard the conversation.
+    -- The same rule again, said in the log only when its answer changes.
+    function KCD2MP_W228AutoJoin(starter, cid, anchor, rejoins)
+        starter = tostring(starter)
+        local o = W3C.offers[starter]
+        if not o and anchor ~= nil and (tonumber(rejoins) or 0) > 0 and not W3C.listening
+           and not (W3C.gone and W3C.gone[starter] == tostring(cid)) then
+            -- the join took the offer away; a listening that something else than the conversation's end or this player ended
+            -- (the view's own silence rule, a fault, a scene of his own) leaves the conversation standing: its offer stands again
+            o = { cid = tostring(cid), anchor = tostring(anchor) }
+            W3C.offers[starter] = o
+            mp_log(string.format("W228-LISTEN partner=%s cid=%s the conversation still stands after the listening was cut short: its offer stands again (time %d)",
+                starter, tostring(cid), tonumber(rejoins) or 0))
+        end
+        if not o or o.cid ~= tostring(cid) or W3C.listening then return false end
+        local why = nil
+        local fig = w3c_figure(starter)
+        if not W3C.join then why = "joining is off"
+        elseif not fig then why = "no partner figure here"
+        elseif not w3c_near(fig, W3C_AUTO_RANGE) and not w3c_carried() then why = "the partner is farther than 30 m"
+        else
+            local own, danger = false, false
+            pcall(function() own = player.human:IsInDialog() == true end)
+            pcall(function() danger = player.soul:IsInCombatDanger() == true end)
+            if own then why = "in a talk of his own" elseif danger then why = "in a fight" end
+        end
+        o.retries = (o.retries or 0) + 1
+        if why then
+            if o.lastWhy ~= why then
+                o.lastWhy = why
+                mp_log(string.format("W228-LISTEN partner=%s cid=%s still not joined -- %s (asked again every second while it lasts)", starter, tostring(cid), why))
+            end
+            return false
+        end
+        W3C.stats.auto = (W3C.stats.auto or 0) + 1
+        W3C.stats.autoLate = (W3C.stats.autoLate or 0) + 1
+        mp_log(string.format("W228-LISTEN partner=%s cid=%s listening in on try %d: the partner is near and this player is free now [late=%d]", starter, tostring(cid), o.retries, W3C.stats.autoLate))
+        W3C.autoAt = os.clock()
+        KCD2MP_EmitEvent("w203_join", starter .. " " .. tostring(cid) .. " auto")
+        return true
 end
 
     -- The agent: a partner's conversation exists (joinable 1/0) or is gone; auto 1: it started by itself (WO-208 C.4).
@@ -33666,6 +33753,8 @@ end
         end
 end
     function KCD2MP_W203Gone(starter, cid)
+        W3C.gone = W3C.gone or {}
+        W3C.gone[tostring(starter)] = tostring(cid)   -- WO-228: an ended conversation's offer is never put up again
         local o = W3C.offers[tostring(starter)]
         if o and o.cid == tostring(cid) then W3C.offers[tostring(starter)] = nil end
 end
@@ -33800,6 +33889,7 @@ end
         pcall(ActionMapManager.EnableActionMap, L.map or "dialog", false)
         W3C.listening = nil
         W3C.gen = W3C.gen + 1   -- the watch chain stops
+        if KCD2MP_W228BodyTick then pcall(KCD2MP_W228BodyTick) end   -- WO-228 (mp_w228_own_body): his own body is drawn again
         W3C.stats.leaves = W3C.stats.leaves + 1
         mp_log(string.format("WO203B-LISTEN off partner=%s cid=%s why=%s -- the dialog lock off, the HUD given back", L.starter, L.cid, tostring(reason)))
         return true
@@ -33811,7 +33901,7 @@ end
         if not L then return end
         w3c_restore(why)
         KCD2MP_EmitEvent("w203_leave", L.starter .. " " .. L.cid .. " " .. why)
-        KCD2MP_ShowNativeToast("You left the conversation.")
+        KCD2MP_ShowNativeToast("You left the conversation.", true)
 end
 
     local function w3c_watch(gen)
@@ -33828,6 +33918,20 @@ end
         if L.ticks % 5 == 0 and L.map and ((not KCD2MP_W218On) or KCD2MP_W218On("listen_reassert")) then
             pcall(ActionMapManager.EnableActionMap, L.map, true)
         end
+        if KCD2MP_W228On and KCD2MP_W228On("w228_clear_view") then
+            for _, clip in ipairs(W3C_HUD_LATE) do
+                local ok, vis = pcall(UIAction.IsVisible, "hud", 0, clip)
+                if ok and vis then
+                    pcall(UIAction.SetVisible, "hud", 0, clip, false)
+                    local known = false
+                    for _, c in ipairs(L.hidden or {}) do if c == clip then known = true end end
+                    if not known then L.hidden = L.hidden or {}; L.hidden[#L.hidden + 1] = clip end
+                    L.late = (L.late or 0) + 1
+                    if L.late <= 6 then mp_log("W228-CLEAR the HUD's " .. clip .. " is hidden while this player listens (given back when the conversation ends) [n=" .. L.late .. "]") end
+                end
+            end
+        end
+        if KCD2MP_W228BodyTick then KCD2MP_W228BodyTick() end   -- WO-228 (mp_w228_own_body)
         Script.SetTimer(200, function() w3c_watch(gen) end)
 end
 
@@ -33871,7 +33975,11 @@ end
         local gen = W3C.gen
         Script.SetTimer(200, function() w3c_watch(gen) end)
         mp_log(string.format("WO203B-LISTEN on partner=%s cid=%s anchor=%s hud_hidden=%d", W3C.listening.starter, W3C.listening.cid, W3C.listening.anchor, #W3C.listening.hidden))
-        KCD2MP_ShowNativeToast("Listening in - press Back to leave.")
+        if os.clock() - (W3C.autoAt or -100) < 20 and KCD2MP_W228On and KCD2MP_W228On("w228_clear_view") then
+            mp_log("W228-CLEAR the listening hint is not drawn: this conversation started by itself and this player was brought into it (Back still leaves)")
+        else
+            KCD2MP_ShowNativeToast("Listening in - press Back to leave.", true)
+        end
 end
 
     -- The agent: the conversation ended, or the view ended for a reason of the agent's (silence, menu, load, scene, starter gone, fault).
@@ -33880,7 +33988,15 @@ end
         if not L or L.starter ~= tostring(starter) then return end
         if tostring(reason) == "ended" or tostring(reason) == "end" then W3C.stats.ends = W3C.stats.ends + 1 end
         w3c_restore(reason)
-        if tostring(reason) ~= "load" then KCD2MP_ShowNativeToast(tostring(reason) == "ended" and "The conversation ended." or "You left the conversation.") end
+        local r = tostring(reason)
+        if (r == "ended" or r == "end" or r == "scene") and KCD2MP_W228On and KCD2MP_W228On("w228_clear_view") then
+            mp_log("W228-CLEAR no toast for the conversation's end (" .. r .. "): the screen shows it")
+        elseif (r == "silence" or r == "fault" or r == "lost") and KCD2MP_W228On and KCD2MP_W228On("w228_listen") then
+            -- run p1r-run2: "You left the conversation." stood on the screen while the mod joined it again by itself two seconds
+            -- later -- he had not left; the view had ended itself after 3 s without a camera sample
+            mp_log("W228-LISTEN no \"you left\" toast (" .. r .. "): this player did not leave; the conversation is joined again while it stands")
+            if W228 and W228.clear then W228.clear.cutAt = os.clock() end   -- mp_w228_clear_view: the gap until it is joined again is still his
+        elseif r ~= "load" then KCD2MP_ShowNativeToast(r == "ended" and "The conversation ended." or "You left the conversation.", true) end
 end
 
     -- The agent after a load: nothing of the listening state survives one (the view went with the load; the lock and the HUD come back).
@@ -34130,7 +34246,7 @@ do
         else
             c4_highlight(tonumber(index) or 0)
         end
-        KCD2MP_ShowNativeToast(pick)
+        KCD2MP_ShowNativeToast(pick, true)   -- part of the conversation: drawn while listening
         mp_log(string.format("WO204-CONV chosen decision=%s row=%s vote=%s -> %s (the listener)", tostring(decId), tostring(index), tostring(C4.vote), pick))
         if KCD2MP_W207TimerClear then KCD2MP_W207TimerClear() end   -- WO-207 A.3: the decision is over
         local dec = C4.dec
@@ -37945,6 +38061,412 @@ do
         local fname = "KCD2MP_W226Set_" .. k
         _G[fname] = function(arg) return KCD2MP_W226Set(k, arg) end
         System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-226 " .. W226.HELP[k] .. " (default " .. (W226.OFF_BY_DEFAULT[k] and "off" or "on") .. "): mp_" .. k .. " on|off")
+    end
+end
+
+-- ===== WO-228: the fixes from the long 0.65.6 session -- scenes, the rejoin, conversations (docs/WO-228-findings.md) =====
+-- Every switch ships on but the camera probe. The agent tells this file the states (KCD2MP_W228Cfg, with the bench's twins applied); a
+-- console switch here goes to the agent, which tells the DLL and this file back. mp_w228_status lists them and the DLL's numbers.
+-- Log tags: W228-CFG, W228-TOGGLE, W228-STATUS, W228-HOLD; the agent's W228-CLOSE / W228-BLACK / W228-FOLLOW / W228-HOST lines.
+do
+    W228 = W228 or {}
+    W228.on = W228.on or {}
+    W228.HELP = {
+        w228_scene_close = "scenes: (joiner) a scene closes when it ends -- one end, and a scene left waiting for a signal only the host's story sends is finished",
+        w228_fader_host = "scenes: (joiner) a black screen is left alone only while a scene really plays on it",
+        w228_scene_follow = "scenes: (joiner) the host's scene is shown from its start, and you are brought to the host when it ends",
+        w228_card_follow = "scenes: (joiner) a text card or fade that moves the host runs here with the host's",
+        w228_trespass = "scenes: (joiner) no trespass while you are held, black or were just placed by a scene",
+        w228_join_fight = "the rejoin: a join never waits on a fight that is not yours",
+        w228_talk_open = "conversations: a quest conversation that your partner's step opens is open for you too",
+        w228_keep_henry = "scenes: (joiner) while the host plays another character you stay Henry -- your game switches its player to no one",
+        w228_talk_close = "conversations: a conversation you joined lets you go when it ends",
+        w228_cam = "conversations: the listening camera follows the speaker",
+        w228_cam_probe = "research: the conversation camera's measure (log lines only)",
+        w228_bench_pose = "figures: your partner at the alchemy bench or the anvil shows the craftsman's work, not a rest pose",
+        w228_blow_guard = "fights: a blow struck with something that is no weapon no longer takes the game down (a crash of the wedding brawl)",
+        w228_clear_view = "screen: nothing of the mod's own (toasts, lines, name badges) is drawn over a scene or a conversation you watch; the trespass mark and tutorial card are hidden while you listen",
+        w228_figure_as = "figures: while the host plays the other character his figure wears what that character wears (also nothing at all)",
+        w228_cp_order = "quests: the host's regular quest comparison never sets your quest back behind a step the host made after it was taken",
+        w228_own_body = "scenes: (joiner) when the story has moved you to the host and you listen to his conversation, your own Henry is not in the picture",
+        w228_apply_again = "people: (joiner) what a person of the host's world does (a seat, a work) is given to your game again when it did not take it in a busy moment",
+        w228_listen = "conversations: your partner's conversation that started by itself is listened to whenever it can be (asked again while it lasts), and nothing is held or said over it",
+    }
+    W228.OFF_BY_DEFAULT = { w228_cam_probe = true }
+    W228.APPLY = {}
+    function KCD2MP_W228On(name)
+        local v = W228.on[tostring(name)]
+        if v == nil then return not W228.OFF_BY_DEFAULT[tostring(name)] end
+        return v
+    end
+    local function apply(k, v)
+        W228.on[k] = v
+        local f = W228.APPLY[k]
+        if f then pcall(f, v) end
+    end
+    function KCD2MP_W228Cfg(list)
+        local n = 0
+        for kv in string.gmatch(tostring(list or ""), "[^,]+") do
+            local k, v = string.match(kv, "^%s*([%w_]+)=(%a+)%s*$")
+            if k and W228.HELP[k] then
+                local b = (v == "on")
+                if W228.on[k] ~= b then apply(k, b) end
+                n = n + 1
+            end
+        end
+        if n > 0 and not W228.told then
+            W228.told = true
+            local parts = {}
+            for k in pairs(W228.HELP) do parts[#parts + 1] = k .. "=" .. (KCD2MP_W228On(k) and "on" or "off") end
+            table.sort(parts)
+            mp_log("W228-CFG " .. table.concat(parts, " "))
+        end
+        return true
+    end
+    -- ---- mp_w228_clear_view: nothing of the mod's own is drawn over a scene or a conversation this player watches ----
+    -- Bench run p1k-look1, the joiner's screen while he listened to the host's other-character conversation: the mod's "passed time"
+    -- toast in the middle of it, "Your host fast-travelled.", the host's name badge over the speaker, "The conversation ended.".
+    -- Every one of them is still logged.
+    W228.clear = W228.clear or { kept = 0, carried = false, carriedAt = 0, talkAt = -1, talk = false }
+    local CARRIED_STALE_S = 150   -- the agent says it again every minute while it lasts
+    local function in_talk()
+        local c = W228.clear
+        if os.clock() - c.talkAt > 0.25 or os.clock() <= c.talkAt then   -- a clock that stands still (a test's) asks every time
+            c.talkAt = os.clock(); c.talk = false
+            local h = player and player.human   -- no player yet (a load, the menu): no conversation, and no error swallowed
+            if h and h.IsInDialog then pcall(function() c.talk = h:IsInDialog() == true end) end
+        end
+        return c.talk
+    end
+    function KCD2MP_W228Watching()
+        if not KCD2MP_W228On("w228_clear_view") then return nil end
+        if KCD2MP_W203IsListening and KCD2MP_W203IsListening() then return "he listens to a partner's conversation" end
+        local w = KCD2MP.w194
+        if w and w.hidden and next(w.hidden) ~= nil then return "a scene plays here" end
+        -- his own conversation is not one he watches: the mod's answers to his own keys are still said there (WO-178's "in a dialogue the quicksave waits")
+        local c = W228.clear
+        if c.carried and os.clock() - c.carriedAt < CARRIED_STALE_S then return "the story moves him with the host" end
+        -- run p1u-run1: the mod's "your game is busy" toast was drawn in the 1.5 s between a listening the view's own silence rule
+        -- ended and its rejoin -- the conversation stood on his screen all along
+        if c.cutAt and os.clock() >= c.cutAt and os.clock() - c.cutAt < 12 then return "his partner's conversation is joined again" end
+        return nil
+    end
+    function KCD2MP_W228KeepOff(kind, text)
+        local why = KCD2MP_W228Watching()
+        if not why then return false end
+        local c = W228.clear
+        c.kept = c.kept + 1
+        mp_log(string.format("W228-CLEAR a %s of the mod's is not drawn (%s): \"%s\" [n=%d]", tostring(kind), why, tostring(text), c.kept))
+        return true
+    end
+    function KCD2MP_W228BadgesOff()
+        if not KCD2MP_W228On("w228_clear_view") then return false end
+        if KCD2MP_W203IsListening and KCD2MP_W203IsListening() then return true end
+        return in_talk()
+    end
+    -- The agent (the joiner's): the host plays another character, did until half a minute ago, or a cutscene of the host's ran lately.
+    -- ---- mp_w228_own_body: this player's own Henry is not in the picture of the other character's conversation ----
+    -- Only what is drawn: the body's draw slot is switched off and on again (nothing of his place, his physics or his state is
+    -- touched). Asked every 200 ms while he listens, at the listening's end, when the agent says the stretch is over, and by the
+    -- label tick as long as the body is off (a listening that ended without its own end must never leave him unseen).
+    W228.body = W228.body or { off = false, n = 0, how = "slot" }
+    local function body_draw(on)
+        local b = W228.body
+        local ok = false
+        if b.how == "hide" then ok = pcall(function() player:Hide(on and 0 or 1) end)
+        else ok = pcall(function() player:DrawSlot(0, on and 1 or 0) end) end
+        return ok
+    end
+    function KCD2MP_W228BodyTick()
+        local b, c = W228.body, W228.clear
+        local fresh = os.clock() - (c.carriedAt or 0) < CARRIED_STALE_S
+        local other = c.other == true and fresh
+        local listening = KCD2MP_W203IsListening ~= nil and KCD2MP_W203IsListening() == true
+        -- latched for one listening: it began while the story moved him (the mod placed him at the host, he did not walk there)
+        if not listening then b.latched = false
+        elseif not b.latched and (other or (c.carried == true and fresh)) then b.latched = true end
+        local want = KCD2MP_W228On("w228_own_body") and listening and b.latched == true
+        if want == b.off then return end
+        local ok = body_draw(not want)
+        b.off = want; b.n = b.n + 1
+        mp_log(string.format("W228-BODY this player's own Henry is %s (%s): %s ok=%s [n=%d]",
+            want and "taken out of the picture" or "back in the picture",
+            want and "he listens to the host's conversation and the story moved him there" or "the listening is over",
+            b.how == "hide" and "Hide" or "DrawSlot", tostring(ok), b.n))
+    end
+    -- research (the bench's console): the other way of taking the body out of the picture, for the look run
+    function KCD2MP_W228BodyHow(how)
+        local b = W228.body
+        if b.off then body_draw(true); b.off = false end
+        b.how = (tostring(how) == "hide") and "hide" or "slot"
+        mp_log("W228-BODY the way is now " .. b.how)
+        KCD2MP_W228BodyTick()
+    end
+    function KCD2MP_W228Carried(on, other)
+        local c = W228.clear
+        local was = c.carried
+        c.other = tonumber(other) == 1
+        c.carried = tonumber(on) == 1; c.carriedAt = os.clock()
+        KCD2MP_W228BodyTick()
+        if was ~= c.carried then
+            mp_log("W228-CLEAR " .. (c.carried and "the story moves this player with the host: the mod's own lines stay off the screen until it is over (all logged)"
+                or ("the story's move is over: the mod's lines are drawn again [kept off so far: " .. c.kept .. "]")))
+        end
+        return true
+    end
+
+    function KCD2MP_W228Set(name, arg)
+        local k = tostring(name)
+        if not W228.HELP[k] then mp_log("W228-TOGGLE unknown switch '" .. k .. "'"); return false end
+        local v = KCD2MP_Wo122ParseBool(arg)
+        if v == "bad" then mp_log("mp_" .. k .. ": expected on|off, got '" .. tostring(arg) .. "'"); return false end
+        if v == nil then mp_log("W228-TOGGLE mp_" .. k .. " is " .. (KCD2MP_W228On(k) and "on" or "off")); return true end
+        apply(k, v)
+        mp_log("W228-TOGGLE mp_" .. k .. " " .. (v and "on" or "off") .. " -- sent to the agent")
+        KCD2MP_EmitEvent("w228_cfg", k .. "=" .. (v and "on" or "off"))
+        return true
+    end
+    function KCD2MP_W228Status()
+        local parts = {}
+        for k in pairs(W228.HELP) do parts[#parts + 1] = "mp_" .. k .. "=" .. (KCD2MP_W228On(k) and "on" or "off") end
+        table.sort(parts)
+        local h = W228.hold
+        mp_log("W228-STATUS " .. table.concat(parts, " ") .. string.format(" | hold=%s holds=%d", (h and h.on) and "on" or "off", h and h.n or 0) ..
+            " (the DLL's numbers follow in the agent's log: MP-W228-NATIVE, MP-W228-STATS)")
+        KCD2MP_EmitEvent("w228_status", "")
+        return true
+    end
+    System.AddCCommand("mp_w228_status", "KCD2MP_W228Status()", "WO-228: every WO-228 switch and the DLL's numbers")
+    for k in pairs(W228.HELP) do
+        local fname = "KCD2MP_W228Set_" .. k
+        _G[fname] = function(arg) return KCD2MP_W228Set(k, arg) end
+        System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-228 " .. W228.HELP[k] .. " (default " .. (W228.OFF_BY_DEFAULT[k] and "off" or "on") .. "): mp_" .. k .. " on|off")
+    end
+
+    -- ---- Phase 1 item 3: the hold while the partner is in a scene this game does not show ----
+    -- The agent asks for it every 2 s while it lasts (KCD2MP_W228Hold(true, line)) and ends it (false). Here: the engine's own
+    -- "noninteractive" action map on (the camera and the menu stay, nothing else: no key is read by this mod), the black lifted
+    -- (wh_ui_FaderSuspend, put back at the end only if this hold set it), the line on screen every 4.5 s. A hold the agent stops asking
+    -- for ends by itself after 8 s.
+    W228.hold = W228.hold or { on = false, n = 0 }
+    local HOLD_STALE_S, HOLD_LINE_S = 8, 4.5
+    local function hold_end(why)
+        local h = W228.hold
+        if not h.on then return false end
+        h.on = false
+        local map, fader = "-", "-"
+        if ActionMapManager and ActionMapManager.EnableActionMap then
+            map = pcall(ActionMapManager.EnableActionMap, "noninteractive", false) and "off" or "fault"
+        end
+        if h.setFader then
+            h.setFader = false
+            fader = pcall(function() System.SetCVar("wh_ui_FaderSuspend", 0) end) and "restored" or "fault"
+        end
+        mp_log(string.format("W228-HOLD off why=%s held_s=%.1f map=%s fader=%s", tostring(why), os.clock() - (h.since or os.clock()), map, fader))
+        return true
+    end
+    local function hold_watch()
+        local h = W228.hold
+        if not h.on then h.timer = false; return end
+        h.beat = os.clock()
+        if os.clock() - (h.asked or 0) > HOLD_STALE_S then h.timer = false; hold_end("the agent stopped asking"); return end
+        if os.clock() - (h.lineAt or 0) >= HOLD_LINE_S and h.line and h.line ~= "" then
+            h.lineAt = os.clock()
+            pcall(KCD2MP_ShowNativeToast, h.line, true)
+        end
+        Script.SetTimer(1000, hold_watch)
+    end
+    function KCD2MP_W228Hold(on, line)
+        local h = W228.hold
+        if not on then return hold_end("the agent") end
+        h.asked = os.clock()
+        h.line = tostring(line or "")
+        if not h.on then
+            h.on = true; h.n = (h.n or 0) + 1; h.since = os.clock(); h.lineAt = 0
+            local map, fader = "none", "-"
+            if ActionMapManager and ActionMapManager.EnableActionMap then
+                map = pcall(ActionMapManager.EnableActionMap, "noninteractive", true) and "on" or "fault"
+            end
+            local fs = nil
+            pcall(function() fs = tonumber(System.GetCVar("wh_ui_FaderSuspend")) end)
+            if fs == 0 then
+                h.setFader = pcall(function() System.SetCVar("wh_ui_FaderSuspend", 1) end) and true or false
+                fader = h.setFader and "lifted" or "fault"
+            else fader = "already lifted" end
+            mp_log(string.format("W228-HOLD on map=%s fader=%s line=\"%s\" n=%d", map, fader, h.line, h.n))
+        end
+        -- the watch: started once, and again if its timer chain died (a load kills every chain)
+        if not h.timer or os.clock() - (h.beat or 0) > 3 then
+            h.timer = true; h.beat = os.clock()
+            Script.SetTimer(100, hold_watch)
+        end
+        return true
+    end
+
+    -- ---- Phase 2: the rejoin ----
+    -- The load gate's answer in full (the agent asks before every load it issues): this game's own combat flags and whose they are --
+    -- this Henry's, a partner's figure's -- and how long ago each was hit. The agent decides (Wo228Rules.LoadStep).
+    function KCD2MP_W228LoadWhat(why)
+        local w = KCD2MP.w177 or {}
+        local function flag(soul, fn)
+            if not soul or type(soul[fn]) ~= "function" then return false end
+            local v = nil
+            pcall(function() v = soul[fn](soul) end)
+            return v == true or (type(v) == "number" and v ~= 0)
+        end
+        local m, d, figs = 0, 0, {}
+        if player then
+            if flag(player.soul, "IsInCombatMode") then m = 1 end
+            if flag(player.soul, "IsInCombatDanger") then d = 1 end
+            for i = 0, 8 do
+                local e = nil
+                pcall(function() e = System.GetEntityByName("kcd2mp_" .. i) end)
+                if e and e.id and (flag(e.soul, "IsInCombatMode") or flag(e.soul, "IsInCombatDanger")) then figs[#figs + 1] = tostring(i) end
+            end
+        end
+        local now = os.clock()
+        local function ago(t) if not t then return -1 end return math.max(0, math.floor((now - t) * 1000)) end
+        KCD2MP_EmitEvent("w228_load", string.format("%s world=%d m=%d d=%d figs=%s hit=%d fighit=%d", tostring(why or "-"), player and 1 or 0, m, d,
+            #figs > 0 and table.concat(figs, ",") or "-", ago(w.hitAt), ago(w.figHitAt)))
+        return true
+    end
+    -- The host: what the joining partner waits on before their load (the join bar's title while it is fresh).
+    function KCD2MP_W228JoinWaits(partner, text)
+        local was = W228.joinWait and W228.joinWait.text
+        W228.joinWait = { text = tostring(text or ""), at = os.clock() }
+        if W228.joinWait.text == "" then W228.joinWait = nil; return true end
+        if was ~= W228.joinWait.text then
+            mp_log("W228-JOIN host: " .. tostring(partner) .. " " .. W228.joinWait.text)
+            if KCD2MP_W154JoinPanel and KCD2MP.w154 and KCD2MP.w154.joinPanelOn then pcall(KCD2MP_W154JoinPanel, tostring(partner or ""), "loading", 100, 0) end
+        end
+        return true
+    end
+    -- ---- Phase 4 (mp_w228_cam_probe, off by default): where the speakers' heads are in this game ----
+    -- The agent asks four times a second while a joined conversation runs and the probe is on; one event back, the agent stamps it.
+    -- names: "label=entity;..." (labels @S the starter's body, @L the listener's) or an entity's own name.
+    function KCD2MP_W228Heads(role, cid, names)
+        local out = {}
+        for item in string.gmatch(tostring(names or ""), "[^;]+") do
+            local label, ent = string.match(item, "^(@%a)=(.+)$")
+            if not label then label, ent = item, item end
+            local e = nil
+            if ent == "player" then e = player else pcall(function() e = System.GetEntityByName(ent) end) end
+            if e then
+                local p, how = nil, "h"
+                pcall(function() p = e:GetBonePos("Head") end)
+                if not (p and p.x and (p.x ~= 0 or p.y ~= 0)) then
+                    p, how = nil, "~"
+                    pcall(function() p = e:GetWorldPos() end)
+                    if p then p = { x = p.x, y = p.y, z = p.z + 1.62 } end
+                end
+                if p then out[#out + 1] = string.format("%s=%.3f,%.3f,%.3f,%s", label, p.x, p.y, p.z, how) end
+            else
+                out[#out + 1] = label .. "=none"
+            end
+        end
+        KCD2MP_EmitEvent("w228_heads", string.format("r=%s cid=%s %s", tostring(role), tostring(cid), table.concat(out, ";")))
+        return true
+    end
+
+    -- ---- Phase 1 item 4 (mp_w228_card_follow): the host's text card or fade waits here behind this player's own dialogue ----
+    -- The agent asks once per card (it knows: the host's game began it, this game's quest enqueued it, and it has not started here).
+    -- The 0.65.6 field: the card that moved both players ran on the joiner 20 s after the host's -- the moment his own dialogue ended.
+    function KCD2MP_W228CardWay(tok, name)
+        local dlg = false
+        pcall(function() dlg = player.human:IsInDialog() == true end)
+        local L = KCD2MP.W203 and KCD2MP.W203.cam and KCD2MP.W203.cam.listening
+        local ended = "nothing"
+        if dlg then ended = pcall(function() player.human:InterruptDialogs() end) and "interrupted" or "fault" end
+        local text = string.format("in_dialog=%s listening=%s ended=%s", tostring(dlg), tostring(L ~= nil), ended)
+        mp_log("W228-CARD '" .. tostring(name) .. "' waits here: " .. text .. (dlg and " -- this player's own dialogue was in its way" or " -- no dialogue of this player's is open"))
+        KCD2MP_EmitEvent("wo124_reply", tostring(tok) .. " " .. text)
+        return true
+    end
+
+    -- ---- Phase 3 item 2 (mp_w228_talk_close): a conversation this player joined lets him go when it ends ----
+    -- The 0.65.6 field: a player pressed talk on an NPC a moment before the partner's conversation with the same NPC began and was
+    -- taken into it as a listener. His own request stayed open under the listening view; WO-164's retry (4 s) and WO-221's forced
+    -- start (8 s) then OPENED a dialogue of his own under it. The listen ended with the starter's; his own dialogue stayed, with no
+    -- HUD and no control, until he clicked a topic 17 s later. The rule here: while a player listens, a request of his own that has
+    -- not started is withdrawn (the soul's own cancel, as the retry does it) and neither retried nor forced; and if a dialogue of his
+    -- own engine is open when the listen ends (it was not when the listen began), it is ended with it and the HUD is shown.
+    W228.talk = W228.talk or { withdrawn = 0, closed = 0, ends = 0, stillOpen = 0 }
+    local TALK_HUD = { "Compass", "Stats", "Buffs" }
+    local function listening() local c = KCD2MP.W203 and KCD2MP.W203.cam; return c and c.listening or nil end
+    local function in_dialog() local v = false; pcall(function() v = player.human:IsInDialog() == true end); return v end
+    local function withdraw(name, t, what)
+        local L = listening()
+        local cancel = "none"
+        pcall(function()
+            local s = player.soul
+            if s and s.RestrictDialog then s:RestrictDialog(true); s:RestrictDialog(false); cancel = "ok" end
+        end)
+        t.w164Retried, t.w221Forced = true, true
+        W228.talk.withdrawn = W228.talk.withdrawn + 1
+        mp_log(string.format("W228-TALK own request to %s withdrawn (%s): this player listens to partner %s's conversation %s; cancel=%s open_s=%.1f [n=%d]",
+            tostring(name), tostring(what), L and L.starter or "?", L and L.cid or "?", cancel, os.clock() - (t.since or os.clock()), W228.talk.withdrawn))
+        pcall(KCD2MP_W137TalkEnd, name, "listening")
+    end
+    -- The talk tick, before a retry and before a forced start: true = this player listens, the request is withdrawn instead.
+    function KCD2MP_W228TalkWhileListening(name, t, what)
+        if not KCD2MP_W228On("w228_talk_close") or not listening() then return false end
+        withdraw(name, t, what)
+        return true
+    end
+    local enter0, end0 = KCD2MP_W203Enter, KCD2MP_W203End
+    if enter0 then
+        function KCD2MP_W203Enter(starter, cid, anchor)
+            local r = enter0(starter, cid, anchor)
+            local L = listening()
+            if L and L.starter == tostring(starter) and L.cid == tostring(cid) then
+                L.w228OwnAtStart = in_dialog()
+                if KCD2MP_W228On("w228_talk_close") and KCD2MP.w137 and KCD2MP.w137.talking then
+                    local open = {}
+                    for name, t in pairs(KCD2MP.w137.talking) do
+                        if not t.started and not t.sawDialog and t.via ~= "forced" then open[#open + 1] = name end
+                    end
+                    for _, name in ipairs(open) do
+                        local t = KCD2MP.w137.talking[name]
+                        if t then withdraw(name, t, "the listen begins") end
+                    end
+                end
+            end
+            return r
+        end
+    end
+    if end0 then
+        function KCD2MP_W203End(starter, cid, reason)
+            local L = listening()
+            local mine = L and L.starter == tostring(starter)
+            local ownAtStart = mine and L.w228OwnAtStart == true
+            local r = end0(starter, cid, reason)
+            local why = tostring(reason)
+            if not mine or why == "load" then return r end
+            local on = KCD2MP_W228On("w228_talk_close")
+            local T = W228.talk
+            T.ends = T.ends + 1
+            local own, closed = in_dialog(), "none"
+            if on and own and not ownAtStart then
+                closed = pcall(function() player.human:InterruptDialogs() end) and "interrupted" or "fault"
+                T.closed = T.closed + 1
+            end
+            if on and KCD2MP_W172HudRestore then pcall(KCD2MP_W172HudRestore, "w228-listen-end") end
+            mp_log(string.format("W228-TALK listen over partner=%s cid=%s why=%s own_dialog=%s (at start %s) -> %s%s [ends=%d closed=%d]",
+                tostring(starter), tostring(cid), why, tostring(own), tostring(ownAtStart), closed, on and "" or " (mp_w228_talk_close off: nothing done)",
+                T.ends, T.closed))
+            local t0 = os.clock()
+            Script.SetTimer(500, function()   -- the bar: control and HUD within 1 s of the starter's end (the end reaches here 0.1-0.3 s after it)
+                local vis = 0
+                for _, clip in ipairs(TALK_HUD) do local ok, v = pcall(UIAction.IsVisible, "hud", 0, clip); if ok and v then vis = vis + 1 end end
+                local dlg = in_dialog()
+                if dlg then T.stillOpen = T.stillOpen + 1 end
+                mp_log(string.format("W228-TALK check partner=%s cid=%s after_s=%.2f in_dialog=%s hud_visible=%d/%d scenes=%s listening=%s -- %s",
+                    tostring(starter), tostring(cid), os.clock() - t0, tostring(dlg), vis, #TALK_HUD,
+                    tostring(KCD2MP.w170 and KCD2MP.w170.sceneRunning or "?"), tostring(listening() ~= nil),
+                    (not dlg and vis == #TALK_HUD) and "free" or "NOT FREE"))
+            end)
+            return r
+        end
     end
 end
 

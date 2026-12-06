@@ -381,7 +381,7 @@ public partial class GameBridge
         _ = Task.Run(async () => { try { await _combat.Wo189ProfileAsync(5, ""); } catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or ObjectDisposedException) { } });
     }
 
-    private void Wo189OnLoadStarted() => _w189Capture.Loading();
+    private void Wo189OnLoadStarted() { _w189Capture.Loading(); Wo228DuelOffForLoad(); }   // WO-228 Phase 2: a load in the middle of a duel
 
     /// <summary>The copies of the scene the joiner is in: the last conversation's NPCs that are the host's copies.</summary>
     private List<uint> Wo189SceneCopies(out string names)

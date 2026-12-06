@@ -8,6 +8,7 @@
 #include <initializer_list>
 
 #include "wo200_rules.h"
+#include "../KCDMP/wo228_blow.h"
 
 using namespace kcdmp;
 
@@ -24,9 +25,11 @@ int wo203_gate_tests(int* passed) {
     const uint32_t replay = 0x01000001;            // the host's replay closure of it (peer 1, closure 1)
 
     // ---- the class table grows at its end only (op 74 reports the kind's number; the stats line reads the verdicts by index) ----
-    WCHECK(static_cast<int>(Kind::BodyEffect) == 12 && static_cast<int>(Kind::SceneStarter) == 13 && static_cast<int>(Kind::Count) == 14,
+    WCHECK(static_cast<int>(Kind::BodyEffect) == 12 && static_cast<int>(Kind::SceneStarter) == 13 && static_cast<int>(Kind::PlayerSwitch) == 14 &&
+           static_cast<int>(Kind::Count) == 15,
            "Kind::SceneStarter appended before Count");
-    WCHECK(static_cast<int>(Verdict::JoinerStoryBark) == 6 && static_cast<int>(Verdict::HostScene) == 7 && static_cast<int>(Verdict::Count) == 8,
+    WCHECK(static_cast<int>(Verdict::JoinerStoryBark) == 6 && static_cast<int>(Verdict::HostScene) == 7 && static_cast<int>(Verdict::JoinerKeepsHenry) == 8 &&
+           static_cast<int>(Verdict::Count) == 9,
            "Verdict::HostScene appended before Count");
     WCHECK(std::strcmp(kind_name(Kind::SceneStarter), "SceneStarter") == 0, "its kind word");
     WCHECK(std::strcmp(verdict_name(Verdict::HostScene), "host-scene") == 0, "its verdict word");
@@ -78,6 +81,84 @@ int wo203_gate_tests(int* passed) {
            "a dialogue / dialogue-wrapper start executed in the closure: not on the host");
     WCHECK(decide(kRoleHost, Kind::DialogueStarter, Method::Other, Target::Unknown, true, false, false, false, on) == Verdict::HostDialogue,
            "the forced / fader dialogue in the closure: still not on the host");
+    {
+        // WO-228 (mp_w228_talk_open): the 0.65.6 field -- the joiner's step set a State; the wrapper it wakes on the host
+        // (...oslnovani_kucharciny_dcery.jindra_bali_holku, "Awake" <- hitOnTheGirl.Started) was refused, so the host could not talk to
+        // the girl at all and the joiner's later steps were "not loaded" there. A wrapper's own Execute opens; it starts nothing.
+        Cfg open = on;
+        open.talkOpen = true;
+        WCHECK(decide(kRoleHost, Kind::Dialogue, Method::Other, Target::Unknown, true, false, false, false, open, Scene::Unknown, true) == Verdict::Run,
+               "WO-228: a conversation's wrapper in the closure opens on the host");
+        WCHECK(decide(kRoleHost, Kind::Dialogue, Method::Other, Target::Unknown, true, false, false, false, open, Scene::Unknown, false) == Verdict::HostDialogue,
+               "WO-228: the dialogue node itself (EnqueueDialogue: a start) is still not run for the host's player");
+        WCHECK(decide(kRoleHost, Kind::DialogueStarter, Method::Other, Target::Unknown, true, false, false, false, open, Scene::Unknown, true) == Verdict::HostDialogue,
+               "WO-228: a forced / fader dialogue is a start whatever is said about wrappers");
+        WCHECK(decide(kRoleHost, Kind::Function, Method::Monologue, Target::Unknown, true, false, false, false, open) == Verdict::HostDialogue &&
+               decide(kRoleHost, Kind::Behaviour, Method::Other, Target::Other, true, false, true, false, open) == Verdict::HostDialogue,
+               "WO-228: monologues and urged dialogues stay out");
+        WCHECK(decide(kRoleHost, Kind::Dialogue, Method::Other, Target::Unknown, true, false, false, false, on, Scene::Unknown, true) == Verdict::HostDialogue,
+               "WO-228: the twin (the switch off) refuses the wrapper as 0.65.6 did");
+        WCHECK(!Cfg().talkOpen, "WO-228: the rules' own default is off; the DLL sets it from mp_w228_talk_open");
+        {
+            // WO-228 (mp_w228_blow_guard): the read's bytes as they stand in the game (1.5.5 RPGModule+0x53100C), in a stretch of other code
+            namespace bw = kcdmp::wo228::blow;
+            static const unsigned char game[] = {0x4c, 0x8b, 0xf0, 0x48, 0x85, 0xc0, 0x0f, 0x84, 0xa5, 0x01, 0x00, 0x00, 0x48, 0x8b, 0x08, 0x0f, 0x29, 0xbc,
+                0x24, 0xa0, 0x00, 0x00, 0x00, 0x44, 0x0f, 0x29, 0x84, 0x24, 0x90, 0x00, 0x00, 0x00, 0x48, 0x8b, 0x51, 0x70, 0x48, 0x8b, 0xc8, 0xff, 0xd2,
+                0x41, 0xb8, 0x10, 0x00, 0x00, 0x00, 0x48, 0x8d, 0x15, 0x76, 0x0d, 0x7f, 0x00, 0x48, 0x8d, 0x4c, 0x24, 0x40, 0x48, 0x8b, 0xf8, 0x44, 0x0f,
+                0x10, 0x80, 0xc8, 0x00, 0x00, 0x00};
+            static unsigned char code[0x400];
+            std::memset(code, 0x90, sizeof code);
+            std::memcpy(code + 0x40, game, sizeof game);
+            bw::Site s = bw::find(code, code + sizeof code);
+            WCHECK(s.matches == 1 && s.read == code + 0x40 + 0x3E && s.exit == code + 0x40 + 12 + 0x1A5,
+                   "WO-228 blow guard: the read is 0x3E after the lookup's result and the way out is the JE's own target (+0x1B1)");
+            std::memcpy(code + 0x240, game, sizeof game);
+            WCHECK(bw::find(code, code + sizeof code).matches == 2 && bw::find(code, code + sizeof code).read == nullptr,
+                   "WO-228 blow guard: the bytes twice -> not armed");
+            std::memset(code + 0x240, 0x90, sizeof game);
+            code[0x40 + 39] = 0xE8;   // another build's shape: not an indirect call there
+            WCHECK(bw::find(code, code + sizeof code).matches == 0, "WO-228 blow guard: other bytes -> not armed");
+            code[0x40 + 39] = 0xFF;
+            code[0x40 + 8] = 0x10; code[0x40 + 9] = 0x00;   // a way out before the read
+            WCHECK(bw::find(code, code + sizeof code).read == nullptr, "WO-228 blow guard: a way out that lies before the read is not this guard's shape");
+            WCHECK(bw::find(code, code + 0x40 + 20).matches == 0 && bw::find(nullptr, nullptr).matches == 0, "WO-228 blow guard: a range too short");
+            const void* rdAt = code + 0x7E;
+            WCHECK(bw::takes(true, true, rdAt, rdAt, 0), "WO-228 blow guard: this fault, at this read, a null answer -> the game's own way out");
+            WCHECK(!bw::takes(false, true, rdAt, rdAt, 0), "WO-228 blow guard: the twin (the switch off) leaves the game's fault as it was");
+            WCHECK(!bw::takes(true, true, rdAt, rdAt, 0x1000) && !bw::takes(true, false, rdAt, rdAt, 0) && !bw::takes(true, true, code, rdAt, 0) &&
+                   !bw::takes(true, true, nullptr, nullptr, 0), "WO-228 blow guard: no other fault, no other place, never unarmed");
+        }
+        // WO-228 (mp_w228_keep_henry): bench p1b-on1 -- the joiner's own wedding quest ran its <SwitchPlayer> after the guards' scene
+        // and never switched back: the joiner's game stayed the other character while the host was Henry again
+        Cfg keep;
+        keep.joined = true;
+        keep.keepHenry = true;
+        WCHECK(decide(kRoleJoiner, Kind::PlayerSwitch, Method::Other, Target::Unknown, false, false, false, false, keep) == Verdict::JoinerKeepsHenry,
+               "WO-228: a joined joiner's own quest switches its player to no other character");
+        WCHECK(decide(kRoleJoiner, Kind::PlayerSwitch, Method::Other, Target::Unknown, false, true, false, false, keep) == Verdict::JoinerKeepsHenry,
+               "WO-228: nor in a mirror of the host's conversation");
+        WCHECK(decide(kRoleHost, Kind::PlayerSwitch, Method::Other, Target::Unknown, false, false, false, false, keep) == Verdict::Run &&
+               decide(kRoleHost, Kind::PlayerSwitch, Method::Other, Target::Unknown, true, false, false, false, keep) == Verdict::Run,
+               "WO-228: the host's own switch runs, in a closure too");
+        Cfg alone = keep;
+        alone.joined = false;
+        WCHECK(decide(kRoleJoiner, Kind::PlayerSwitch, Method::Other, Target::Unknown, false, false, false, false, alone) == Verdict::Run,
+               "WO-228: a joiner not in the host's world plays his own story");
+        Cfg twin = keep;
+        twin.keepHenry = false;
+        WCHECK(decide(kRoleJoiner, Kind::PlayerSwitch, Method::Other, Target::Unknown, false, false, false, false, twin) == Verdict::Run,
+               "WO-228: the twin (the switch off) switches as 0.65.6 did");
+        WCHECK(always_logged(Verdict::JoinerKeepsHenry, Kind::PlayerSwitch) && std::strcmp(verdict_name(Verdict::JoinerKeepsHenry), "joiner-keeps-henry") == 0 &&
+               std::strcmp(kind_name(Kind::PlayerSwitch), "PlayerSwitch") == 0, "WO-228: the refused switch is always said, by name");
+        Cfg noClosure = open;
+        noClosure.hostClosure = false;
+        WCHECK(decide(kRoleHost, Kind::Dialogue, Method::Other, Target::Unknown, true, false, false, false, noClosure, Scene::Unknown, true) == Verdict::Run,
+               "WO-228: with the closure rules off nothing changes (it ran before too)");
+        Cfg j = open;
+        j.joined = true;
+        WCHECK(decide(kRoleJoiner, Kind::Dialogue, Method::Other, Target::Unknown, false, true, false, false, j, Scene::Unknown, true) == Verdict::Run,
+               "WO-228: the other direction -- the joiner's mirror of the host's conversation wakes the wrapper as it always did");
+    }
     for (Scene s : {Scene::Player, Scene::Unknown, Scene::Other, Scene::NoStart}) {
         WCHECK(decide(kRoleHost, Kind::SceneStarter, Method::Other, Target::Unknown, false, false, false, false, on, s) == Verdict::Run,
                "the host's own scene (%s) outside a closure: runs", scene_name(s));

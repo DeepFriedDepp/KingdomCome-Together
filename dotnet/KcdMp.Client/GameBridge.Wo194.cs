@@ -29,12 +29,12 @@ public partial class GameBridge
     {
         public int Seq; public string Name = "", Path = "";
         public long EnqueueMs, PlayMs, EndMs, PositionedMs;
-        public bool Mod, Held, Sent, FirstAligned, HostPlayedIt, FigureHidden;
+        public bool Mod, Held, Sent, FirstAligned, HostPlayedIt, FigureHidden, ClockAlwaysSaid;
         public double LastT = -1; public long LastTAtMs;
         public byte Partner = 255;   // the partner it is shared with (a C we answered, or a G/A for our C)
         // WO-202 V.1 cutscene_clock_v2: the partner's last samples, how long this copy has been far behind, its speed now (-1 speeds: none here)
         public readonly List<Wo202Rules.ClockSample> V2 = new();
-        public long V2BehindSinceMs; public double V2Speed = 1.0; public int V2Seeks, V2Speeds, V2BackRefused;
+        public long V2BehindSinceMs; public double V2Speed = 1.0; public int V2Seeks, V2Speeds, V2BackRefused; public bool V2EarlySaid;
     }
 
     private sealed class W194Remote
@@ -165,7 +165,8 @@ public partial class GameBridge
             {
                 var o = new W194Own { Name = e.Name, Path = e.Path, EnqueueMs = now - e.AgeMs, Held = e.Kind == 3, Seq = Interlocked.Increment(ref _w179Seq) };
                 lock (_w194Lock) _w194Own = o;
-                if (o.Held) Interlocked.Increment(ref _w194Held);
+                _w194Enqueued[o.Name] = o;   // WO-228: kept by name until its own play (the next enqueue replaces the one record)
+                if (o.Held) { Interlocked.Increment(ref _w194Held); _w194HeldNames[o.Name] = now; }
                 Console.WriteLine($"WO194-SCENE this quest enqueued {tail}{(o.Held ? " -- HELD at initialized while the host's copy starts (3 s at most)" : "")}");
                 if (_w194Shared && W194Partnered && !Wo179Rules.IsCrimeScene(e.Name))
                 {
@@ -188,7 +189,7 @@ public partial class GameBridge
                 Console.WriteLine($"WO194-SCENE the partner's scene started here through this quest's own handler {tail}");
                 break;
             }
-            case 4: Interlocked.Increment(ref _w194Releases); Console.WriteLine($"WO194-HOLD released {tail}"); { var o = _w194Own; if (o is not null && o.Name == e.Name) o.Held = false; } break;
+            case 4: _w194HeldNames.TryRemove(e.Name, out _); Interlocked.Increment(ref _w194Releases); Console.WriteLine($"WO194-HOLD released {tail}"); { var o = _w194Own; if (o is not null && o.Name == e.Name) o.Held = false; } break;
             case 5: Interlocked.Increment(ref _w194TimeScenes); Console.WriteLine($"WO194-TIME {tail} -- the scene's own time of day is off here: the host's clock gives it"); break;
             case 6: Console.WriteLine($"WO194-TIME restored {tail}"); break;
             case 7: Console.WriteLine($"WO194-HOLD re-check {tail}"); break;
@@ -205,9 +206,18 @@ public partial class GameBridge
         if (o is null || o.Name != name)
         {
             if (stage != "PlayCutscene") return;
-            o = new W194Own { Name = name, EnqueueMs = now, Seq = Interlocked.Increment(ref _w179Seq) };   // an enqueue the hook did not see
+            // WO-228: two scenes enqueued back to back (the guards' arrival, then the other-character scene) -- the first one's record
+            // had been replaced by the second's and a blank one was made here: no "runs" message went out for it, the partner's copy
+            // was no follower and ran 4-12 s behind to its end. The record its own enqueue made is taken, when there is one.
+            if (W228On("w228_scene_follow") && _w194Enqueued.TryRemove(name, out var enq) && now - enq.EnqueueMs < 600_000 && enq.PlayMs == 0)
+            {
+                o = enq;
+                Interlocked.Increment(ref _w228EnqueuedFound);
+            }
+            else o = new W194Own { Name = name, EnqueueMs = now, Seq = Interlocked.Increment(ref _w179Seq) };   // an enqueue the hook did not see
             lock (_w194Lock) _w194Own = o;
         }
+        else if (stage == "PlayCutscene") _w194Enqueued.TryRemove(name, out _);
         switch (stage)
         {
             case "PlayCutscene":
@@ -251,8 +261,16 @@ public partial class GameBridge
         }
     }
 
+    /// <summary>WO-228: the scenes the DLL holds back right now, by name (the one own-scene record is replaced by the next enqueue).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _w194HeldNames = new();
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, W194Own> _w194Enqueued = new();
+    private long _w228EnqueuedFound;
+
     private void Wo194OnLoad()
     {
+        _w194HeldNames.Clear();
+        _w194Enqueued.Clear();
         var o = _w194Own;
         lock (_w194Lock) _w194Own = null;
         _w194Remote.Clear();
@@ -297,6 +315,14 @@ public partial class GameBridge
     {
         await Task.Delay(300);   // the game's own placement settles first
         if (W179NotInWorld || _jj is not null) return;
+        // WO-228 (run p1j-look1): a card or fade of this game that started after this scene's end has its own placement -- there the
+        // nudge read the place from before it and took this Henry 905 m back
+        if (W228On("w228_scene_follow") && o.EndMs > 0 && _w228Mine.LastPlayed(Environment.TickCount64, _ => true, Environment.TickCount64 - o.EndMs + 100) is { } later && later.Name != o.Name)
+        {
+            Interlocked.Increment(ref _w228NudgesSkipped);
+            Console.WriteLine($"WO194-NUDGE '{o.Name}' not moved: '{later.Name}' started here after its end and places this Henry itself");
+            return;
+        }
         float x = _w179HavePos ? _w179X : _lastX, y = _w179HavePos ? _w179Y : _lastY, z = _w179HavePos ? _w179Z : _lastZ;
         _w179OwnMoveMs = Environment.TickCount64;
         var pr = await _combat.JoinPlaceAsync(x, y, z, Wo194Rules.NudgeM);
@@ -321,6 +347,8 @@ public partial class GameBridge
         Console.WriteLine($"WO194-BUS in from player {src}: '{text}'");
         long now = Environment.TickCount64;
         var own = _w194Own;
+        // WO-228: the partner speaks of a scene this game enqueued and has not played yet, while the one record names another
+        if (W228On("w228_scene_follow") && (own is null || own.Name != m.Name) && _w194Enqueued.TryGetValue(m.Name, out var enqd)) own = enqd;
         bool mine = own is not null && own.Name == m.Name;
         // WO-206 E: the scene instance. C and G name the partner's play by its seq, Z ends it; a clock sample, a skip's jump or its stop
         // from an older play of the same scene (or from one already ended) never reaches this copy
@@ -375,6 +403,12 @@ public partial class GameBridge
             }
             case 'P':
                 if (_w194Remote.TryGetValue(src, out var rp) && rp.Name == m.Name) { rp.LastT = m.TimeMs / 1000.0; rp.LastTAtMs = now; }
+                if (Wo228Rules.PartnerByClock(W228On("w228_scene_follow"), mine, own?.PlayMs ?? 0, own?.EndMs ?? 0, own?.Partner ?? 0))
+                {
+                    own!.Partner = src; if (!W137Host) own.HostPlayedIt = true;
+                    Interlocked.Increment(ref _w228PartnerByClock);
+                    Console.WriteLine($"W228-FOLLOW player {src} sends its clock of '{m.Name}': it plays the scene too (no \"started\" answer and no \"runs\" message had said so)");
+                }
                 if (mine && _w194Shared) await Wo194AlignAsync(own!, src, m.TimeMs / 1000.0, now);
                 break;
             case 'J':
@@ -453,7 +487,15 @@ public partial class GameBridge
             if (r is { Res: 1 } s && s.T >= 0)
             {
                 o.LastT = s.T; o.LastTAtMs = at;
-                if (o.Partner != 255 || _w194Remote.Values.Any(x => x.Name == o.Name && x.EndedMs == 0))
+                bool known = o.Partner != 255 || _w194Remote.Values.Any(x => x.Name == o.Name && x.EndedMs == 0);
+                if (!known && Wo228Rules.ClockAlways(W228On("w228_scene_follow"), W137Host, o.Sent))
+                {
+                    known = true;
+                    if (Interlocked.Increment(ref _w228ClockAlways) == 1 || !o.ClockAlwaysSaid)
+                        Console.WriteLine($"W228-FOLLOW the clock of '{o.Name}' goes out although no partner said it plays the scene (its answer was not \"started\"): a copy there follows it");
+                    o.ClockAlwaysSaid = true;
+                }
+                if (known)
                     await Wo179SendAsync(Wo194Rules.Clock(o.Seq, (int)Math.Round(s.T * 1000), o.Name));
             }
             await Task.Delay((int)Wo194Rules.ClockEveryMs);
@@ -465,7 +507,7 @@ public partial class GameBridge
         if (o.PlayMs == 0 || o.EndMs != 0) return;
         if (W202("cutscene_clock_v2")) { await Wo202ClockV2Async(o, src, partnerS, arrivedMs); return; }   // WO-202 V.1
         long runsAt = _w194Remote.TryGetValue(src, out var rr) && rr.Name == o.Name ? rr.RunsAtMs : 0;
-        if (!Wo194Rules.IsFollower(o.PlayMs, runsAt)) return;   // this copy ran first: the partner follows it
+        if (!Wo228Follows(o, src, runsAt)) return;   // this copy ran first: the partner follows it (WO-228: a joiner's copy always follows the host's)
         var g = await _combat.Wo194SeqGetAsync(o.Name);
         if (g is not { Res: 1 } own || own.T < 0) return;
         long oneWay = Wo161Rules.OneWayMs(_clockRttMedianMs);

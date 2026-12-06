@@ -134,6 +134,7 @@ public partial class GameBridge
     private async Task Wo209OnNpcOppAsync(byte src, byte[] body)
     {
         if (!W137Joiner) return;
+        if (Wo228JoinQuiet()) return;   // WO-228 Phase 2: a join's load is about to start
         Interlocked.Increment(ref _w209OppFramesIn);
         long nowMs = Environment.TickCount64;
         foreach (var (n, k) in Wo209Rules.WireKinds(body)) _w209OppLast[n] = (k, nowMs);

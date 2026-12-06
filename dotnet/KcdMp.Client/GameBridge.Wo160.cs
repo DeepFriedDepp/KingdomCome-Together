@@ -130,6 +130,7 @@ public partial class GameBridge
         // WO-211 C.1: never a placement into the very seat the hand-over released this copy from a moment ago (the two never fight)
         if (!avatar && !release && Wo211ReseatHeld(name, a)) { Wo226RetryHeldBack(name, a); return null; }
         bool? known = await _combat.Wo141ApplyAsync(name, a);
+        Wo228ApplyAnswered(name, a, known);   // WO-228: a row the DLL did not take is owed
         _w160Given[name] = a;
         if (changed && !avatar)
         {

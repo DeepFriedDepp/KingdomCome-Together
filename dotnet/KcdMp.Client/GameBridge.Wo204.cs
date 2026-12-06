@@ -43,9 +43,10 @@ public partial class GameBridge
         if (jid == 0 || W137Host) { _w204JoinProgressFor = 0; return; }
         long now = Environment.TickCount64;
         if (_w204JoinProgressFor != jid) { _w204JoinProgressFor = jid; _w204JoinWorldAtMs = now; _w204JoinProgressLastMs = 0; }
-        if (now - _w204JoinProgressLastMs < Wo204Rules.JoinProgressEveryMs) return;
+        string? w228Word = Wo228JoinWaitWord(out bool w228Changed);   // WO-228 Phase 2: what the join waits on at the gate, told at once
+        if (now - _w204JoinProgressLastMs < Wo204Rules.JoinProgressEveryMs && !w228Changed) return;
         _w204JoinProgressLastMs = now;
-        string where = _where.ToString().ToLowerInvariant();
+        string where = w228Word ?? _where.ToString().ToLowerInvariant();
         string text = Wo204Rules.JoinProgressText(jid, where, (int)((now - _w204JoinWorldAtMs) / 1000));
         Interlocked.Increment(ref _w204JoinProgressOut);
         _ = Wo203SendSideAsync(Protocol.JoinTargetHost, Protocol.W203JoinProgress, text);
@@ -61,6 +62,7 @@ public partial class GameBridge
         j.LastJoinerMsgMs = Environment.TickCount64;
         try { j.DeadlineCts?.CancelAfter(TimeSpan.FromSeconds(Wo204Rules.JoinLoadSilenceS + 5)); } catch (ObjectDisposedException) { }
         _ = ExecLuaAsync($"if KCD2MP_JoinProgress then KCD2MP_JoinProgress(\"{jid:x8}\", 100, \"loading\") end");
+        if (Wo228HostJoinWaits(jid, j.Partner, where, secs)) return;   // WO-228 Phase 2: the truth -- what the partner is waiting on
         if (secs % 30 < 5) Console.WriteLine($"MP-JOIN host: join 0x{jid:x8}: {j.Partner} is loading ({where}, {secs} s) -- the world stays paused until they are ready");
     }
 
