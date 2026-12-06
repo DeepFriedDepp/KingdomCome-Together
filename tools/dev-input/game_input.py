@@ -135,8 +135,10 @@ class Game:
         # WO-207: right after a button's down Windows reports NO foreground window for a moment (pid 0; the baseline's button-ups were
         # all refused for it and the left button stayed down). Only that case waits, up to 0.5 s, for the game to be in front again;
         # another program's window in front still stops everything at once, and nothing is sent until the game is in front.
+        # WO-228 (a blow on the partner outside a duel): that moment lasted past 0.5 s on all three swings and the button-up was refused;
+        # no window in front at all waits up to 2.5 s now (nothing is sent meanwhile; another program's window still stops at once).
         t0 = time.time()
-        while not foreground_is_game(self.pids) and not user32.GetForegroundWindow() and time.time() - t0 < 0.5:
+        while not foreground_is_game(self.pids) and not user32.GetForegroundWindow() and time.time() - t0 < 2.5:
             time.sleep(0.025)
         if not foreground_is_game(self.pids):
             fpid = wt.DWORD()

@@ -37,7 +37,8 @@ Hour 0 = 2026-12-05 17:17.
 |---|---|---|
 | 0 — the field logs read, the bench made ready | hours 0–1.5 | 12-05 17:17–18:47 |
 | 1 — scenes on the joiner | hours 1.5–8 | 12-05 18:47 – 12-06 08:15, with the maintainer's pause (20:17–23:00) and his correction of item 3 (section 2) inside it; about 6 hours over its box |
-| 2 — the rejoin | hours 8–11 | from 12-06 08:15 (this document is completed as the phases end) |
+| 2 — the rejoin | hours 8–11 | 12-06 08:15–11:00; 50 min over its box (re-runs of three cases whose staging missed), taken from Phase 3's |
+| 3 — conversations | hours 11–15.5 | from 12-06 11:00 (this document is completed as the phases end) |
 
 The pause moved every later box by 2 h 43 min; the correction's work (the other-character stretch shown, not held) took the
 rest. The hours came out of Phases 2–5, Phase 5's marks first (the dance and the partner's voice get findings only, agreed with
@@ -249,3 +250,65 @@ The sheets (host left, joiner right, one row every 12 s through the whole stretc
 3. *The prison conversation's camera* (above): the seated speaker is in the picture now; half of the joiner's shots still
    look elsewhere (Phase 4).
 4. *Stretches where the host walks and fights as another character:* out of this order, agreed (section 2).
+
+## 4. Phase 2 — the rejoin after the host's load
+
+### 4.1 What the field session showed [field]
+
+The host loaded a save; the joiner's join was listed at once, and then his game waited **141 s** at the load gate of WO-177
+("no load while a fight is running"), while the host's line said only "loading (world)". The fight it waited on was not his:
+two of the host's people were brawling, and the joiner's game had kept one of them as **his own opponent** (WO-209's
+"keep" of an opponent). The host's world was held for that very join, so the brawl could never end: the wait had no way out.
+
+### 4.2 What was built [code] (`mp_w228_join_fight`)
+
+The gate keeps what it protects (a load never starts while this game runs a fight: a load in the middle of one once locked a
+weapon) and drops the wait that cannot end.
+
+- **A join** ends this game's fights the mod's way (the game's own fight stop on this Henry, every copy let go, a duel
+  between the players called off), takes no copy into this player's fight until the load, and starts the load when this
+  game's own combat flags are down — **12 s at the most**, the length written in the log (`W228-JOIN gate ... go after <ms>`
+  or `GO AT THE BOUND`).
+- **Any other load:** a fight that is not this player's is ended the same way (6 s at the most); a real fight of his own
+  still holds the load, as before.
+- **The truth on the host's screen:** while the partner's gate waits, the host's line says what on ("is ending a fight before
+  loading", "was hit a moment ago, their load starts in a few seconds"), not "loading (world)".
+- **A duel between the players** is called off by the load (WO-226's "load" ending: no loser, both back to the health and
+  stamina they started with), and the rejoin loads.
+
+### 4.3 Results against the bars [bench]
+
+The host saves and loads a copy of the bench's save in the throwaway slot; the joiner's game is listed, loads and is back in the
+host's world. Measured per run: back or not, the time from "listed" to the load's start, the joiner's combat flags 30 s after
+(the WO-177 check), both games alive.
+
+| case (three runs each) | back in the host's world | "listed" → the load's start | combat flags 30 s after | crash |
+|---|---|---|---|---|
+| (a) beside two of the host's people fighting each other (set on each other with the game's own attack message; on the joiner's screen their copies fought in the second run and the re-run, not in the first) | 3 of 3 (and a fourth, whose after-check got no answer from the bench's console) | 86 / 69 / 52 ms | down | none |
+| (b) in a real fight of his own (a bandit of the camp by the road on him; his flags up when staged) | 3 of 3 | 69 / 1,696 / 78 ms (the second waited out the gate's 10 s quiet after a hit 8.8 s old) | down, down; in the second run **up — a new fight**: the host had saved beside the camp, and a bandit struck the joiner again after the load (a new hit and a new engagement in his log within the minute); down again before the next run | none |
+| (c) hit by the host two seconds before the host's save | 4 of 4 | 95 / 70 / 67 / 77 ms | down | none |
+| (d) in the middle of a duel between the players (lock-on, both in combat mode) | 3 of 3 | 74 / 65 / 34 ms | down; the duel ended "load", no loser, both at the health and stamina they started with | none |
+| (e) idle | 3 of 3 | 75 / 72 / 64 ms | down | none |
+
+**Every bar is met on the bench, but for one staging: back in all 16 counted runs (15 asked), the longest wait from "listed" to the load 1.7 s, no flag left up by the load,
+no crash** (with the runs that did not count — three of case (b) whose staging found no bandit, the twin's three — every one of
+25 rejoins was back). **The staging of case (c) is the miss:** the host's blow landed (the joiner's health 100 → 88, 100 → 82) in
+two of its four runs. The bench strikes with the host's own mouse button; a held button (a charged blow) landed, a short click
+at 0.9 m did not (the fourth run sent three clicks, the joiner kept his health), and no third landed run was made in the box.
+In both runs with the blow the joiner was back and his flags down.
+
+**The twin does not hang on the bench, and that is said plainly.** With `mp_w228_join_fight` off, case (a) three times: the
+joiner was back each time and the old gate loaded at once. In none of the six runs of case (a), with the switch on or off, did
+the joiner's game take the two brawlers' fight as his own: his combat flags stayed down beside them, and both gates read only
+those flags. The field's wait came from his game keeping one brawler as **his own** opponent (its "keep" line is in the field
+log); the bench's staging does not make that happen, and the twin's failure was not reproduced. What the fix does in that case —
+end this game's fights, then go within 12 s — is the gate's rule, tested by the unit tests, and its waiting branch ran in case
+(b) above.
+
+Two more things the runs showed, not bars:
+
+- **The host's save-and-load takes about 70 s on the bench.** A hit "two seconds before" the host's save is 71–75 s old when the
+  joiner's join is listed, so the gate's quiet after a hit is long over in case (c).
+- Every join prints "the loaded save is not known here" (WO-175's check runs after the join file is gone). It is the old check's
+  wording, not a fault: the join's own after-check (the WO-177 check) reads healthy.
+
