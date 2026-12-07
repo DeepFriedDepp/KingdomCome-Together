@@ -193,4 +193,21 @@ inline bool hide_unbound(bool bound, bool figure) { return !bound && !figure; }
 constexpr size_t kStreamNameMax = 63;
 inline bool streamable_name(size_t nameLen) { return nameLen > 0 && nameLen <= kStreamNameMax; }
 
+// WO-228 (mp_w228_freeze_hold, carry_out.cpp): a copy frozen after an order keeps its guards -- its decisions' contexts, its schedule's
+// skip, its refused requests -- until the QUEUED pause is in effect; at once when its body is gone. sinceGivenS < 0: not given yet.
+// needSuspended (mp_w228_tree_quiet on: the gates hold back a subbrain's running state only, so the game carries a pause out under the
+// guards): they stay until the game itself says the copy is Suspended, the pause was given kHoldAfterS ago and the game's AI has
+// updated kHoldUpdates times since (a wake's resume still queued before the pause is through by then) -- kHoldMaxSuspendS after the
+// freeze at the latest. Without it (the twin: the day plan's gate holds every state back, so the copy cannot finish suspending under
+// the guards): kHoldAfterS after the pause was given, kHoldMaxS after the freeze at the latest.
+constexpr double kHoldMaxS = 2.0, kHoldAfterS = 0.5, kHoldMaxSuspendS = 10.0;
+constexpr uint32_t kHoldUpdates = 12;
+inline bool hold_guards(bool bodyGone, double sinceFreezeS, double sinceGivenS, bool needSuspended = false, bool suspended = false,
+                        uint32_t updatesSinceGiven = 0) {
+    if (bodyGone) return false;
+    if (!needSuspended) return sinceGivenS >= 0 ? sinceGivenS < kHoldAfterS : sinceFreezeS < kHoldMaxS;
+    if (sinceGivenS >= kHoldAfterS && suspended && updatesSinceGiven >= kHoldUpdates) return false;
+    return sinceFreezeS < kHoldMaxSuspendS;
+}
+
 } // namespace kcdmp::wo216rules

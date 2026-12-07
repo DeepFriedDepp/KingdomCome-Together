@@ -27,6 +27,7 @@
 #define NOMINMAX
 #endif
 #include "wo226.h"
+#include "wo228.h"
 #include "carry_out.h"
 #include "anchors.h"
 #include "fault_guard.h"
@@ -45,10 +46,16 @@ namespace {
 constexpr size_t kSubOwner = 0x28;     // C_SchedulerSubbrain: its owner (Update: mov rcx,[r14+28h]; call [vt+10h] -> the NPC)
 constexpr size_t kObjWuid = 0x10;      // the NPC object's own WUID (wo143)
 constexpr int kScanBytes = 0x600;
+constexpr size_t kSubState = 0x24;     // C_SUBBBase: the subbrain's state (its base setters write it; the brain's update reads it)
+constexpr uint32_t kStateRunning = 0x200;   // 0x40 suspended, 0x100 started (Update makes it 0x200), 0x200 running, 0x400 interrupt asked
 
 bool rd(const void* base, size_t off, void** out) {
     KCDMP_FAULT_READ(site, "wo226sched::rd");
     return fault::guarded(site, [&] { *out = *reinterpret_cast<void* const*>(static_cast<const char*>(base) + off); });
+}
+bool rd32(const void* base, size_t off, uint32_t* out) {
+    KCDMP_FAULT_READ(site, "wo226sched::rd32");
+    return fault::guarded(site, [&] { *out = *reinterpret_cast<const uint32_t*>(static_cast<const char*>(base) + off); });
 }
 bool rd64(const void* base, size_t off, uint64_t* out) {
     KCDMP_FAULT_READ(site, "wo226sched::rd64");
@@ -66,22 +73,128 @@ std::atomic<uintptr_t> g_candObj{0};
 std::atomic<uint32_t> c_updatesSeen{0}, c_skipped{0}, c_learned{0}, c_noHit{0}, c_contradicted{0}, c_confirmed{0};
 thread_local void* t_sub = nullptr;      // the scheduler this thread is updating (set at the update's entry)
 
-bool on_update(void* self, void*) {
-    if (!carryout::any_woken()) { t_sub = nullptr; return false; }   // one atomic read: the usual case
-    t_sub = self;
-    c_updatesSeen.fetch_add(1, std::memory_order_relaxed);
-    if (!on(kBitSchedQuiet) || role() != 2) return false;
+// WO-228: what the engine does with a copy's trees around a freeze, counted (the reading of XGenAIModule in the WO's notes). A
+// subbrain's tree is RESUMED -- rebuilt -- only inside its own Update in the running state (0x200), and a pause tears a resumed tree
+// down in the Update after; the two crash reports of this WO are that tear-down. So an Update of a copy's subbrain in the running
+// state, while it is awake for an order or in the two seconds after its freeze, is the thing that must not happen.
+std::atomic<uint32_t> c_schedRanFrozen{0}, c_treeSkipped{0}, c_treeRanWoken{0}, c_treeRanFrozen{0}, c_schedPassed{0};
+std::atomic<bool> g_treeArmed{false};
+
+bool wuid_of_sub(void* self, uint64_t* w) {
     const int off = g_objOff.load(std::memory_order_relaxed);
     if (off < 0) return false;
     void* owner = nullptr;
     void* obj = nullptr;
+    return rd(self, kSubOwner, &owner) && owner && rd(owner, static_cast<size_t>(off), &obj) && obj && rd64(obj, kObjWuid, w) && *w;
+}
+
+// A held copy the game has not suspended for 3 s: what each of its subbrains is (class table) and in which state it is updated,
+// from then until 6 s after its guards went -- the log's eyes for a pause that does not take effect. A line only when a
+// subbrain's state changes; 400 lines a session at most. For the day plan's subbrain also its own activity state, by the
+// game's own names (C_SchedulerSubbrain, 1.5.5: the flag bytes at +0x2c9..+0x2cb, the tree record at +0x1e8, the search at +0x1f8).
+const char* plan_state(uint32_t flags, bool tree, bool search) {
+    const uint32_t f9 = (flags >> 8) & 0xFF, fa = (flags >> 16) & 0xFF;
+    if (!search) return "Idle";
+    if (tree) return (f9 & 4) ? "TreeHalting" : !(f9 & 0x10) ? "WaitingForTree" : (f9 & 0x20) ? "TreeSuspending" : (f9 & 0x40) ? "Suspended" : "TreeRunning";
+    return (f9 & 3) == 2 ? "WaitingForMonsterLod" : (fa & 1) ? "MonsterLod" : (f9 & 0x80) ? "NoTree" : "WaitingForReservation";
+}
+std::atomic<uint32_t> c_slowLines{0};
+std::atomic<uint64_t> g_slowSeenW{0};
+std::atomic<uintptr_t> g_slowSub[6]{};
+std::atomic<uint32_t> g_slowSt[6]{};
+void slow_note(void* self, const char* gate, bool plan) {
+    const uint64_t slow = carryout::slow_wuid();
+    if (!slow || c_slowLines.load(std::memory_order_relaxed) >= 400) return;
     uint64_t w = 0;
-    if (!rd(self, kSubOwner, &owner) || !owner || !rd(owner, static_cast<size_t>(off), &obj) || !obj || !rd64(obj, kObjWuid, &w) || !w) return false;
-    if (!carryout::woken_wuid(w)) return false;
+    if (!wuid_of_sub(self, &w) || w != slow) return;
+    uint32_t st = 0, why = 0; void* vt = nullptr;
+    rd32(self, kSubState, &st); rd32(self, 0x8c, &why); rd(self, 0, &vt);
+    // a line only when this subbrain's state (or reason) is another than at its last update: the sequence, not a flood
+    if (g_slowSeenW.exchange(slow, std::memory_order_relaxed) != slow) for (auto& x : g_slowSub) x.store(0, std::memory_order_relaxed);
+    const uintptr_t me = reinterpret_cast<uintptr_t>(self);
+    uint32_t flags = 0; void* treeRec = nullptr; void* search = nullptr;
+    if (plan) { rd32(self, 0x2c8, &flags); rd(self, 0x1e8, &treeRec); rd(self, 0x1f8, &search); }
+    const uint32_t key = st ^ (why << 16) ^ (flags & 0xFFFFFF00u) ^ (treeRec ? 0x10000000u : 0) ^ (search ? 0x20000000u : 0);
+    for (int i = 0; i < 6; ++i) {
+        uintptr_t x = g_slowSub[i].load(std::memory_order_relaxed);
+        if (!x) { uintptr_t z = 0; if (g_slowSub[i].compare_exchange_strong(z, me)) { g_slowSt[i].store(key, std::memory_order_relaxed); break; } x = z; }
+        if (x == me) { if (g_slowSt[i].exchange(key, std::memory_order_relaxed) == key) return; break; }
+    }
+    const uint32_t k = c_slowLines.fetch_add(1, std::memory_order_relaxed) + 1;
+    char more[120] = "";
+    if (plan) std::snprintf(more, sizeof more, " | its activity: %s (flags %02X %02X %02X, tree %d, search %d)", plan_state(flags, treeRec != nullptr, search != nullptr),
+                            (flags >> 8) & 0xFF, (flags >> 16) & 0xFF, (flags >> 24) & 0xFF, treeRec ? 1 : 0, search ? 1 : 0);
+    logf("W228-SLOW wuid %016llX %s: subbrain %p class table XGenAIModule+0x%llX state %X interrupt reason %u%s [n=%u]", static_cast<unsigned long long>(w), gate, self,
+         static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(vt) - reinterpret_cast<uintptr_t>(GetModuleHandleA("XGenAIModule.dll"))), st, why, more, k);
+}
+
+bool on_update(void* self, void*) {
+    const bool anyWoken = carryout::any_woken();
+    if (!anyWoken) {
+        t_sub = nullptr;
+        if (!carryout::any_recent()) return false;   // two atomic reads: the usual case
+    } else {
+        t_sub = self;
+        c_updatesSeen.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (role() != 2) return false;
+    if (carryout::slow_wuid()) slow_note(self, "the day plan's update", true);
+    uint64_t w = 0;
+    if (!wuid_of_sub(self, &w)) return false;
+    if (!anyWoken || !on(kBitSchedQuiet) || !carryout::woken_wuid(w)) {
+        // counted only: a just-frozen copy's schedule updated in its running state -- its tree's resume, right before the pause
+        uint32_t st = 0;
+        if (carryout::recent_wuid(w) && !carryout::woken_wuid(w) && rd32(self, kSubState, &st) && st == kStateRunning) {
+            const uint32_t k = c_schedRanFrozen.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (k <= 5 || k % 500 == 0) logf("W228-TREE a just-frozen copy's schedule was updated in its running state (wuid %016llX): its tree is resumed "
+                                              "right before the pause [n=%u]", static_cast<unsigned long long>(w), k);
+        }
+        return false;
+    }
+    // WO-228 (mp_w228_tree_quiet): only the running state is held back. 0x100 -> 0x200 is made inside Update (no plan is run in it), and
+    // in 0x400 the scheduler carries out a pause; held back, the copy could not finish suspending while it is guarded, and a wake that
+    // came meanwhile would find its resume queued behind a pause that never ends. The twin (the switch off): every state, as 0.66.0.
+    if (wo228::on(wo228::kBitTreeQuiet)) {
+        uint32_t st = 0;
+        if (rd32(self, kSubState, &st) && st != kStateRunning) { c_schedPassed.fetch_add(1, std::memory_order_relaxed); return false; }
+    }
     const uint32_t k = c_skipped.fetch_add(1, std::memory_order_relaxed) + 1;
     if (k <= 5 || k % 20000 == 0) logf("W226-SCHED a woken copy's own schedule is not run while it carries out the host's order (wuid %016llX) [n=%u]",
                                        static_cast<unsigned long long>(w), k);
     return true;
+}
+
+// WO-228 (mp_w228_tree_quiet): the same gate at C_BehaviorTreeSUBB::Update (the plain tree subbrains, the dialogue, dog-companion and
+// switching ones). Only the running state is not run: 0x100 -> 0x200 is made inside Update and a pause is carried out in 0x400, both
+// without touching a tree that was never resumed; skipping them would leave the copy's pause unfinished.
+bool on_tree_update(void* self, void*) {
+    const bool anyWoken = carryout::any_woken();
+    if (!anyWoken && !carryout::any_recent()) return false;   // two atomic reads: the usual case
+    if (role() != 2) return false;
+    if (carryout::slow_wuid()) slow_note(self, "a tree part's update", false);
+    uint32_t st = 0;
+    if (!rd32(self, kSubState, &st) || st != kStateRunning) return false;
+    uint64_t w = 0;
+    if (!wuid_of_sub(self, &w)) return false;
+    if (anyWoken && carryout::woken_wuid(w)) {
+        void* vt = nullptr;
+        if (!wo228::on(wo228::kBitTreeQuiet)) {
+            const uint32_t k = c_treeRanWoken.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (k <= 5 && rd(self, 0, &vt)) logf("W228-TREE a woken copy's tree subbrain runs (the switch is off; wuid %016llX, class table XGenAIModule+0x%llX) [n=%u]",
+                                               static_cast<unsigned long long>(w), static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(vt) - reinterpret_cast<uintptr_t>(GetModuleHandleA("XGenAIModule.dll"))), k);
+            return false;
+        }
+        const uint32_t k = c_treeSkipped.fetch_add(1, std::memory_order_relaxed) + 1;
+        if ((k <= 5 || k % 20000 == 0) && rd(self, 0, &vt))
+            logf("W228-TREE a woken copy's tree subbrain is not run while it carries out the host's order (wuid %016llX, class table XGenAIModule+0x%llX) [n=%u]",
+                 static_cast<unsigned long long>(w), static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(vt) - reinterpret_cast<uintptr_t>(GetModuleHandleA("XGenAIModule.dll"))), k);
+        return true;
+    }
+    if (carryout::recent_wuid(w)) {
+        const uint32_t k = c_treeRanFrozen.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (k <= 5 || k % 500 == 0) logf("W228-TREE a just-frozen copy's tree subbrain was updated in its running state (wuid %016llX) [n=%u]", static_cast<unsigned long long>(w), k);
+    }
+    return false;
 }
 
 } // namespace
@@ -152,13 +265,29 @@ void sched_install() {
     const char* why = nullptr;
     const bool ok = inlinehook::install_gate_one(const_cast<uint8_t*>(fn), hookpro::kSchedulerUpdate, sizeof hookpro::kSchedulerUpdate, &on_update, &why);
     g_armed.store(ok);
+    // WO-228 (mp_w228_tree_quiet): the plain tree subbrains' update, the same way
+    int tcount = 0;
+    const uint8_t* tfn = anchor::function_by_string(xg, "wh::xgenaimodule::C_BehaviorTreeSUBB::Update", &tcount);
+    if (!tfn) logf("W228-TREE C_BehaviorTreeSUBB::Update not found by its name (%d function(s)) -- NOT ARMED (a woken copy's tree subbrains run as in 0.66.0)", tcount);
+    else if (std::memcmp(tfn, hookpro::kTreeSubbUpdate, sizeof hookpro::kTreeSubbUpdate) != 0)
+        logf("W228-TREE C_BehaviorTreeSUBB::Update at %p does not start with the bytes this build knows -- NOT ARMED (a woken copy's tree subbrains run as in 0.66.0)", tfn);
+    else {
+        const char* twhy = nullptr;
+        const bool tok = inlinehook::install_gate_one(const_cast<uint8_t*>(tfn), hookpro::kTreeSubbUpdate, sizeof hookpro::kTreeSubbUpdate, &on_tree_update, &twhy);
+        g_treeArmed.store(tok);
+        logf("W228-TREE the gate at C_BehaviorTreeSUBB::Update (%p): %s%s", tfn, tok ? "armed" : "NOT installed: ", tok ? "" : (twhy ? twhy : "?"));
+    }
     logf("W226-SCHED the gate at C_SchedulerSubbrain::Update (%p): %s%s", fn, ok ? "armed" : "NOT installed: ", ok ? "" : (why ? why : "?"));
 }
 
 int sched_status(char* out, int n) {
-    return std::snprintf(out, static_cast<size_t>(n), "armed=%d npc_word=%d updates_seen=%u schedule_not_run=%u learn=%u/%u miss confirmed=%u other=%u",
+    return std::snprintf(out, static_cast<size_t>(n), "armed=%d npc_word=%d updates_seen=%u schedule_not_run=%u learn=%u/%u miss confirmed=%u other=%u | "
+                         "tree_quiet=%s tree_gate_armed=%d woken_tree_updates_not_run=%u woken_tree_updates_run=%u schedule_updates_let_through_not_running=%u | resumed right before the pause: "
+                         "schedule_updates_running_after_freeze=%u tree_updates_running_after_freeze=%u",
                          g_armed.load() ? 1 : 0, g_objOff.load(), c_updatesSeen.load(), c_skipped.load(), c_learned.load(), c_noHit.load(),
-                         c_confirmed.load(), c_contradicted.load());
+                         c_confirmed.load(), c_contradicted.load(),
+                         wo228::on(wo228::kBitTreeQuiet) ? "on" : "off", g_treeArmed.load() ? 1 : 0, c_treeSkipped.load(), c_treeRanWoken.load(), c_schedPassed.load(),
+                         c_schedRanFrozen.load(), c_treeRanFrozen.load());
 }
 
 namespace { const bool kRegSched = add_status("sched_quiet", &sched_status); }

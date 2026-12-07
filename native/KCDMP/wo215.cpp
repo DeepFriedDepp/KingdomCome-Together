@@ -671,16 +671,19 @@ void ai_update_cb() {
 }
 
 // ------------------------------------------------------------------------------------- WO-228: the AI update's window (mp_w228_ai_window)
-// Two crash reports of this WO's bench (the joiner's game, an AI worker thread, XGenAIModule+0x104e0cf / +0x104e108: a list node of a
-// brain erased after it was freed) each came 30-60 ms after the main thread froze a woken copy again (wh_ai_PauseNPC through the
-// console, wo216.cpp b_actions). The AI update is a job on a worker thread and overlaps the main thread's tick (WO-215 A: a9's crash,
-// the same overlap); a brain suspended from the main thread while the job walks it is the same race. The update -- C_XGenAIModule::
-// UpdateInternal(this, float dt), one call site -- now runs inside a lock of ours, and the main thread's own brain commands take the
-// same lock: they run only while no update is running, and an update that comes meanwhile waits the microseconds they take.
+// Two crash reports of this WO's bench (the joiner's game, an AI worker thread, XGenAIModule+0x104e0cf / +0x104e108) each came
+// 30-60 ms after the main thread froze a woken copy again (wh_ai_PauseNPC through the console, wo216.cpp b_actions), and were first
+// read as that command overlapping the AI update, a job on a worker thread. THAT READING WAS WRONG, by this window's own counters:
+// the main thread waits for the job at a fixed point of its frame, our tick is not inside it, and in every run the two sides met 0
+// times. The crash is the tear-down of a behaviour tree that was resumed after our wake (wo226_sched.cpp, the tree gate; carry_out.cpp,
+// the freeze hold; docs/WO-228-findings.md 7.8). The window stays: the console commands queue a request into a list the update reads
+// without a lock, and an uncontended lock an update costs nothing. The update -- C_XGenAIModule::UpdateInternal(this, float dt), one
+// call site -- runs inside a lock of ours, and the main thread's own brain commands take the same lock.
 // Never a deadlock: the update waits at most 50 ms for the main thread and then runs anyway (counted, logged); the main thread waits
 // at most the caller's bound and then leaves its commands for the next frame.
 std::timed_mutex g_aiWin;
 std::atomic<uint32_t> c_aiUpdates{0}, c_aiWaited{0}, c_aiGaveUp{0}, c_winAtOnce{0}, c_winWaited{0}, c_winMissed{0};
+std::atomic<uint32_t> c_aiEntered{0};   // every update, the window on or off (carry_out.cpp's hold counts by it)
 std::atomic<uint64_t> c_aiTotalUs{0}, c_aiMaxUs{0}, c_winWaitMaxUs{0};
 uint64_t qpc_us() {
     static LARGE_INTEGER f{};
@@ -690,6 +693,7 @@ uint64_t qpc_us() {
 }
 uint64_t ai_update_detour(void* self, float dt) {
     ai_update_cb();   // as before: the route's own requests, at the update's entry, on its thread
+    c_aiEntered.fetch_add(1, std::memory_order_relaxed);
     const auto fn = reinterpret_cast<uint64_t (*)(void*, float)>(g_aiOrig);
     if (!wo228::on(wo228::kBitAiWindow)) return fn(self, dt);
     struct Hold {
@@ -1356,6 +1360,7 @@ bool on(uint32_t bit) { return (g_bits.load(std::memory_order_relaxed) & ~twin_o
 bool route_armed() { return g_armed.load(std::memory_order_relaxed); }
 
 // WO-228 (mp_w228_ai_window), the main thread's side: its own brain commands run only while the AI update is not running
+uint32_t ai_updates() { return c_aiEntered.load(std::memory_order_relaxed); }
 bool ai_window_known() { return g_hooked.load(std::memory_order_relaxed) && wo228::on(wo228::kBitAiWindow); }
 bool ai_window_enter(double waitMs) {
     if (g_aiWin.try_lock()) { c_winAtOnce.fetch_add(1, std::memory_order_relaxed); return true; }

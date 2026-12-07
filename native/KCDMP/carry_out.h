@@ -39,11 +39,17 @@ bool work_walk(uint32_t eid);                              // main thread: on it
 bool refuses_request(uint64_t npcWuid, const char* requester);
 bool any_woken();                                         // any thread: one atomic read
 bool woken_wuid(uint64_t npcWuid);                        // any thread: this NPC is a copy awake for an order (WO-226, field fix 5)
+uint64_t slow_wuid();                                     // any thread: a held copy the game has been suspending for 3 s and more (0: none) -- the gates' log only
+bool any_recent();                                        // any thread: one atomic read
+bool recent_wuid(uint64_t npcWuid);                       // any thread: this copy was frozen in the last two seconds (WO-228: counters only)
 int status(char* out, int n);
 // WO-226 Phase 2, research (mp_w226_probe <mode> <npc>, main thread): one copy woken, ordered and read by hand -- the rule's own tick
 // leaves a copy the probe holds alone. Modes: 1 wake (its own decisions blocked, as the rule wakes it), 2 freeze, 3 the seat order as
 // 0.65.6 gives it, 4 the work order by the load's fast-forward with tools, 5 the work order by the game's own request with tools,
 // 6 the same without tools, 7 read (its own NPC state in the game's words, its full body, the host's activity), 8 the stand-up order.
 int probe(int mode, const char* name, char* out, int n);
+// The bench's stress only (KCDMP_TEST_W228_AISTRESS=<slots>,<frames>,1; main thread): a copy woken and frozen as an order does it.
+bool stress_wake(uint32_t eid, const char* name, double now);
+void stress_freeze(uint32_t eid, double now);
 
 } // namespace kcdmp::carryout

@@ -21,6 +21,7 @@
 #include "wo138.h"
 #include "wo217.h"
 #include "wo226.h"
+#include "carry_out.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -556,11 +557,10 @@ void b_spawns(double now) {
     }
 }
 
-// WO-228 (mp_w228_ai_window): the three console commands below change a brain. They ran wherever in the frame this tick falls -- also
-// while the AI update (a job on a worker thread) walked that brain: two crash reports, each 30-60 ms after a woken copy was frozen
-// again (wo215.cpp, the window). Now they run only while no AI update is running: a tick that falls into one waits at most kWinWaitMs
-// for its end, else leaves the queues for the next frame; after kWinForceFrames such frames in a row they run as they did up to 0.66.0
-// (counted -- the twin's behaviour, never a copy left awake).
+// WO-228 (mp_w228_ai_window): the three console commands below queue a request for a brain. They run only while no AI update (a job
+// on a worker thread) is running: a tick that falls into one waits at most kWinWaitMs for its end, else leaves the queues for the
+// next frame; after kWinForceFrames such frames in a row they run as they did up to 0.66.0 (counted -- the twin's behaviour, never a
+// copy left awake). Measured: this tick never fell into an update (wo215.cpp, the window: not the cause of the crash it was built for).
 constexpr double kWinWaitMs = 2.0;
 constexpr int kWinForceFrames = 30;
 int g_winMissRow = 0;
@@ -645,7 +645,7 @@ void b_window_log(double now) {
 struct StressSlot { uint32_t eid = 0; int phase = 2, frames = 0; };
 std::vector<StressSlot> g_stress;
 std::vector<uint32_t> g_stressList;
-int g_stressAwake = 45;
+int g_stressAwake = 45, g_stressMode = 0;   // mode 1: through the order's own wake and freeze (carry_out.cpp), its guards on
 bool g_stressRead = false;
 std::atomic<uint32_t> c_stressCycles{0};
 void b_stress(double now) {
@@ -653,13 +653,15 @@ void b_stress(double now) {
         g_stressRead = true;
         char buf[64]{};
         const DWORD n = GetEnvironmentVariableA("KCDMP_TEST_W228_AISTRESS", buf, sizeof buf);
-        int a = 0, b = 45;
-        if (n && n < sizeof buf && std::sscanf(buf, "%d,%d", &a, &b) >= 1 && a > 0) {
+        int a = 0, b = 45, c = 0;
+        if (n && n < sizeof buf && std::sscanf(buf, "%d,%d,%d", &a, &b, &c) >= 1 && a > 0) {
+            g_stressMode = c == 1 ? 1 : 0;
             g_stress.resize(static_cast<size_t>(a < 64 ? a : 64));
             g_stressAwake = b < 1 ? 1 : (b > 600 ? 600 : b);
             for (size_t i = 0; i < g_stress.size(); ++i)
                 g_stress[i].frames = -static_cast<int>(i * static_cast<size_t>(g_stressAwake + 3) / g_stress.size());
-            logf("W228-AISTRESS on (the bench's variable): %zu slot(s), each copy awake %d frame(s) -- NOT a session's behaviour", g_stress.size(), g_stressAwake);
+            logf("W228-AISTRESS on (the bench's variable): %zu slot(s), each copy awake %d frame(s), %s -- NOT a session's behaviour", g_stress.size(), g_stressAwake,
+                 g_stressMode == 1 ? "woken and frozen as an order does it (guards on)" : "plain resume and pause (no guards)");
         }
     }
     if (g_stress.empty() || !g_act || now - g_activeSince < 20.0) return;
@@ -675,12 +677,14 @@ void b_stress(double now) {
             g_stressList.pop_back();
             auto it = g_bodies.find(s.eid);
             if (it == g_bodies.end() || !engine::entity_by_id(s.eid)) { s.frames = 0; continue; }
-            g_resumeQ.push_back(it->second.name);
+            if (g_stressMode == 1) { if (!carryout::stress_wake(s.eid, it->second.name.c_str(), now)) { s.frames = 0; continue; } }
+            else g_resumeQ.push_back(it->second.name);
             s.phase = 1;
             s.frames = 0;
         } else if (s.phase == 1 && s.frames >= g_stressAwake) {   // and frozen again
             auto it = g_bodies.find(s.eid);
-            if (it != g_bodies.end() && engine::entity_by_id(s.eid)) { g_pauseQ.push_back(s.eid); it->second.pauseAt = now; }
+            if (g_stressMode == 1) carryout::stress_freeze(s.eid, now);
+            else if (it != g_bodies.end() && engine::entity_by_id(s.eid)) { g_pauseQ.push_back(s.eid); it->second.pauseAt = now; }
             c_stressCycles.fetch_add(1, std::memory_order_relaxed);
             s.phase = 2;
             s.frames = 0;
@@ -936,6 +940,10 @@ void order_freeze(uint32_t eid, const char* name) {
     BBody& b = g_bodies[eid];
     if (b.name.empty() && name) b.name = name;
     if (!b.name.empty() && engine::entity_by_id(eid)) { g_pauseQ.push_back(eid); b.pauseAt = now; c_oFreezes.fetch_add(1, std::memory_order_relaxed); }
+}
+bool pause_given(uint32_t eid) {
+    const auto it = g_bodies.find(eid);
+    return it == g_bodies.end() || it->second.pausedByUs;
 }
 bool release_hidden_holder(uint64_t objGuid, uint32_t exceptEid) {
     if (!objGuid) return false;

@@ -15,7 +15,10 @@
 #include "carry_out.h"
 #include "wo225.h"
 #include "wo226.h"
+#include "wo228.h"
 #include "wo216.h"
+#include "wo216_rules.h"
+#include "wo215.h"
 #include "wo141.h"
 #include "wo143.h"
 #include "npcstate.h"
@@ -95,10 +98,23 @@ std::unordered_map<uint32_t, Order> g_probe;             // eid -> a copy the re
 std::unordered_map<uint32_t, Order> g_work;              // eid -> its standing work order (WO-226 Phase 2; main thread)
 std::unordered_map<uint32_t, double> g_coolUntil;        // eid -> no new order before
 std::unordered_map<uint32_t, int> g_timeoutsOf;          // eid -> its timeouts in a row (the hold grows)
-constexpr int kSlots = 16;
+// 96 since WO-228 (16 before): 8 copies under a seat order, 32 held awake, the working ones, and -- new -- each frozen copy's place kept
+// for the half second or more until its pause is in effect. A full list left a woken copy WITHOUT its guards, silently (the bench's
+// stress: about one freeze in ten); a list that is full all the same is counted and logged (c_slotFull).
+constexpr int kSlots = 96;
+std::atomic<uint32_t> c_slotFull{0};
+std::atomic<uint64_t> g_slowWuid{0};                     // a held copy the game has not suspended kSlowS after its pause (the gates say what its subbrains do)
+constexpr double kSlowS = 3.0, kSlowAfterS = 6.0;        // watched from 3 s after the pause until 6 s after the guards went
+double g_slowClearAt = 0; uint32_t g_slowEid = 0; std::string g_slowName;   // main thread
 std::atomic<uint64_t> g_wuid[kSlots]{};                  // the woken copies' WUIDs (the gate reads these from any thread)
 std::atomic<int> g_wuidN{0};
 constexpr int kMaxAwake = 8;      // copies sitting down or standing up at once
+// WO-228: the copies frozen in the last kRecentS seconds, for the gates' counters only (wo226_sched.cpp counts an update of such a
+// copy's schedule or tree in its RUNNING state: the resume of a tree right before its pause tears it down). Nothing acts on it.
+constexpr double kRecentS = 2.0;
+std::atomic<uint64_t> g_recent[kSlots]{};
+std::atomic<int> g_recentN{0};
+double g_recentUntil[kSlots] = {};                       // main thread
 constexpr int kMaxHeld = 32;      // copies held awake (their seat loop needs the brain) at once
 constexpr float kWalkOffM = 2.0f;  // a woken copy this much farther from its seat or bed than its nearest: its own walk, frozen
 std::atomic<uint32_t> c_walkedOff{0};
@@ -159,9 +175,31 @@ bool host_leaving(uint32_t eid, const char* copyBody, char* what, size_t n) {
 }
 std::vector<double> g_seatLatency;                       // s from the order to seated (main thread; the bar's "within 3 s")
 
+void recent_add(uint64_t w, double now) {
+    if (!w) return;
+    int free = -1;
+    for (int i = 0; i < kSlots; ++i) {
+        const uint64_t x = g_recent[i].load(std::memory_order_relaxed);
+        if (x == w) { g_recentUntil[i] = now + kRecentS; return; }
+        if (!x && free < 0) free = i;
+    }
+    if (free < 0) return;
+    g_recentUntil[free] = now + kRecentS;
+    g_recent[free].store(w, std::memory_order_relaxed);
+    g_recentN.fetch_add(1, std::memory_order_relaxed);
+}
+void recent_tick(double now) {
+    for (int i = 0; i < kSlots; ++i)
+        if (g_recent[i].load(std::memory_order_relaxed) && now >= g_recentUntil[i]) { g_recent[i].store(0, std::memory_order_relaxed); g_recentN.fetch_sub(1, std::memory_order_relaxed); }
+}
+
 void slot_add(uint64_t w) {
     if (!w) return;
+    for (auto& s : g_wuid) if (s.load(std::memory_order_relaxed) == w) return;   // listed already: never two places for one copy
     for (auto& s : g_wuid) { uint64_t z = 0; if (s.compare_exchange_strong(z, w)) { g_wuidN.fetch_add(1); return; } }
+    const uint32_t k = c_slotFull.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (k <= 20 || k % 200 == 0) logf("W228-HOLD the list of guarded copies is full (%d): a woken copy (wuid %016llX) is NOT guarded [n=%u]", kSlots,
+                                      static_cast<unsigned long long>(w), k);
 }
 void slot_remove(uint64_t w) {
     if (!w) return;
@@ -210,7 +248,79 @@ void contexts(uint32_t eid, Order& o, bool on) {
     o.ctxWrote = 0; o.ctxOn = false;
 }
 
+// ---- WO-228 (mp_w228_freeze_hold): a frozen copy keeps its guards until its pause has been GIVEN ---------------------------------
+// A freeze is a QUEUED pause: wo216's b_actions gives the console command on B's next tick, which is the frame after (B's tick runs
+// before this one). Up to 0.66.0 the copy's three guards -- its decisions' contexts, its schedule's skip (wo226_sched.cpp) and its
+// refused requests (both read the WUID slot) -- were dropped in freeze() itself. The copy's own brain then had one AI update with
+// everything free: its scheduler, not run for the whole order, started what it wanted (a seat, a drink, a work), and the pause
+// suspended that behaviour tree in the middle of its start. The engine's own line for it is "Node status inconsistency. Can't update
+// suspended node!" on the scheduler's tree; two crash reports of this WO's bench are the AI update that followed such a pause, in
+// freed memory. Now the guards go when the pause is in effect (wo216_rules.h hold_guards: given, and -- with mp_w228_tree_quiet's
+// gates, which let the game carry a pause out under the guards -- the game's own state byte says Suspended) or when the body is
+// gone; a time after the freeze at the latest (counted).
+// The twin (the switch off) drops them in freeze() as before.
+struct Held { uint64_t wuid = 0; uint32_t ctxWrote = 0, updatesAtGiven = 0; bool slot = false; double at = 0, givenAt = -1; std::string name; };
+std::unordered_map<uint32_t, Held> g_held;               // eid -> the guards a frozen copy still has (main thread)
+std::atomic<uint32_t> c_heldFreezes{0}, c_heldReleased{0}, c_heldTimeouts{0}, c_heldTaken{0}, c_heldGone{0}, c_heldSuspending{0};
+double g_heldMaxS = 0;
+
+// a copy woken again before its last freeze's pause was given: its guards pass to the new order (no gap, no second slot)
+void held_take(uint32_t eid, Order& o) {
+    const auto it = g_held.find(eid);
+    if (it == g_held.end()) return;
+    Held& h = it->second;
+    o.ctxWrote |= h.ctxWrote;                    // still written: the new order's to take back
+    if (h.slot) { if (!o.woken && o.wuid == h.wuid) o.woken = true; else slot_remove(h.wuid); }
+    if (g_slowWuid.load(std::memory_order_relaxed) == h.wuid && g_slowClearAt <= 0) { g_slowClearAt = -1; g_slowEid = eid; g_slowName = h.name; }   // set from the clock in tick()
+    g_held.erase(it);
+    c_heldTaken.fetch_add(1, std::memory_order_relaxed);
+}
+
+void held_tick(double now) {
+    for (auto it = g_held.begin(); it != g_held.end();) {
+        Held& h = it->second;
+        const uint32_t eid = it->first;
+        const bool gone = !engine::entity_by_id(eid);
+        const bool given = gone || wo216::pause_given(eid);
+        if (given && h.givenAt < 0) { h.givenAt = now; h.updatesAtGiven = wo215::ai_updates(); }
+        const bool needSusp = wo228::on(wo228::kBitTreeQuiet) && wo215::ai_updates() != 0;   // the update's entry is ours: its count is real
+        bool susp = false; int gst = -2, gmask = -2;
+        if (!gone && needSusp && given && now - h.givenAt >= wo216rules::kHoldAfterS) {
+            uint64_t w = 0;
+            susp = actions::brain_state(engine::entity_by_id(eid), &w, &gst, &gmask) && gst == 2;   // the game's own word: 2 = Suspended
+        }
+        if (wo216rules::hold_guards(gone, now - h.at, given ? now - h.givenAt : -1.0, needSusp, susp, given ? wo215::ai_updates() - h.updatesAtGiven : 0)) {
+            if (needSusp && given && !susp && now - h.givenAt >= kSlowS && !g_slowWuid.load(std::memory_order_relaxed)) { g_slowClearAt = 0; g_slowWuid.store(h.wuid, std::memory_order_relaxed); }
+            ++it; continue;
+        }
+        const bool inEffect = gone || (given && (!needSusp || susp));
+        if (g_slowWuid.load(std::memory_order_relaxed) == h.wuid && g_slowClearAt <= 0) { g_slowClearAt = now + kSlowAfterS; g_slowEid = eid; g_slowName = h.name; }
+        if (h.slot) slot_remove(h.wuid);
+        if (!gone) recent_add(h.wuid, now);   // the counters watch it for kRecentS more: what its subbrains do once the guards are off
+        if (!gone && h.ctxWrote) {
+            if (void* soul = hits::soul_of_eid(eid))
+                for (int i = 0; i < kBlockN; ++i) if (h.ctxWrote & (1u << i)) sctx::set_soul_context_quiet(soul, kBlock[i].name, false);
+        }
+        if (now - h.at > g_heldMaxS) g_heldMaxS = now - h.at;
+        if (gone) c_heldGone.fetch_add(1, std::memory_order_relaxed);
+        if (!inEffect) {
+            const uint32_t k = c_heldTimeouts.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (given && gst == 1) c_heldSuspending.fetch_add(1, std::memory_order_relaxed);
+            if (k <= 40 || k % 100 == 0) logf("W228-HOLD npc=%s its pause was not %s within %.1f s of the freeze -- its guards go now%s "
+                                              "(the game's state %d, contexts %02X; given %.1f s ago, %u AI updates since) [n=%u]", h.name.c_str(),
+                                              given ? "in effect (the game does not say Suspended)" : "given", now - h.at,
+                                              given && gst == 1 ? ": the game has taken the pause and is still suspending the copy (W228-SLOW says which of its parts)" : ", as 0.66.0 dropped them",
+                                              gst, static_cast<unsigned>(gmask) & 0xFF, given ? now - h.givenAt : -1.0, given ? wo215::ai_updates() - h.updatesAtGiven : 0, k);
+        }
+        const uint32_t r = c_heldReleased.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (r <= 10 || r % 200 == 0) logf("W228-HOLD npc=%s its guards dropped %.0f ms after the freeze, the pause %s [n=%u]", h.name.c_str(), (now - h.at) * 1000.0,
+                                          gone ? "moot (the body is gone)" : !given ? "NOT given" : needSusp ? (susp ? "in effect (Suspended)" : "given, NOT in effect") : "given", r);
+        it = g_held.erase(it);
+    }
+}
+
 void wake(uint32_t eid, Order& o, double now, const char* why) {
+    held_take(eid, o);
     contexts(eid, o, true);                      // blocked BEFORE the brain runs a single frame
     if (!o.woken) { slot_add(o.wuid); o.woken = true; }
     wo216::order_wake(eid, o.name.c_str());
@@ -223,8 +333,17 @@ void wake(uint32_t eid, Order& o, double now, const char* why) {
 
 void freeze(uint32_t eid, Order& o, double now, const char* why) {
     wo216::order_freeze(eid, o.name.c_str());
-    if (o.woken) { slot_remove(o.wuid); o.woken = false; }
-    contexts(eid, o, false);
+    recent_add(o.wuid, now);
+    if (wo228::on(wo228::kBitFreezeHold) && (o.woken || o.ctxOn)) {   // the guards stay until the queued pause has been given (held_tick)
+        Held& h = g_held[eid];
+        if (h.slot) slot_remove(h.wuid);         // never two slots for one copy
+        h.slot = o.woken; h.wuid = o.wuid; h.ctxWrote |= o.ctxWrote; h.at = now; h.givenAt = -1; h.name = o.name;
+        o.woken = false; o.ctxWrote = 0; o.ctxOn = false;
+        c_heldFreezes.fetch_add(1, std::memory_order_relaxed);
+    } else {
+        if (o.woken) { slot_remove(o.wuid); o.woken = false; }
+        contexts(eid, o, false);
+    }
     o.frozenAt = now;
     logf("W225-CARRY npc=%s frozen again (%s) after %.1f s awake", o.name.c_str(), why, now - o.stepAt);
 }
@@ -254,6 +373,13 @@ bool ordered_name(const char* name) {
 }
 
 bool any_woken() { return g_wuidN.load(std::memory_order_relaxed) > 0; }
+uint64_t slow_wuid() { return g_slowWuid.load(std::memory_order_relaxed); }
+bool any_recent() { return g_recentN.load(std::memory_order_relaxed) > 0; }
+bool recent_wuid(uint64_t npcWuid) {
+    if (!npcWuid || g_recentN.load(std::memory_order_relaxed) <= 0) return false;
+    for (const auto& s : g_recent) if (s.load(std::memory_order_relaxed) == npcWuid) return true;
+    return false;
+}
 
 bool woken_wuid(uint64_t npcWuid) {
     if (!npcWuid || g_wuidN.load(std::memory_order_relaxed) <= 0) return false;
@@ -624,6 +750,17 @@ void seat_why(uint32_t eid, const char* nm, uint64_t obj, const char* why, doubl
 }
 
 void tick(double now) {
+    if (!g_held.empty()) held_tick(now);   // every frame: a frozen copy's guards go when its pause is in effect
+    if (g_slowClearAt < 0) g_slowClearAt = now + kSlowAfterS;
+    if (g_slowClearAt > 0 && now >= g_slowClearAt) {   // the watched copy, 6 s after its guards went: what the game says of it now
+        uint64_t w = 0; int st = -1, mask = -1;
+        void* e = engine::entity_by_id(g_slowEid);
+        const bool ok = e && actions::brain_state(e, &w, &st, &mask);
+        logf("W228-SLOW npc=%s %.0f s after its guards went: the game's state %d (0 awake, 1 suspending, 2 suspended), contexts %02X%s", g_slowName.c_str(), kSlowAfterS,
+             ok ? st : -1, static_cast<unsigned>(ok ? mask : 0) & 0xFF, e ? "" : " -- its body is gone");
+        g_slowWuid.store(0, std::memory_order_relaxed); g_slowClearAt = 0;
+    }
+    if (g_recentN.load(std::memory_order_relaxed) > 0) recent_tick(now);
     static double s_at = 0;
     if (now - s_at < 0.25) return;
     s_at = now;
@@ -981,10 +1118,32 @@ int status(char* out, int n) {
     wo141::order_hand_counts(&ehTried, &ehTaken);
     return std::snprintf(out, static_cast<size_t>(n),
                          "LEAK awake_without_order=%u | orders=%u empty_hands_retry=%u/%u brought_near_first=%u seated=%u (within 3 s %d of %zu) frozen_again=%u loop_lost_ordered_again=%u gave_up=%u (held now %d) stand_orders=%u timeouts=%u hidden_holders_released=%u "
-                         "objects_not_loaded_here=%u awake_now=%d host_getting_up_stand_orders=%u seat_given_up_not_asked_again=%u object_not_in_this_game_no_order=%u host_not_at_the_seat_no_order=%u | blocked: schedule=%u quest=%u brain=%u let_through_not_its_brain=%u contexts_written=%u failed=%u | caught: walked_off=%u",
+                         "objects_not_loaded_here=%u awake_now=%d host_getting_up_stand_orders=%u seat_given_up_not_asked_again=%u object_not_in_this_game_no_order=%u host_not_at_the_seat_no_order=%u | blocked: schedule=%u quest=%u brain=%u let_through_not_its_brain=%u contexts_written=%u failed=%u | caught: walked_off=%u | "
+                         "guarded_list_full=%u freeze_hold=%s freezes_held=%u guards_dropped_after_the_pause=%u taken_by_a_new_wake=%u body_gone=%u pause_not_in_effect_in_time=%u (of those still_suspending=%u) held_now=%zu hold_ms_max=%.0f",
                          c_leaks.load(), c_orders.load(), ehTaken, ehTried, c_broughtNear.load(), c_seated.load(), within3, g_seatLatency.size(), c_frozen.load(), c_heldAwake.load(), c_relostGiveUp.load(), held, c_stands.load(),
                          c_timeouts.load(), c_released.load(), c_unloaded.load(), awake, c_hostLeft.load(), c_gaveUpHeld.load(), c_notHere.load(), c_hostAway.load(), c_refused[0].load(), c_refused[1].load(), c_refused[2].load(), c_allowed.load(), c_ctxWritten.load(),
-                         c_ctxFailed.load(), c_walkedOff.load());
+                         c_ctxFailed.load(), c_walkedOff.load(),
+                         c_slotFull.load(), wo228::on(wo228::kBitFreezeHold) ? "on" : "off", c_heldFreezes.load(), c_heldReleased.load(), c_heldTaken.load(), c_heldGone.load(), c_heldTimeouts.load(), c_heldSuspending.load(),
+                         g_held.size(), g_heldMaxS * 1000.0);
+}
+
+// The bench's stress only (wo216.cpp b_stress, KCDMP_TEST_W228_AISTRESS=<slots>,<frames>,1): a copy woken and frozen the way an order
+// wakes and freezes it -- its guards on, no order given -- at a rate no session reaches. Never called without the bench's variable.
+bool stress_wake(uint32_t eid, const char* name, double now) {
+    void* e = engine::entity_by_id(eid);
+    if (!e || !name || !*name || g_orders.count(eid) || g_work.count(eid) || g_probe.count(eid)) return false;
+    Order& o = g_probe[eid];
+    o.name = name; o.since = now;
+    uint64_t w = 0; int st = -1, mask = -1;
+    if (actions::brain_state(e, &w, &st, &mask)) o.wuid = w;
+    wake(eid, o, now, "the bench's stress");
+    return true;
+}
+void stress_freeze(uint32_t eid, double now) {
+    const auto it = g_probe.find(eid);
+    if (it == g_probe.end()) return;
+    freeze(eid, it->second, now, "the bench's stress");
+    g_probe.erase(it);
 }
 
 struct NearItems { float at[3]; char* out; int n, k, seen, items; };

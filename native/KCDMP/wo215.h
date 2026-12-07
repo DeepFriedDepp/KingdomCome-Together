@@ -32,6 +32,7 @@ bool route_armed();      // A.0's request was found on this build (and has not f
 // WO-228 (mp_w228_ai_window): the AI update is a job on a worker thread; it runs inside a lock of ours (its entry hook is a detour
 // now), and the main thread's own brain commands (wo216.cpp b_actions: wh_ai_PauseNPC / wh_ai_ResumeNPC / the state reset) take the
 // same lock -- neither runs while the other does. Main thread:
+uint32_t ai_updates();                  // any thread: the game's AI updates entered so far (0 when the entry is not ours)
 bool ai_window_known();                 // the update's entry is ours and the switch is on
 bool ai_window_enter(double waitMs);    // true: no update is running and none starts until ai_window_leave (waits at most waitMs)
 void ai_window_leave();

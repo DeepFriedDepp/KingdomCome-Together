@@ -42,6 +42,9 @@ int status(char* out, int n);
 // ended over 2 s before (the named failure, W225-LEAK).
 void order_wake(uint32_t eid, const char* name);
 void order_freeze(uint32_t eid, const char* name);
+// WO-228 (mp_w228_freeze_hold): order_freeze only QUEUES the pause (b_actions gives it on B's next tick). True once it has been
+// given -- or when B does not know the body.
+bool pause_given(uint32_t eid);
 bool release_hidden_holder(uint64_t objGuid, uint32_t exceptEid);
 uint32_t ordered_without_order();
 

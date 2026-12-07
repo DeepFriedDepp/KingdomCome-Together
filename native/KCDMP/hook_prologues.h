@@ -186,6 +186,13 @@ inline constexpr uint8_t kSchedulerUpdate[19] = {
     0x48, 0x8B, 0xC4, 0x55, 0x48, 0x8D, 0x68, 0xA1, 0x48, 0x81, 0xEC, 0xA0, 0x00, 0x00, 0x00, 0x48, 0x89, 0x58, 0xF0,
 };
 
+// wo226_sched.cpp (WO-228, mp_w228_tree_quiet): XGenAIModule C_BehaviorTreeSUBB::Update (found by its own name string; slot 22 of
+// C_BehaviorTreeSUBB, C_DialogSubbrain, C_DogCompanionSubbrain, C_SwitchingSubbrain).
+// mov r11,rsp; push rbp; lea rbp,[r11-118h]; sub rsp,210h   (the next instruction loads the stack cookie rip-relative: not taken)
+inline constexpr uint8_t kTreeSubbUpdate[18] = {
+    0x4C, 0x8B, 0xDC, 0x55, 0x49, 0x8D, 0xAB, 0xE8, 0xFE, 0xFF, 0xFF, 0x48, 0x81, 0xEC, 0x10, 0x02, 0x00, 0x00,
+};
+
 struct Entry { const char* name; const uint8_t* bytes; size_t len; };
 inline constexpr Entry kAll[] = {
     {"motion UpdateMannequinTags", kMotionTags, sizeof kMotionTags},
@@ -209,6 +216,7 @@ inline constexpr Entry kAll[] = {
     {"wo200 C_Node::Execute", kNodeExecute, sizeof kNodeExecute},
     {"wo201 per-soul save", kSaveSoul, sizeof kSaveSoul},
     {"wo226 C_SchedulerSubbrain::Update (field fix 5)", kSchedulerUpdate, sizeof kSchedulerUpdate},
+    {"wo228 C_BehaviorTreeSUBB::Update (tree_quiet)", kTreeSubbUpdate, sizeof kTreeSubbUpdate},
     {"wo201 C_DistanceTrigger::Evaluate", kDistEvaluate, sizeof kDistEvaluate},
     {"wo201 C_ActorSpeakMan::Speak", kActorSpeak, sizeof kActorSpeak},
     {"wo201 C_UIHudInteractiveDialog::SetDialogSequences", kSetDialogSequences, sizeof kSetDialogSequences},

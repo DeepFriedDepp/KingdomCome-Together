@@ -37,7 +37,9 @@ constexpr uint32_t kBitCam = 1u << 4;         // Phase 4: a listener frames the 
 constexpr uint32_t kBitDance = 1u << 5;       // Phase 5 mark 2: the player's own dance (a quest behaviour's fragment on the player) is sent for his figure
 constexpr uint32_t kBitAiWindow = 1u << 6;    // the mod's own freeze and wake commands never run while the game's AI update does (wo215.h ai_window_*)
 constexpr uint32_t kBitHead = 1u << 7;        // Phase 5 mark 3: (listener) this player's own body keeps its head in the starter's shots (wo203_cam.cpp head_tick)
-constexpr uint32_t kBitsAll = (1u << 8) - 1;
+constexpr uint32_t kBitFreezeHold = 1u << 8;  // a frozen copy keeps its guards (decisions blocked, schedule skipped, requests refused) until its pause has been given (carry_out.cpp)
+constexpr uint32_t kBitTreeQuiet = 1u << 9;   // none of a woken copy's behaviour-tree subbrains is updated in its running state: its trees are never resumed, so never torn down (wo226_sched.cpp)
+constexpr uint32_t kBitsAll = (1u << 10) - 1;
 constexpr uint32_t kBitsDefault = kBitsAll;
 
 uint8_t role();
