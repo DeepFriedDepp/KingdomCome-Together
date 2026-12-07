@@ -26940,6 +26940,10 @@ do
     -- won or lost) is the quest's and is shared; off = WO-151's rule (everything named *_minigame stays per machine)
     if W.minigameOutcome == nil then W.minigameOutcome = true end
     function KCD2MP_W154SetMinigameOutcome(arg) return fightSwitch("minigame_outcome", "minigameOutcome", arg, "a quest State named after a minigame (its outcome) is shared; a minigame module's own States stay per machine") end
+    -- DLC quests in co-op (docs/DLC-IN-COOP.md): mp_quest_dlc on|off (default on) -- the DLC quest roots WO-137 kept out
+    -- (Mysteria Ecclesiae's way in, two Horse Racing quests) are shared like any quest; off = WO-137's rule
+    if W.questDlc == nil then W.questDlc = true end
+    function KCD2MP_W154SetQuestDlc(arg) return fightSwitch("quest_dlc", "questDlc", arg, "the DLC quest roots are shared like any quest; a player's own DLC ownership States stay per machine") end
 
     -- Phase 4.2: where the game is, as the answer to the agent's token (wo124_reply <tok> menu|world|loading). A load
     -- that holds the main thread runs no console command: no answer at all is the agent's "busy".
@@ -29858,6 +29862,7 @@ local ok, err = pcall(function()
     System.AddCCommand("mp_skip_tell", 'KCD2MP_W154SetSkipTell(%line)', "WO-154: (joiner) your own wait or sleep, set back to the host's clock (only the host's clock moves time in a shared world), is told on screen (default on): mp_skip_tell on|off")
     System.AddCCommand("mp_join_frozen", 'KCD2MP_W154SetJoinFrozen(%line)', "WO-154: (joiner) a join's load that froze (the game busy with no CPU: its own video player stopped at the loading screen) is told plainly -- restart the game and join again -- instead of waited out (default on): mp_join_frozen on|off")
     System.AddCCommand("mp_join_stopvideo", 'KCD2MP_W154SetJoinStopVideo(%line)', "WO-154: (joiner) the main menu's video is stopped (the game's wh_ui_StopMovie: the menu stays, its background goes black) before a join's load from the menu -- a load started while it plays can freeze for good (default on): mp_join_stopvideo on|off")
+    System.AddCCommand("mp_quest_dlc", 'KCD2MP_W154SetQuestDlc(%line)', "DLC quests in co-op: the DLC quest roots (Mysteria Ecclesiae's way in, two Horse Racing quests) are shared like any quest; a player's own DLC ownership States stay per machine (default on; off = WO-137's rule): mp_quest_dlc on|off")
     System.AddCCommand("mp_minigame_outcome", 'KCD2MP_W154SetMinigameOutcome(%line)', "WO-154: a quest State named after a minigame (the knight's dice in the attack on Nebakov: won or lost) is shared like any quest State; a minigame module's own States (the blacksmith's tutorial) stay each player's (default on; off = WO-151's rule): mp_minigame_outcome on|off")
     System.AddCCommand("mp_ride_native", 'KCD2MP_W154SetRideNative(%line)', "WO-154: a partner's ridden horse is written every frame by KCDMP.dll from the rider's stream, its brain held, its gait the engine's own (default on; off = 0.44.0's Lua-moved horse): mp_ride_native on|off")
     System.AddCCommand("mp_gait_hysteresis", 'KCD2MP_W154SetGaitHyst(%line)', "WO-154: a partner's figure (and a host copy) changes its gait only past a band around each boundary, so a pace on a boundary keeps its gait (default on): mp_gait_hysteresis on|off")

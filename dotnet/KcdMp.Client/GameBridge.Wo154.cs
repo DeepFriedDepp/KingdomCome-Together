@@ -315,6 +315,11 @@ public partial class GameBridge
                                 Console.WriteLine($"MP-W154 mp_minigame_outcome {(on ? "on" : "off")} -- a quest State named after a minigame (its outcome) is {(on ? "shared like any quest State" : "per machine (WO-151's rule)")}");
                             Wo137Rules.MinigameOutcomeShared = on;
                             break;
+                        case "quest_dlc":   // DLC quests in co-op (docs/DLC-IN-COOP.md)
+                            if (Wo137Rules.DlcQuestRootsShared != on)
+                                Console.WriteLine($"MP-W154 mp_quest_dlc {(on ? "on" : "off")} -- the DLC quest roots (Mysteria Ecclesiae's way in, two Horse Racing quests) are {(on ? "shared like any quest" : "kept out (WO-137's rule)")}");
+                            Wo137Rules.DlcQuestRootsShared = on;
+                            break;
                     }
                 }
                 Console.WriteLine($"MP-W154 cfg {Wo154FightStatsText()} {Wo154JoinStatsText()} {Wo154RideStatsText()} {Wo154RestStatsText()}");

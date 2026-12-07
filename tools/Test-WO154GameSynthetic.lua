@@ -502,6 +502,12 @@ do
     KCD2MP_W154SetMinigameOutcome("on")
     check("E1: ...and on again", countEvt("w154_cfg", "minigame_outcome=on", m) == 1)
     m = #LOG
+    check("E1: mp_quest_dlc is a console command", CCMDS["mp_quest_dlc"] ~= nil)
+    KCD2MP_W154SetQuestDlc("off")
+    check("E1: mp_quest_dlc off tells the agent (DLC quests)", countEvt("w154_cfg", "quest_dlc=off", m) == 1)
+    KCD2MP_W154SetQuestDlc("on")
+    check("E1: ...and on again", countEvt("w154_cfg", "quest_dlc=on", m) == 1)
+    m = #LOG
     check("E1: a bad value is refused, nothing sent", KCD2MP_W154SetSkipTell("maybe") == false and countEvt("w154_cfg", "skip_tell", m) == 0)
     check("E1: no value: the current state is sent (the agent learns it)", KCD2MP_W154SetMinigameOutcome("") == true and countEvt("w154_cfg", "minigame_outcome=on", m) == 1)
     m = #LOG

@@ -72,7 +72,9 @@ public static class Wo137Rules
         "Streaming", "ExtrasStreaming", "OnOffFocusCamControlEffect", "OnOffFocusCamControl",
     };
 
-    /// <summary>The quest roots Tables/Scripts mark RequiredDLC (HibernateMode DLC): DLC stays out.</summary>
+    /// <summary>The quest roots Tables/Scripts mark RequiredDLC (HibernateMode DLC): Mysteria Ecclesiae's way in
+    /// (navstevaLekare) and two Horse Racing quests. WO-137 kept them out (the Modding Tools build ran every paid DLC
+    /// inactive); with <see cref="DlcQuestRootsShared"/> on they are shared like any quest.</summary>
     public static readonly HashSet<string> DlcQuests = new(StringComparer.Ordinal)
     {
         "Barbora.kutnohorsko.navstevaLekare",
@@ -80,10 +82,25 @@ public static class Wo137Rules
         "Barbora.trosecko.zavodniPodkovy",
     };
 
-    public static bool IsDlc(string path)
+    /// <summary>
+    /// DLC quests in co-op (docs/DLC-IN-COOP.md): with the game run as KCD2 retail on Steam (the launcher's
+    /// GameUsesRetailSteamApp) the player's own DLC is active, and the DLC's quests run in both worlds. Most of them
+    /// were never kept out (the census over Scripts.pak: Legacy of the Forge 50 quest roots, Brushes with Death 10,
+    /// Mysteria Ecclesiae 14 of 15, The Lion's Crest 1, Horse Racing 3 of 5 have no "dlc" segment); on, the three
+    /// <see cref="DlcQuests"/> roots join them. A "dlc*" path segment stays per machine either way: in the quest data
+    /// it names the player's own DLC (Lion's Crest's DLCowned) or the player's own timeline listener
+    /// (sabotazLazni's dlc1timelineListener), and dlc3_good_end, set only by a haste trigger.
+    /// mp_quest_dlc on|off (default on; off = WO-137's rule).
+    /// </summary>
+    public static volatile bool DlcQuestRootsShared = true;
+
+    public static bool IsDlc(string path) => IsDlc(path, DlcQuestRootsShared);
+
+    public static bool IsDlc(string path, bool rootsShared)
     {
-        foreach (var q in DlcQuests)
-            if (path.Length >= q.Length && path.StartsWith(q, StringComparison.Ordinal) && (path.Length == q.Length || path[q.Length] == '.')) return true;
+        if (!rootsShared)
+            foreach (var q in DlcQuests)
+                if (path.Length >= q.Length && path.StartsWith(q, StringComparison.Ordinal) && (path.Length == q.Length || path[q.Length] == '.')) return true;
         foreach (var seg in path.Split('.'))
             if (seg.StartsWith("dlc", StringComparison.OrdinalIgnoreCase)) return true;
         return false;

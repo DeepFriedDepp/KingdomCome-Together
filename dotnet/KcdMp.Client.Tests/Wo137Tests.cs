@@ -72,7 +72,7 @@ public class Wo137Tests
         Assert.Equal("per-machine", Wo137Rules.HostSendVeto(Change(type: "OnOffFocusCamControlEffect")));
         Assert.Equal("per-machine", Wo137Rules.HostSendVeto(Change(type: "OnOffFocusCamControl")));   // observed j1: the joiner's own camera focus
         Assert.Equal("per-machine", Wo137Rules.HostSendVeto(Change(path: Quest + ".h.streamprofileshandling.x.y")));
-        Assert.Equal("dlc", Wo137Rules.HostSendVeto(Change(path: "Barbora.trosecko.zavodniPodkovy.a.b") with { QuestLen = 29 }));
+        Assert.Equal("dlc", Wo137Rules.HostSendVeto(Change(path: "Barbora.trosecko.preorder_bonus.bruncvikovaZbroj.DLCowned") with { QuestLen = 46 }));
         Assert.Equal("silent", Wo137Rules.HostSendVeto(Change(flags: 0)));
         Assert.Equal("not-a-quest", Wo137Rules.HostSendVeto(Change() with { QuestLen = 0 }));
         Assert.Equal("bad-path", Wo137Rules.HostSendVeto(Change(path: "Foreign.module.x")));
@@ -89,6 +89,7 @@ public class Wo137Tests
         Assert.Equal("silent", Wo137Rules.JoinerAskVeto(Change(flags: 0)));
     }
 
+    // mp_quest_dlc off: WO-137's rule, the RequiredDLC roots and any "dlc*" segment stay out.
     [Theory]
     [InlineData("Barbora.kutnohorsko.navstevaLekare", true)]
     [InlineData("Barbora.kutnohorsko.navstevaLekare.h.x", true)]
@@ -97,7 +98,29 @@ public class Wo137Tests
     [InlineData("Barbora.trosecko.zavodniPodkovyX.a", false)]
     [InlineData("Barbora.dlc_pack.quest.a", true)]
     [InlineData(Deer, false)]
-    public void Dlc_stays_out(string path, bool dlc) => Assert.Equal(dlc, Wo137Rules.IsDlc(path));
+    public void Dlc_stays_out(string path, bool dlc) => Assert.Equal(dlc, Wo137Rules.IsDlc(path, rootsShared: false));
+
+    // mp_quest_dlc on (the twin of the test above: the same roots, now shared): DLC quests in co-op.
+    [Theory]
+    [InlineData("Barbora.kutnohorsko.navstevaLekare", false)]
+    [InlineData("Barbora.kutnohorsko.navstevaLekare.h.x", false)]
+    [InlineData("Barbora.kutnohorsko.kovarske_mikroquesty.katuvSleh.a", false)]
+    [InlineData("Barbora.trosecko.zavodniPodkovy", false)]
+    [InlineData("Barbora.trosecko.preorder_bonus.bruncvikovaZbroj.hibernated.uvod__pisar.questAssigned", false)]   // The Lion's Crest
+    [InlineData("Barbora.kutnohorsko.legacy_of_the_forge.uchazec.h.x", false)]                                     // Legacy of the Forge
+    [InlineData("Barbora.trosecko.preorder_bonus.bruncvikovaZbroj.DLCowned", true)]                               // the player's own DLC
+    [InlineData("Barbora.kutnohorsko.sabotazLazni.hibernable.konseluv_souboj.dlc1timelineListener", true)]
+    [InlineData("Barbora.dlc_pack.quest.a", true)]
+    [InlineData(Deer, false)]
+    public void Dlc_quests_are_shared(string path, bool kept) => Assert.Equal(kept, Wo137Rules.IsDlc(path, rootsShared: true));
+
+    [Fact]
+    public void Dlc_quests_are_shared_by_default()
+    {
+        Assert.True(Wo137Rules.DlcQuestRootsShared);
+        Assert.Null(Wo137Rules.HostSendVeto(Change(path: "Barbora.trosecko.zavodniPodkovy.a.b") with { QuestLen = 29 }));
+        Assert.Null(Wo137Rules.JoinerAskVeto(Change(path: "Barbora.kutnohorsko.navstevaLekare.h.x") with { QuestLen = 34 }));
+    }
 
     // ---------------------------------------------------------------- refusals and dedupe (the host's verdict)
 
