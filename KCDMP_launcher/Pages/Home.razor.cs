@@ -506,6 +506,11 @@ namespace KCDMP_launcher.Pages
                     UseShellExecute = false,
                     WorkingDirectory = GameRootOf(settings.GamePath)
                 };
+                // DLC in co-op: the game runs as KCD2 retail on Steam, so the player's own DLC is active (GameSteamApp).
+                if (GameSteamApp.Apply(gameStartInfo, settings.GameUsesRetailSteamApp))
+                    Log.Information("DLC-APP game started as Steam app {App}: the player's own DLC is active", GameSteamApp.RetailAppId);
+                else
+                    Log.Information("DLC-APP off (GameUsesRetailSteamApp=false): the game runs as the Modding Tools app, paid DLC inactive");
 
                 // WO-144: the previous launch's logs are kept before the game starts over them
                 LogBundle.KeepHistory(GameRootOf(settings.GamePath), Path.GetDirectoryName(agentPath) ?? "");

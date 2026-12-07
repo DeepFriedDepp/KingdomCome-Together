@@ -98,6 +98,15 @@
                     </label>
                 </div>
 
+                @* DLC in co-op: the game runs as KCD2 retail on Steam, so the player's own DLC is active *@
+                <div class="kcd-input-group">
+                    <label class="kcd-label">
+                        <input type="checkbox" @bind="Settings.GameUsesRetailSteamApp" />
+                        Use my KCD2 DLC (the game runs as KCD2 on Steam)
+                    </label>
+                    <div class="kcd-hint">Both players should use the same setting and own the same DLC.</div>
+                </div>
+
                 @* WO-127: advanced. Both players must pick the same one. *@
                 <div class="kcd-input-group">
                     <label class="kcd-label">Advanced: Steam app for Steam connections</label>
