@@ -18,6 +18,7 @@
 #include "wo208.h"
 #include "wo138.h"
 #include "wo216.h"
+#include "wo228.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -25,6 +26,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -119,6 +121,8 @@ constexpr uint32_t kNoRequest = 0xFFFFFFFFu;
 // update's navigation while the route, on the main thread, replaced a task's request -- freeing the path request the update was walking.
 constexpr const char* kAiUpdateText = "wh::xgenaimodule::C_XGenAIModule::UpdateInternal";
 void ai_update_cb();
+uint64_t ai_update_detour(void* self, float dt);
+void* g_aiOrig = nullptr;   // the trampoline to the update itself (written before the patch goes in)
 std::atomic<bool> g_hooked{false};
 
 struct Api {
@@ -330,7 +334,9 @@ void resolve() {
     if (!upd || nu != 1) { g_api.why = "the AI update (its profiler label) not found as one function"; return; }
     if (!g_hooked.load()) {
         const char* hw = nullptr;
-        if (!inlinehook::install(const_cast<uint8_t*>(upd), hookpro::kAiUpdateInternal, sizeof hookpro::kAiUpdateInternal, &ai_update_cb, &hw)) {
+        // WO-228 (mp_w228_ai_window): a detour instead of the entry thunk -- the same entry call, and the update's end is known too
+        if (!inlinehook::install_detour(const_cast<uint8_t*>(upd), hookpro::kAiUpdateInternal, sizeof hookpro::kAiUpdateInternal,
+                                        reinterpret_cast<void*>(&ai_update_detour), &g_aiOrig, &hw)) {
             g_api.why = "the AI update's entry hook was refused (its first bytes differ)";
             logf("WO215-ROUTE the AI update's hook refused: %s -- the route stays unarmed", hw ? hw : "?");
             return;
@@ -662,6 +668,48 @@ void ai_drain() {
 
 void ai_update_cb() {
     try { ai_drain(); } catch (...) {}   // never an exception into the engine's job
+}
+
+// ------------------------------------------------------------------------------------- WO-228: the AI update's window (mp_w228_ai_window)
+// Two crash reports of this WO's bench (the joiner's game, an AI worker thread, XGenAIModule+0x104e0cf / +0x104e108: a list node of a
+// brain erased after it was freed) each came 30-60 ms after the main thread froze a woken copy again (wh_ai_PauseNPC through the
+// console, wo216.cpp b_actions). The AI update is a job on a worker thread and overlaps the main thread's tick (WO-215 A: a9's crash,
+// the same overlap); a brain suspended from the main thread while the job walks it is the same race. The update -- C_XGenAIModule::
+// UpdateInternal(this, float dt), one call site -- now runs inside a lock of ours, and the main thread's own brain commands take the
+// same lock: they run only while no update is running, and an update that comes meanwhile waits the microseconds they take.
+// Never a deadlock: the update waits at most 50 ms for the main thread and then runs anyway (counted, logged); the main thread waits
+// at most the caller's bound and then leaves its commands for the next frame.
+std::timed_mutex g_aiWin;
+std::atomic<uint32_t> c_aiUpdates{0}, c_aiWaited{0}, c_aiGaveUp{0}, c_winAtOnce{0}, c_winWaited{0}, c_winMissed{0};
+std::atomic<uint64_t> c_aiTotalUs{0}, c_aiMaxUs{0}, c_winWaitMaxUs{0};
+uint64_t qpc_us() {
+    static LARGE_INTEGER f{};
+    if (!f.QuadPart) QueryPerformanceFrequency(&f);
+    LARGE_INTEGER c; QueryPerformanceCounter(&c);
+    return static_cast<uint64_t>(c.QuadPart) * 1000000ull / static_cast<uint64_t>(f.QuadPart);
+}
+uint64_t ai_update_detour(void* self, float dt) {
+    ai_update_cb();   // as before: the route's own requests, at the update's entry, on its thread
+    const auto fn = reinterpret_cast<uint64_t (*)(void*, float)>(g_aiOrig);
+    if (!wo228::on(wo228::kBitAiWindow)) return fn(self, dt);
+    struct Hold {
+        bool got = false;
+        ~Hold() { if (got) g_aiWin.unlock(); }   // also on an unwind through the update
+    } h;
+    h.got = g_aiWin.try_lock();
+    if (!h.got) {
+        c_aiWaited.fetch_add(1, std::memory_order_relaxed);
+        h.got = g_aiWin.try_lock_for(std::chrono::milliseconds(50));
+        if (!h.got) c_aiGaveUp.fetch_add(1, std::memory_order_relaxed);
+    }
+    const uint64_t t0 = qpc_us();
+    const uint64_t r = fn(self, dt);
+    const uint64_t us = qpc_us() - t0;
+    c_aiUpdates.fetch_add(1, std::memory_order_relaxed);
+    c_aiTotalUs.fetch_add(us, std::memory_order_relaxed);
+    uint64_t m = c_aiMaxUs.load(std::memory_order_relaxed);
+    while (us > m && !c_aiMaxUs.compare_exchange_weak(m, us, std::memory_order_relaxed)) {}
+    return r;
 }
 
 // ---------------------------------------------------------------------------------------------------- WO-216 A.0: the host's requests
@@ -1306,6 +1354,36 @@ std::atomic<uint32_t> c_ghosts{0};
 
 bool on(uint32_t bit) { return (g_bits.load(std::memory_order_relaxed) & ~twin_off() & bit) != 0; }
 bool route_armed() { return g_armed.load(std::memory_order_relaxed); }
+
+// WO-228 (mp_w228_ai_window), the main thread's side: its own brain commands run only while the AI update is not running
+bool ai_window_known() { return g_hooked.load(std::memory_order_relaxed) && wo228::on(wo228::kBitAiWindow); }
+bool ai_window_enter(double waitMs) {
+    if (g_aiWin.try_lock()) { c_winAtOnce.fetch_add(1, std::memory_order_relaxed); return true; }
+    const uint64_t t0 = qpc_us(), lim = static_cast<uint64_t>(waitMs * 1000.0);
+    for (;;) {
+        YieldProcessor();
+        if (g_aiWin.try_lock()) {
+            const uint64_t us = qpc_us() - t0;
+            c_winWaited.fetch_add(1, std::memory_order_relaxed);
+            uint64_t m = c_winWaitMaxUs.load(std::memory_order_relaxed);
+            while (us > m && !c_winWaitMaxUs.compare_exchange_weak(m, us, std::memory_order_relaxed)) {}
+            return true;
+        }
+        if (qpc_us() - t0 >= lim) { c_winMissed.fetch_add(1, std::memory_order_relaxed); return false; }
+    }
+}
+void ai_window_leave() { g_aiWin.unlock(); }
+int ai_window_status(char* out, int n) {
+    const uint32_t u = c_aiUpdates.load(std::memory_order_relaxed);
+    return std::snprintf(out, static_cast<size_t>(n),
+        "ai_window=%s hooked=%d updates=%u update_ms_mean=%.2f update_ms_max=%.2f update_waited_for_main=%u update_gave_up=%u "
+        "main_at_once=%u main_waited=%u main_wait_ms_max=%.2f main_missed=%u",
+        wo228::on(wo228::kBitAiWindow) ? "on" : "off", g_hooked.load(std::memory_order_relaxed) ? 1 : 0, u,
+        u ? static_cast<double>(c_aiTotalUs.load(std::memory_order_relaxed)) / 1000.0 / u : 0.0,
+        static_cast<double>(c_aiMaxUs.load(std::memory_order_relaxed)) / 1000.0, c_aiWaited.load(std::memory_order_relaxed),
+        c_aiGaveUp.load(std::memory_order_relaxed), c_winAtOnce.load(std::memory_order_relaxed), c_winWaited.load(std::memory_order_relaxed),
+        static_cast<double>(c_winWaitMaxUs.load(std::memory_order_relaxed)) / 1000.0, c_winMissed.load(std::memory_order_relaxed));
+}
 
 // WO-216 A.1: one routed body's frame under the host's own request. Fallback: no live line, a line without a goal (a path given with
 // the request), the host's NPC standing, or a rest after a refusal -- WO-215's way below (walk-to-sample, the face), counted.

@@ -5,6 +5,7 @@
 #include "talk_hold.h"
 #include "carry_out.h"
 #include "wo226.h"
+#include "wo228.h"
 #include "wo208.h"
 #include "wo209.h"
 #include "wo209_rules.h"
@@ -525,6 +526,59 @@ bool on_request(void* ctx, void* req) {
     return false;   // always run the original
 }
 
+// WO-228 Phase 5 mark 2 (mp_w228_dance, main thread): the local player's own dance, for his figure on the other screen
+constexpr uint32_t kLocalPlayerEid = 0x7777;
+char g_playerShot[96] = "";
+double g_playerShotAt = 0, g_playerShotPollAt = 0;
+char g_danceTags[160] = "";          // the tags of the last dance request caught on anyone (the pair dances one variant)
+double g_danceTagsAt = -1e9;
+std::atomic<uint64_t> c_playerShots{0}, c_playerShotStops{0};
+
+void send_player_shot(const char* frag, const char* tags) {
+    std::vector<uint8_t> out{kFrameOneShot};
+    put_name(out, K::kPlayerShotName);
+    put_name(out, frag, 95);
+    put_name(out, tags, 159);
+    for (int i = 0; i < 9; ++i) out.push_back(0);   // no object, no flags: a figure stands where its player stands
+    if (g_frame) g_frame(out.data(), static_cast<uint16_t>(out.size()));
+}
+
+// The player's FullBody read (the anim record's read, read only). 4 Hz while a dance of his is out: another fragment there = over.
+// 2 Hz while none is out (one-shots captured, the switch on): a dance there that no request announced goes out the same way.
+void player_shot_tick(double now) {
+    const bool out = g_playerShot[0] != 0;
+    if (now - g_playerShotPollAt < (out ? K::kPlayerShotPollS : K::kPlayerShotWatchS)) return;
+    g_playerShotPollAt = now;
+    if (!out && !((g_capture.load(std::memory_order_relaxed) & kBitOneShots) != 0 && wo228::on(wo228::kBitDance))) return;
+    wo187::ScopeInfo sc[16];
+    const int n = wo187::read_all_scopes(kLocalPlayerEid, sc, 16);
+    bool still = false;
+    char seen[96] = "";
+    for (int i = 0; i < n && i < 16; ++i) {
+        if (!sc[i].ok || sc[i].empty || std::strcmp(sc[i].name, "FullBody") != 0) continue;
+        char fn[96] = "";
+        if (!wo187::fragment_name(kLocalPlayerEid, sc[i].frag, fn, sizeof fn)) continue;
+        if (out && std::strcmp(fn, g_playerShot) == 0) still = true;
+        if (K::player_shot(fn)) std::snprintf(seen, sizeof seen, "%s", fn);
+    }
+    if (!out) {
+        if (!seen[0]) return;
+        const char* tags = K::player_shot_tags_fresh(g_danceTagsAt, now) ? g_danceTags : "";
+        send_player_shot(seen, tags);
+        std::snprintf(g_playerShot, sizeof g_playerShot, "%s", seen);
+        g_playerShotAt = now;
+        c_playerShots.fetch_add(1); c_shotsOut.fetch_add(1);
+        logf("WO228-DANCE the player's '%s' tags '%s' (seen on his body: no request of it was caught) is sent for his figure on the other screen", seen, tags);
+        return;
+    }
+    if (!K::player_shot_over(n >= 0, still, now - g_playerShotAt)) return;
+    logf("WO228-DANCE the player's '%s' is over after %.1f s%s -- his figure is told to stop", g_playerShot, now - g_playerShotAt,
+         n >= 0 ? "" : " (no read of his body: by the clock)");
+    send_player_shot(K::kPlayerShotStop, "");
+    c_playerShotStops.fetch_add(1);
+    g_playerShot[0] = 0;
+}
+
 std::string entity_label(uint64_t wuid) {
     if (!wuid) return "-";
     void* e = X::entity_of(wuid);
@@ -554,6 +608,18 @@ void drain_captured(double now) {
                 logf("WO143-R   asked of %s: %s", entity_label(w).c_str(), X::describe_state(X::loaded_state(c.ctx)).c_str());
                 logf("WO143-R   held by %s: %s", entity_label(w).c_str(), X::describe_state(X::current_state(c.ctx)).c_str());
             }
+        }
+        if (c.anim && K::player_shot(c.frag)) { std::snprintf(g_danceTags, sizeof g_danceTags, "%s", c.tags); g_danceTagsAt = now; }
+        // WO-228 Phase 5 mark 2 (mp_w228_dance): the local player's own dance -- a quest behaviour's fragment on the player -- goes out
+        // for his figure (the field: the woman's copy danced alone beside a standing figure). Never aligned, never the DLL's own request.
+        if (wantShots && c.anim && eid == kLocalPlayerEid && K::player_shot(c.frag) && wo228::on(wo228::kBitDance) &&
+            std::strcmp(c.name, kOurRequester) != 0) {
+            send_player_shot(c.frag, c.tags);
+            std::snprintf(g_playerShot, sizeof g_playerShot, "%s", c.frag);
+            g_playerShotAt = now; g_playerShotPollAt = now;
+            c_playerShots.fetch_add(1); c_shotsOut.fetch_add(1);
+            logf("WO228-DANCE the player's '%s' tags '%s' (asked by '%s') is sent for his figure on the other screen", c.frag, c.tags, c.name);
+            continue;
         }
         if (!wantShots || !c.anim || !c.frag[0] || !eid || !g_trackedEids.count(eid)) continue;
         if (!std::strcmp(c.name, kOurRequester)) continue;          // never echo what this DLL played
@@ -1266,6 +1332,7 @@ void tick() {
     const double now = now_s();
     capture_tick(now);
     drain_captured(now);
+    player_shot_tick(now);
     flight_tick(now);
     settle_tick(now);
     if (!g_deferred.empty()) deferred_tick(now);   // WO-210 H.1

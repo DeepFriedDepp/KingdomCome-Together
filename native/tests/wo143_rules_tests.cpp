@@ -133,6 +133,19 @@ int wo143_rules_tests(int* passed) {
         HCHECK(W::kHandsTriesBeforeDrop == 3, "three real refusals");
     }
 
+    // WO-228 Phase 5 mark 2 (mp_w228_dance): the player's own dance for his figure
+    HCHECK(player_shot("Party_DancingPlayerWithFemale_Player") && player_shot("Party_Dancing"), "a dance of the player's is sent");
+    HCHECK(!player_shot("Party_Standing_Dancing") && !player_shot("AlchemyIdle") && !player_shot("") && !player_shot(nullptr),
+           "nothing else of the player's is (a minigame has its own row)");
+    HCHECK(player_shot_over(true, false, 1.0) == 0 && player_shot_over(true, false, kPlayerShotGraceS) == 1,
+           "the request is caught before the fragment is installed: not over inside the grace");
+    HCHECK(player_shot_over(true, true, 30.0) == 0 && player_shot_over(true, false, 30.0) == 1, "over when his FullBody holds another fragment");
+    HCHECK(player_shot_over(false, false, 60.0) == 0 && player_shot_over(false, false, kPlayerShotBlindS) == 1, "with no read, by the clock");
+    HCHECK(std::strcmp(kPlayerShotName, "@player") == 0 && std::strcmp(kPlayerShotStop, "-") == 0, "the row's name and its stop word (the agent's Wo228Rules)");
+    HCHECK(player_shot_tags_fresh(10.0, 12.0) && player_shot_tags_fresh(10.0, 18.0) && !player_shot_tags_fresh(10.0, 18.5) && !player_shot_tags_fresh(-1e9, 5.0),
+           "a dance seen on the body takes the pair's tags only from a request of the last seconds");
+    HCHECK(kPlayerShotWatchS >= kPlayerShotPollS && kPlayerShotWatchS <= 1.0, "the watch is no faster than the poll and sees a dance within a second");
+
     // the host's refresh (as WO-141's)
     HCHECK(send_due(true, true, 0) && !send_due(false, true, 1e6), "a change now; empty hands never repeated");
     HCHECK(!send_due(false, false, 9.9) && send_due(false, false, 10.0), "a held tool again every 10 s");

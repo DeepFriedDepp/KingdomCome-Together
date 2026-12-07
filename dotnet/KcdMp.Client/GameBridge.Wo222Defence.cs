@@ -99,6 +99,7 @@ public partial class GameBridge
                 long now = Environment.TickCount64;
                 foreach (var (npc, at) in _w195Dead.ToArray())
                 {
+                    await Wo228BodyWatchAsync(npc, at, now);   // WO-228 mark 4: a dead copy no longer in this game is told once
                     // WO-224 D (mp_w224_death): six seconds, not four -- nothing is thrown at a body in the first seconds after its death
                     if (now - at < (W224On("w224_death") ? 6000 : 4000) || now - at > 120_000) continue;
                     int tries = _w222LayTries.TryGetValue(npc, out int t) ? t : 0;
@@ -132,6 +133,7 @@ public partial class GameBridge
                     Console.WriteLine($"W222-DEADLAY npc={npc} try={tries} how={how} finish={Wo210FinishHow(f, true)} after={(still ? "still-upright" : "down")} -- a dead copy found standing {(now - at) / 1000.0:F1} s after its death");
                 }
                 foreach (var k in _w222LayTries.Keys.Where(k => !_w195Dead.ContainsKey(k)).ToList()) _w222LayTries.TryRemove(k, out _);
+                foreach (var k in _w228BodySeen.Keys.Where(k => !_w195Dead.ContainsKey(k)).ToList()) _w228BodySeen.TryRemove(k, out _);
             }
             catch (Exception ex) { Console.WriteLine($"W222-DEADLAY sweep failed ({ex.GetType().Name}: {ex.Message})"); }
             finally { Interlocked.Exchange(ref _w222LayBusy, 0); }

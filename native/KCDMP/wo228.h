@@ -33,7 +33,11 @@ constexpr uint32_t kBitSceneClose = 1u << 0;   // Phase 1: a joiner's ended scen
 constexpr uint32_t kBitTalkOpen = 1u << 1;     // Phase 3: (host) a conversation's wrapper opens inside a joiner's replayed step
 constexpr uint32_t kBitKeepHenry = 1u << 2;    // Phase 1: a joiner's own quest never switches this game's player (the other-character stretch is the host's)
 constexpr uint32_t kBitBlowGuard = 1u << 3;   // a blow struck with an item that is no weapon wears no weapon (wo228_blow.h): the game's own way out, not its crash
-constexpr uint32_t kBitsAll = (1u << 4) - 1;
+constexpr uint32_t kBitCam = 1u << 4;         // Phase 4: a listener frames the shot on its copy of the anchor only while the copy stands where the starter's did
+constexpr uint32_t kBitDance = 1u << 5;       // Phase 5 mark 2: the player's own dance (a quest behaviour's fragment on the player) is sent for his figure
+constexpr uint32_t kBitAiWindow = 1u << 6;    // the mod's own freeze and wake commands never run while the game's AI update does (wo215.h ai_window_*)
+constexpr uint32_t kBitHead = 1u << 7;        // Phase 5 mark 3: (listener) this player's own body keeps its head in the starter's shots (wo203_cam.cpp head_tick)
+constexpr uint32_t kBitsAll = (1u << 8) - 1;
 constexpr uint32_t kBitsDefault = kBitsAll;
 
 uint8_t role();

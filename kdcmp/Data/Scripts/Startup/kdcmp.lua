@@ -33871,19 +33871,402 @@ end
             local was = nil
             pcall(function() if type(System.GetCVar) == "function" then was = System.GetCVar("wh_pl_ShowHead") end end)
             L.headWas = was
+            L.headOn = true   -- WO-228 (mp_w228_head_keep): watched from here to the listen's end
             pcall(System.SetCVar, "wh_pl_ShowHead", "1")
             mp_log("WO208-HEAD listening: wh_pl_ShowHead 1 (was " .. tostring(was) .. ")")
         elseif L.headWas ~= nil or (W208 and W208.on and W208.on.listen_show_head ~= false) then
             local back = L.headWas ~= nil and tostring(L.headWas) or "0"
             pcall(System.SetCVar, "wh_pl_ShowHead", back)
             mp_log("WO208-HEAD back: wh_pl_ShowHead " .. back)
+            if L.headOn then
+                L.headOn = nil
+                mp_log(string.format("W228-HEAD listen over: the head's switch was read %d time(s) while this player listened, found off %d time(s)",
+                    L.headReads or 0, L.headLost or 0))
+            end
         end
 end
 
+    -- WO-228 Phase 4 (mp_w228_cam_dof): the conversation's depth of field. The game's dialogue sets the engine's own "user" depth of
+    -- field for each of its shots (the post-effect parameters below); a listener's game runs no dialogue of its own, so his picture
+    -- of the same shot was sharp where the starter's was blurred. The starter's values go to the listener with the camera, and the
+    -- listener's own come back on every way out of the listen.
+    local W3C_DOF = { "Dof_User_Active", "Dof_User_FocusDistance", "Dof_User_FocusRange", "Dof_User_BlurAmount", "Dof_BlendSpeed" }
+    local function w3c_dof_get(n)
+        local v = nil
+        pcall(function() v = System.GetPostProcessFxParam(n, 0) end)
+        return type(v) == "number" and v or nil
+    end
+    -- The starter: his agent asks five times a second while a partner listens; one event back when a value changed, and every 2 s.
+    function KCD2MP_W228DofRead(cid)
+        local S = W3C.dofSent or {}
+        W3C.dofSent = S
+        local v = {}
+        for i = 1, 5 do
+            v[i] = w3c_dof_get(W3C_DOF[i])
+            if v[i] == nil then
+                if not S.blind then S.blind = true; mp_log("W228-DOF this game's depth of field cannot be read (" .. W3C_DOF[i] .. ") -- nothing sent") end
+                return false
+            end
+        end
+        local text = string.format("%d %.2f %.2f %.2f %.2f", v[1] > 0.5 and 1 or 0, v[2], v[3], v[4], v[5])
+        local now = os.clock()
+        if S.cid == cid and S.text == text and now - (S.at or 0) < 2 then return true end
+        if S.cid ~= cid or S.text ~= text then
+            S.n = (S.cid == cid and S.n or 0) + 1
+            if S.n <= 8 then mp_log("W228-DOF starter: conversation " .. tostring(cid) .. " active focus_m range blur blend = " .. text .. " [n=" .. S.n .. "]") end
+        end
+        S.cid, S.text, S.at = cid, text, now
+        KCD2MP_EmitEvent("w228_dof", tostring(cid) .. " " .. text)
+        return true
+    end
+    -- The listener: the starter's values for the shot his camera shows.
+    function KCD2MP_W228Dof(starter, cid, active, dist, range, blur, blend)
+        local L = W3C.listening
+        if not L or tostring(L.starter) ~= tostring(starter) or tostring(L.cid) ~= tostring(cid) then return false end
+        if not (KCD2MP_W228On and KCD2MP_W228On("w228_cam_dof")) then return false end
+        if not L.dofWas then
+            L.dofWas = {}
+            for i = 1, 5 do L.dofWas[i] = w3c_dof_get(W3C_DOF[i]) end
+        end
+        local v = { (tonumber(active) or 0) > 0.5 and 1 or 0, tonumber(dist) or 0, tonumber(range) or 0, tonumber(blur) or 0, tonumber(blend) or 1 }
+        if v[1] == 0 then pcall(System.SetPostProcessFxParam, W3C_DOF[1], 0) end   -- off: the switch first
+        for i = 2, 5 do pcall(System.SetPostProcessFxParam, W3C_DOF[i], v[i]) end
+        if v[1] == 1 then pcall(System.SetPostProcessFxParam, W3C_DOF[1], 1) end   -- on: the values first
+        local text = string.format("%d %.2f %.2f %.2f %.2f", v[1], v[2], v[3], v[4], v[5])
+        if L.dofText ~= text then
+            L.dofText = text
+            L.dofSets = (L.dofSets or 0) + 1
+            if L.dofSets <= 8 then mp_log("W228-DOF listening: the starter's depth of field, active focus_m range blur blend = " .. text .. " [n=" .. L.dofSets .. "]") end
+        end
+        return true
+    end
+    local function w3c_dof_back()
+        local L = W3C.listening
+        if not L or not L.dofWas then return end
+        local w = L.dofWas
+        L.dofWas = nil
+        pcall(System.SetPostProcessFxParam, W3C_DOF[1], (w[1] or 0) > 0.5 and 1 or 0)
+        for i = 2, 5 do if w[i] then pcall(System.SetPostProcessFxParam, W3C_DOF[i], w[i]) end end
+        mp_log(string.format("W228-DOF back: this player's own depth of field again (active=%d); the starter's was set %d time(s) while he listened",
+            (w[1] or 0) > 0.5 and 1 or 0, L.dofSets or 0))
+    end
+
+    -- WO-228 Phase 4 (mp_w228_cam_hide): the bystanders. The game's dialogue takes the people who stand around a conversation out
+    -- of the starter's picture (they stay in the world); a listener's game runs no dialogue, so it showed them all -- a guard
+    -- filling a third of the listener's screen where the starter saw the speaker. The starter's game names them (its DLL reads
+    -- the entity's own invisible state); here they are not drawn while this player listens: the draw slot only -- nothing of a
+    -- body's place, physics or state is touched -- and every one is drawn again when the starter's list drops him and on every
+    -- way out of the listen.
+    W3C.undrawn = W3C.undrawn or {}
+    -- WO-228 Phase 4: what a body wears as an entity of its own. A worn weapon is an item entity the game holds at the body: no
+    -- child of the body's entity and no part of its draw slot (a guard out of the picture left his warhammer in the air). Worn =
+    -- the item is in use, its owner is this body's soul, and it is within arm's reach; a thing that lies near its owner is owned
+    -- and not in use (measured: a sword 2 m from its owner). A player's own things may name no owner at all.
+    W3C.gear_of = function(e, isPlayer)
+        local out = {}
+        pcall(function()
+            local p = e:GetWorldPos()
+            local sid = nil
+            pcall(function() sid = e.soul:GetId() end)
+            for _, x in ipairs(System.GetEntitiesInSphere({ x = p.x, y = p.y, z = p.z + 0.9 }, 1.7) or {}) do
+                if x.item and x.id ~= e.id and not x.soul and not x.actor then
+                    local used, owner = false, nil
+                    pcall(function() used = x.item:IsUsed() == true end)
+                    pcall(function() owner = ItemManager.GetItemOwner(x.item:GetId()) end)
+                    local his = sid ~= nil and owner == sid
+                    if not his and isPlayer and owner ~= nil and string.find(tostring(owner), ": 0+$") then his = true end
+                    local q = x:GetWorldPos()
+                    if used and his and (q.x - p.x) ^ 2 + (q.y - p.y) ^ 2 < 1.44 and #out < 8 then out[#out + 1] = x end
+                end
+            end
+        end)
+        return out
+    end
+    function KCD2MP_W228Gear(e, isPlayer) return W3C.gear_of(e, isPlayer) end
+    -- 3x3 rotations, row by row, in the engine's own angle order (the one GetWorldAngles and SetSlotAngles speak)
+    W3C.m_xyz = function(a)
+        local sx, cx, sy, cy, sz, cz = math.sin(a.x), math.cos(a.x), math.sin(a.y), math.cos(a.y), math.sin(a.z), math.cos(a.z)
+        return { cy * cz, cz * sy * sx - cx * sz, cz * sy * cx + sx * sz,
+                 cy * sz, sz * sy * sx + cx * cz, sz * sy * cx - sx * cz,
+                 -sy, cy * sx, cy * cx }
+    end
+    W3C.m_t = function(m) return { m[1], m[4], m[7], m[2], m[5], m[8], m[3], m[6], m[9] } end
+    W3C.m_mul = function(a, b)
+        local r = {}
+        for i = 0, 2 do for j = 1, 3 do r[i * 3 + j] = a[i * 3 + 1] * b[j] + a[i * 3 + 2] * b[3 + j] + a[i * 3 + 3] * b[6 + j] end end
+        return r
+    end
+    W3C.m_vec = function(m, v)
+        return { x = m[1] * v.x + m[2] * v.y + m[3] * v.z, y = m[4] * v.x + m[5] * v.y + m[6] * v.z, z = m[7] * v.x + m[8] * v.y + m[9] * v.z }
+    end
+    W3C.m_ang = function(m)
+        local at = math.atan2 or function(y, x) return math.atan(y, x) end
+        local y = math.asin(math.max(-1, math.min(1, -m[7])))
+        if math.abs(math.abs(y) - math.pi / 2) < 0.01 then return { x = 0, y = y, z = at(-m[2], m[5]) } end
+        return { x = at(m[8], m[9]), y = y, z = at(m[4], m[1]) }
+    end
+
+    local function w3c_hide_draw(name, on)
+        local e = System.GetEntityByName(name)
+        W3C.undrawnGear = W3C.undrawnGear or {}
+        if on and W3C.undrawnGear[name] then   -- his worn things first: they are drawn again also when his body is gone
+            for id in pairs(W3C.undrawnGear[name]) do pcall(function() local x = System.GetEntity(id); if x then x:DrawSlot(0, 1) end end) end
+            W3C.undrawnGear[name] = nil
+        end
+        if not e or (player and e.id == player.id) then return false end
+        local draw = on and 1 or 0
+        local ok = pcall(function() e:DrawSlot(0, draw) end)
+        if not on then
+            local set = W3C.undrawnGear[name] or {}
+            for _, x in ipairs(W3C.gear_of(e, false)) do set[x.id] = true end
+            for id in pairs(set) do pcall(function() local x = System.GetEntity(id); if x then x:DrawSlot(0, 0) end end) end
+            W3C.undrawnGear[name] = set
+        end
+        -- what the body carries as an entity of its own goes with it (run p2e-a-dofon-h: the man was out of the listener's
+        -- picture and the tool in his hand hung in the air): the mod's own hand props of a copy (WO-201) and any child entity
+        local props = W201 and W201.hands and W201.hands.props
+        if props then
+            for hand = 0, 1 do
+                local rec = props[name .. "|" .. hand]
+                if rec and rec.id then pcall(function() local pe = System.GetEntity(rec.id); if pe then pe:DrawSlot(0, draw) end end) end
+            end
+        end
+        pcall(function()
+            local n = e:GetChildCount() or 0
+            for i = 0, math.min(n, 8) - 1 do
+                local c = e:GetChild(i)
+                if c and c.DrawSlot then c:DrawSlot(0, draw) end
+            end
+        end)
+        return ok
+    end
+    local function w3c_hide_back(why)
+        local n = 0
+        for name in pairs(W3C.undrawn) do
+            w3c_hide_draw(name, true)
+            W3C.undrawn[name] = nil
+            n = n + 1
+        end
+        if n > 0 then mp_log(string.format("W228-HIDE back (%s): %d person(s) drawn again in this player's picture", tostring(why), n)) end
+        return n
+    end
+    function KCD2MP_W228Hide(starter, cid, names, selfOut)
+        local L = W3C.listening
+        if not L or tostring(L.starter) ~= tostring(starter) or tostring(L.cid) ~= tostring(cid) then return false end
+        -- mp_w228_cam_self: the starter's dialogue took THIS player's figure out of its picture -- his own body goes out of his
+        if KCD2MP_W228SelfOut then pcall(KCD2MP_W228SelfOut, tonumber(selfOut) == 1) end
+        local want = {}
+        if KCD2MP_W228On and KCD2MP_W228On("w228_cam_hide") then
+            for n in string.gmatch(tostring(names or ""), "[%w_%.%-]+") do want[n] = true end
+        end
+        for n in pairs(W3C.undrawn) do
+            if not want[n] then
+                w3c_hide_draw(n, true)
+                W3C.undrawn[n] = nil
+                L.hideBack = (L.hideBack or 0) + 1
+            end
+        end
+        for n in pairs(want) do
+            local ok = w3c_hide_draw(n, false)   -- asked again with every list: a body the game made anew is taken out again
+            if ok and not W3C.undrawn[n] then
+                W3C.undrawn[n] = true
+                L.hideN = (L.hideN or 0) + 1
+                if L.hideN <= 12 then mp_log("W228-HIDE listening: " .. n .. " is out of the starter's picture -- not drawn here either [n=" .. L.hideN .. "]") end
+            end
+        end
+        return true
+    end
+
+    -- WO-228 Phase 4 (mp_w228_cam_pose): where the speakers stand. The game's dialogue shows each speaker as a twin of himself,
+    -- which it turns to the other speaker and may move to the conversation's place; the speaker's own body stays where it stood,
+    -- out of the starter's picture. A listener's game has no twin: it showed the body -- a man who speaks with his back to the
+    -- player he speaks to (measured: a twin 187 degrees from its body's heading), or who stands 8.5 m from where the starter's
+    -- shot is aimed. The starter's game names its twins' places and headings; here each speaker's PICTURE is drawn there while
+    -- this player listens -- the draw slot's own place and angles, relative to the body. The body itself (its place, physics and
+    -- state; the host's NPC or the joiner's copy of it; the starter's figure) is neither moved nor turned, and the picture is
+    -- put back on the body when the starter's list drops the speaker and on every way out of the listen.
+    W3C.posed = W3C.posed or {}
+    W3C.pose_set = function(e, lx, ly, lz, yaw)
+        return pcall(function()
+            e:SetSlotPos(0, { x = lx, y = ly, z = lz })
+            e:SetSlotAngles(0, { x = 0, y = 0, z = yaw })
+        end)
+    end
+    -- What a posed speaker wears as an entity of its own is drawn with his picture (run p2f-c-turnprobe: the man's picture stood
+    -- 2 m off and his sword hung where his body was): the same move and turn, worked out for the thing's own draw slot from
+    -- where the thing is now. Asked again five times a second while he is posed -- the thing sways at his hip.
+    W3C.pose_gear = function(rec, e)
+        local B, ba = e:GetWorldPos(), e:GetWorldAngles()
+        local c, sn = math.cos(ba.z), math.sin(ba.z)
+        local off = { x = c * rec.lx - sn * rec.ly, y = sn * rec.lx + c * rec.ly, z = rec.lz }   -- the body's place -> the picture's, in the world
+        local Rz = W3C.m_xyz({ x = 0, y = 0, z = rec.yaw })
+        rec.gear = rec.gear or {}
+        for _, x in ipairs(W3C.gear_of(e, false)) do
+            if not rec.gear[x.id] then
+                local p0, a0 = { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 }
+                pcall(function() local v = x:GetSlotPos(0); p0 = { x = v.x, y = v.y, z = v.z } end)
+                pcall(function() local v = x:GetSlotAngles(0); a0 = { x = v.x, y = v.y, z = v.z } end)
+                rec.gear[x.id] = { p0 = p0, a0 = a0 }
+                rec.gearN = (rec.gearN or 0) + 1
+            end
+        end
+        for id, g in pairs(rec.gear) do
+            local x = System.GetEntity(id)
+            if x then
+                pcall(function()
+                    local P, A = x:GetWorldPos(), x:GetWorldAngles()
+                    local Rs = W3C.m_xyz(A)
+                    local RsT = W3C.m_t(Rs)
+                    local rel = { x = P.x - B.x, y = P.y - B.y, z = P.z - B.z }
+                    local rr = W3C.m_vec(Rz, rel)
+                    local dW = { x = off.x + rr.x - rel.x, y = off.y + rr.y - rel.y, z = off.z + rr.z - rel.z }
+                    local LR = W3C.m_mul(RsT, W3C.m_mul(Rz, Rs))
+                    local lt, t0 = W3C.m_vec(RsT, dW), W3C.m_vec(LR, g.p0)
+                    x:SetSlotPos(0, { x = lt.x + t0.x, y = lt.y + t0.y, z = lt.z + t0.z })
+                    x:SetSlotAngles(0, W3C.m_ang(W3C.m_mul(LR, W3C.m_xyz(g.a0))))
+                end)
+            else
+                rec.gear[id] = nil
+            end
+        end
+    end
+    W3C.pose_drop = function(name)
+        local rec = W3C.posed[name]
+        if not rec then return false end
+        local e = System.GetEntity(rec.id)
+        if e then W3C.pose_set(e, 0, 0, 0, 0) end
+        for id, g in pairs(rec.gear or {}) do
+            pcall(function() local x = System.GetEntity(id); if x then x:SetSlotPos(0, g.p0); x:SetSlotAngles(0, g.a0) end end)
+        end
+        W3C.posed[name] = nil
+        return true
+    end
+    -- One speaker: the twin's place and heading in the WORLD (rec.t, as the starter's game named it) against where this game's
+    -- body stands and faces NOW. The starter's own body turns with every cut of his camera (measured: his figure 103 and 3
+    -- degrees from his twin, by turns), so this is worked out again 16 times a second, not only when a row arrives.
+    -- Returns "far" (the body is somewhere else altogether: its picture stays with it), "set", "same" or "near" (nothing to do).
+    W3C.pose_one = function(name, rec, e)
+        local t = rec.t
+        local p, a = e:GetWorldPos(), e:GetWorldAngles()
+        local dx, dy, dz = t.x - p.x, t.y - p.y, t.z - p.z
+        local dist = math.sqrt(dx * dx + dy * dy)
+        if dist > 15 or math.abs(dz) > 3 then return "far", dist, dz, 0 end
+        local c, sn = math.cos(a.z), math.sin(a.z)
+        local lx, ly = c * dx + sn * dy, -sn * dx + c * dy   -- the way to the twin, in the body's own frame
+        local dyaw = t.yaw - a.z
+        while dyaw > math.pi do dyaw = dyaw - 2 * math.pi end
+        while dyaw < -math.pi do dyaw = dyaw + 2 * math.pi end
+        if not rec.lx and not (dist > 0.05 or math.abs(dz) > 0.05 or math.abs(dyaw) > 0.05) then return "near", dist, dz, dyaw end
+        if rec.lx and math.abs(rec.lx - lx) <= 0.005 and math.abs(rec.ly - ly) <= 0.005 and math.abs(rec.lz - dz) <= 0.005 and math.abs(rec.yaw - dyaw) <= 0.005 then
+            return "same", dist, dz, dyaw
+        end
+        if not W3C.pose_set(e, lx, ly, dz, dyaw) then return "near", dist, dz, dyaw end
+        rec.lx, rec.ly, rec.lz, rec.yaw = lx, ly, dz, dyaw
+        return "set", dist, dz, dyaw
+    end
+    W3C.pose_tick = function()
+        for name, rec in pairs(W3C.posed) do
+            local e = System.GetEntity(rec.id)
+            if e then
+                local ok, how = pcall(W3C.pose_one, name, rec, e)
+                if ok and how == "far" then W3C.pose_drop(name)
+                elseif rec.lx then pcall(W3C.pose_gear, rec, e) end
+            end
+        end
+    end
+    -- the short chain: only while somebody is posed, ended with the listen (the listen's own generation) or by a newer chain
+    W3C.pose_chain = function(gen, id)
+        if gen ~= W3C.gen or id ~= W3C.poseChainId or not W3C.listening or not next(W3C.posed) then
+            if id == W3C.poseChainId then W3C.poseChainAt = nil end
+            return
+        end
+        W3C.poseChainAt = os.clock()
+        pcall(W3C.pose_tick)
+        Script.SetTimer(60, function() W3C.pose_chain(gen, id) end)
+    end
+    W3C.pose_back = function(why)
+        local n = 0
+        for name in pairs(W3C.posed) do
+            W3C.pose_drop(name)
+            n = n + 1
+        end
+        if n > 0 then mp_log(string.format("W228-POSE back (%s): %d speaker(s)' picture(s) put back on the body", tostring(why), n)) end
+        return n
+    end
+    function KCD2MP_W228Pose(starter, cid, rows)
+        local L = W3C.listening
+        if not L or tostring(L.starter) ~= tostring(starter) or tostring(L.cid) ~= tostring(cid) then return false end
+        local want = {}
+        if KCD2MP_W228On and KCD2MP_W228On("w228_cam_pose") then
+            for name, x, y, z, yaw in string.gmatch(tostring(rows or ""), "([%w_%.%-]+),([%d%.%-]+),([%d%.%-]+),([%d%.%-]+),([%d%.%-]+)") do
+                want[name] = { x = tonumber(x), y = tonumber(y), z = tonumber(z), yaw = tonumber(yaw) }
+            end
+        end
+        for name in pairs(W3C.posed) do
+            if not want[name] then
+                W3C.pose_drop(name)
+                L.poseBack = (L.poseBack or 0) + 1
+            end
+        end
+        local g0 = 0
+        for _, rec in pairs(W3C.posed) do g0 = g0 + (rec.gearN or 0) end
+        for name, t in pairs(want) do
+            local e = nil
+            -- "Dude" is the starter's own player: on this screen, his figure
+            pcall(function() e = System.GetEntityByName(name == "Dude" and ("kcd2mp_" .. tostring(starter)) or name) end)
+            if e and t.x and t.y and t.z and t.yaw and not (player and e.id == player.id) then
+                local was = W3C.posed[name]
+                local rec = was or { id = e.id }
+                if was and was.id ~= e.id then W3C.pose_drop(name); was = nil; rec = { id = e.id } end   -- the game made the body anew
+                rec.t = t
+                local ok, how, dist, dz, dyaw = pcall(W3C.pose_one, name, rec, e)
+                if ok and how == "far" then
+                    if was then W3C.pose_drop(name); L.poseBack = (L.poseBack or 0) + 1 end
+                    L.poseFar = (L.poseFar or 0) + 1
+                    if L.poseFar <= 3 then mp_log(string.format("W228-POSE listening: %s's body here is %.1f m (height %.1f m) from where the starter's dialogue shows him -- its picture stays with it", name, dist, dz)) end
+                elseif ok and rec.lx then
+                    W3C.posed[name] = rec
+                    if not was then
+                        L.poseN = (L.poseN or 0) + 1
+                        if L.poseN <= 12 then
+                            mp_log(string.format("W228-POSE listening: %s's picture is drawn where the starter's dialogue shows him -- %.2f m from his body here, turned %.0f degrees [n=%d]",
+                                name, math.sqrt(dist * dist + dz * dz), dyaw * 180 / math.pi, L.poseN))
+                        end
+                    end
+                    pcall(W3C.pose_gear, rec, e)
+                end
+            end
+        end
+        local g1 = 0
+        for _, rec in pairs(W3C.posed) do g1 = g1 + (rec.gearN or 0) end
+        if g1 > g0 then
+            L.poseGear = (L.poseGear or 0) + (g1 - g0)
+            if L.poseGear <= 8 then mp_log(string.format("W228-POSE listening: %d thing(s) a speaker wears (a weapon at his hip) drawn with his picture [n=%d]", g1 - g0, L.poseGear)) end
+        end
+        if next(W3C.posed) and (not W3C.poseChainAt or os.clock() - W3C.poseChainAt > 1.0) then
+            W3C.poseChainId = (W3C.poseChainId or 0) + 1
+            W3C.poseChainAt = os.clock()
+            local gen, id = W3C.gen, W3C.poseChainId
+            Script.SetTimer(60, function() W3C.pose_chain(gen, id) end)
+        end
+        return true
+    end
+
     local function w3c_restore(reason)
+        local drawnAgain = next(W3C.undrawn) and w3c_hide_back(W3C.listening and "the listening is over" or "no listening") or 0   -- WO-228 Phase 4
+        local posedBack = next(W3C.posed) and W3C.pose_back(W3C.listening and "the listening is over" or "no listening") or 0     -- WO-228 Phase 4
         local L = W3C.listening
         if not L then return false end
+        if L.poseN then
+            mp_log(string.format("W228-POSE listen over: %d speaker(s)' picture(s) drawn where the starter's dialogue showed them; put back %d when the starter's list dropped them and %d at the end",
+                L.poseN, L.poseBack or 0, posedBack))
+        end
+        if L.hideN then
+            mp_log(string.format("W228-HIDE listen over: %d person(s) taken out of this player's picture while he listened; drawn again %d when the starter's list dropped them and %d at the end",
+                L.hideN, L.hideBack or 0, drawnAgain))
+        end
         if KCD2MP_W204ConvClear then pcall(KCD2MP_W204ConvClear) end   -- WO-204: the partner's rows and lines go with the view
+        w3c_dof_back()    -- WO-228 Phase 4
         w3c_head(false)   -- WO-208 C.5
         w3c_hud(false)
         pcall(ActionMapManager.EnableActionMap, L.map or "dialog", false)
@@ -33932,6 +34315,25 @@ end
             end
         end
         if KCD2MP_W228BodyTick then KCD2MP_W228BodyTick() end   -- WO-228 (mp_w228_own_body)
+        if next(W3C.posed) then pcall(W3C.pose_tick) end        -- WO-228 Phase 4 (mp_w228_cam_pose): what a posed speaker wears
+        -- WO-228 Phase 5 mark 3 (mp_w228_head_keep): the listener's head stays shown for the whole listen. The 0.65.6 field mark "headless
+        -- in cutscene" (a joined conversation): the log had the head switched on at the listen's start and nothing until its end --
+        -- blind in between. The game's own value is read here five times a second; if the game set it back, the log says so and (the
+        -- switch on) it is shown again.
+        if L.headOn then
+            local cur = nil
+            pcall(function() cur = System.GetCVar("wh_pl_ShowHead") end)
+            L.headReads = (L.headReads or 0) + 1
+            if cur ~= nil and tostring(cur) ~= "1" then
+                L.headLost = (L.headLost or 0) + 1
+                local keep = KCD2MP_W228On and KCD2MP_W228On("w228_head_keep")
+                if keep then pcall(System.SetCVar, "wh_pl_ShowHead", "1") end
+                if L.headLost <= 5 then
+                    mp_log(string.format("W228-HEAD the game had wh_pl_ShowHead at %s while this player listens (read %d of this listen) -- %s [n=%d]",
+                        tostring(cur), L.headReads, keep and "shown again" or "left so (mp_w228_head_keep off)", L.headLost))
+                end
+            end
+        end
         Script.SetTimer(200, function() w3c_watch(gen) end)
 end
 
@@ -38081,9 +38483,18 @@ do
         w228_talk_open = "conversations: a quest conversation that your partner's step opens is open for you too",
         w228_keep_henry = "scenes: (joiner) while the host plays another character you stay Henry -- your game switches its player to no one",
         w228_talk_close = "conversations: a conversation you joined lets you go when it ends",
-        w228_cam = "conversations: the listening camera follows the speaker",
+        w228_cam = "conversations: (listener) the camera stands where your partner's stands, also when your game's copy of the person spoken to is elsewhere",
         w228_cam_probe = "research: the conversation camera's measure (log lines only)",
+        w228_cam_hide = "conversations: (listener) the bystanders the game takes out of your partner's picture of his conversation are not drawn in yours either",
+        w228_cam_dof = "conversations: (listener) the conversation's depth of field -- the blur behind or before the speaker -- is your partner's too",
+        w228_cam_self = "conversations: (listener) when the game takes your figure out of your partner's picture of his conversation, your own Henry is not drawn in yours either",
+        w228_cam_pose = "conversations: (listener) the speakers stand and face as in your partner's picture of his conversation (the game turns them to each other there)",
         w228_bench_pose = "figures: your partner at the alchemy bench or the anvil shows the craftsman's work, not a rest pose",
+        w228_dance = "figures: your partner's dance with someone (a feast) is shown on his figure, beside the dancer",
+        w228_ai_window = "stability: (joiner) the mod freezes and wakes a person's copy only while the game's own AI update is not running",
+        w228_animal_lay = "bodies: (joiner) a dead animal left on its feet is laid down like a dead person (its lying is measured at an animal's height)",
+        w228_body_watch = "bodies: (joiner) a dead person or animal whose body leaves this game within ten minutes of its death is written to the log (W228-BODY)",
+        w228_voice = "conversations: (listener) the voices of a conversation you joined -- your partner's Henry too -- sound as a conversation's, not as a passer-by's",
         w228_blow_guard = "fights: a blow struck with something that is no weapon no longer takes the game down (a crash of the wedding brawl)",
         w228_clear_view = "screen: nothing of the mod's own (toasts, lines, name badges) is drawn over a scene or a conversation you watch; the trespass mark and tutorial card are hidden while you listen",
         w228_figure_as = "figures: while the host plays the other character his figure wears what that character wears (also nothing at all)",
@@ -38091,6 +38502,7 @@ do
         w228_own_body = "scenes: (joiner) when the story has moved you to the host and you listen to his conversation, your own Henry is not in the picture",
         w228_apply_again = "people: (joiner) what a person of the host's world does (a seat, a work) is given to your game again when it did not take it in a busy moment",
         w228_listen = "conversations: your partner's conversation that started by itself is listened to whenever it can be (asked again while it lasts), and nothing is held or said over it",
+        w228_head_keep = "conversations: (listener) your own Henry keeps his head in the pictures of a conversation you listen to (his body is told \"not first person\" the game's own way for the listen, and \"first person\" again after it)",
     }
     W228.OFF_BY_DEFAULT = { w228_cam_probe = true }
     W228.APPLY = {}
@@ -38122,6 +38534,35 @@ do
             mp_log("W228-CFG " .. table.concat(parts, " "))
         end
         return true
+    end
+    -- ---- mp_w228_voice: a joined conversation's voices sound as a conversation's ----
+    -- The game's own dialogue sets the sound switch standalone_file_purpose to sfp_dialog on everyone in a player's conversation
+    -- before a line is voiced; the switch picks the sound event the voice file plays with (the conversation's, a bark's, a bark
+    -- range). The listener's game has no dialogue of its own for a joined conversation, so a body voiced the line with whatever
+    -- its switch last was -- the partner's figure, which never had a conversation here, never with the conversation's (the field,
+    -- the joiner at 23:07: "other players voice is not clear"; every line of that conversation was voiced, all three stood within
+    -- a metre). KCD2MP_W228VoiceMode(body): the agent calls it with the line, before the voice. The game sets the switch itself
+    -- before each line of its own, so nothing is put back.
+    W228.voice = W228.voice or { set = 0, nobody = 0, failed = 0, sw = nil, st = nil, told = 0 }
+    function KCD2MP_W228VoiceMode(body)
+        if not KCD2MP_W228On("w228_voice") then return false end
+        local v = W228.voice
+        local e = System.GetEntityByName(tostring(body))
+        if not e then v.nobody = v.nobody + 1; return false end
+        local ok = pcall(function()
+            if not v.sw or not v.st then
+                v.sw = Sound.GetAudioSwitchID("standalone_file_purpose")
+                v.st = Sound.GetAudioSwitchStateID(v.sw, "sfp_dialog")
+            end
+            e:SetAudioSwitchState(v.sw, v.st, e:GetDefaultAuxAudioProxyID())
+        end)
+        if ok and v.sw and v.st then v.set = v.set + 1 else v.failed = v.failed + 1; v.sw, v.st = nil, nil end
+        if v.told < 6 then
+            v.told = v.told + 1
+            mp_log("W228-VOICE " .. tostring(body) .. ": the conversation's speech mode " .. ((ok and v.sw and v.st) and "set" or "NOT set (the game refused the call)")
+                .. " before its line [set=" .. v.set .. " failed=" .. v.failed .. " nobody=" .. v.nobody .. "]")
+        end
+        return ok
     end
     -- ---- mp_w228_clear_view: nothing of the mod's own is drawn over a scene or a conversation this player watches ----
     -- Bench run p1k-look1, the joiner's screen while he listened to the host's other-character conversation: the mod's "passed time"
@@ -38175,6 +38616,16 @@ do
         local ok = false
         if b.how == "hide" then ok = pcall(function() player:Hide(on and 0 or 1) end)
         else ok = pcall(function() player:DrawSlot(0, on and 1 or 0) end) end
+        -- what he wears as entities of their own (his weapons) goes with his body -- a body out of the picture left them in the air
+        pcall(function()
+            if not on and KCD2MP_W228Gear then
+                b.gear = b.gear or {}
+                for _, x in ipairs(KCD2MP_W228Gear(player, true)) do b.gear[x.id] = true; x:DrawSlot(0, 0) end
+            elseif on and b.gear then
+                for id in pairs(b.gear) do local x = System.GetEntity(id); if x then x:DrawSlot(0, 1) end end
+                b.gear = nil
+            end
+        end)
         return ok
     end
     function KCD2MP_W228BodyTick()
@@ -38183,16 +38634,29 @@ do
         local other = c.other == true and fresh
         local listening = KCD2MP_W203IsListening ~= nil and KCD2MP_W203IsListening() == true
         -- latched for one listening: it began while the story moved him (the mod placed him at the host, he did not walk there)
-        if not listening then b.latched = false
+        if not listening then b.latched = false; b.bystander = false
         elseif not b.latched and (other or (c.carried == true and fresh)) then b.latched = true end
-        local want = KCD2MP_W228On("w228_own_body") and listening and b.latched == true
+        local moved = KCD2MP_W228On("w228_own_body") and listening and b.latched == true
+        -- mp_w228_cam_self: the starter's own game has this player's figure out of its picture of the conversation
+        local asBystander = KCD2MP_W228On("w228_cam_self") and listening and b.bystander == true
+        local want = moved or asBystander
+        if want then b.why = moved and "he listens to the host's conversation and the story moved him there"
+            or "the starter's dialogue has his figure out of its own picture" end
         if want == b.off then return end
         local ok = body_draw(not want)
         b.off = want; b.n = b.n + 1
         mp_log(string.format("W228-BODY this player's own Henry is %s (%s): %s ok=%s [n=%d]",
             want and "taken out of the picture" or "back in the picture",
-            want and "he listens to the host's conversation and the story moved him there" or "the listening is over",
+            want and tostring(b.why) or "the listening is over, or the starter's picture has him again",
             b.how == "hide" and "Hide" or "DrawSlot", tostring(ok), b.n))
+    end
+    -- mp_w228_cam_self: told with every bystanders' list of a conversation this player listens to
+    function KCD2MP_W228SelfOut(on)
+        local b = W228.body
+        local was = b.bystander == true
+        b.bystander = (on == true)
+        if was ~= b.bystander then KCD2MP_W228BodyTick() end
+        return true
     end
     -- research (the bench's console): the other way of taking the body out of the picture, for the look run
     function KCD2MP_W228BodyHow(how)
@@ -38455,16 +38919,22 @@ do
                 tostring(starter), tostring(cid), why, tostring(own), tostring(ownAtStart), closed, on and "" or " (mp_w228_talk_close off: nothing done)",
                 T.ends, T.closed))
             local t0 = os.clock()
-            Script.SetTimer(500, function()   -- the bar: control and HUD within 1 s of the starter's end (the end reaches here 0.1-0.3 s after it)
+            -- the bar: control and HUD within 1 s of the starter's end (the end reaches here 0.1-0.3 s after it). Asked every 0.1 s, up to
+            -- 3 s: the first moment he is free is logged (one late sample at the wedding's 7-20 fps read 1.1-1.5 s for a free listener).
+            local function look()
                 local vis = 0
                 for _, clip in ipairs(TALK_HUD) do local ok, v = pcall(UIAction.IsVisible, "hud", 0, clip); if ok and v then vis = vis + 1 end end
                 local dlg = in_dialog()
+                local after = os.clock() - t0
+                local free = not dlg and vis == #TALK_HUD
+                if not free and after < 3 then Script.SetTimer(100, look); return end
                 if dlg then T.stillOpen = T.stillOpen + 1 end
                 mp_log(string.format("W228-TALK check partner=%s cid=%s after_s=%.2f in_dialog=%s hud_visible=%d/%d scenes=%s listening=%s -- %s",
-                    tostring(starter), tostring(cid), os.clock() - t0, tostring(dlg), vis, #TALK_HUD,
+                    tostring(starter), tostring(cid), after, tostring(dlg), vis, #TALK_HUD,
                     tostring(KCD2MP.w170 and KCD2MP.w170.sceneRunning or "?"), tostring(listening() ~= nil),
-                    (not dlg and vis == #TALK_HUD) and "free" or "NOT FREE"))
-            end)
+                    free and "free" or "NOT FREE"))
+            end
+            Script.SetTimer(100, look)
             return r
         end
     end
@@ -39394,7 +39864,11 @@ do
             return true
         end
         local up = w221HeadUp(e)
-        if up and up <= 0.9 then
+        -- WO-228 mark 4 (mp_w228_animal_lay): 0.9 m is a person's measure; a wolf on its feet holds its head 0.7 m up and was told
+        -- "it lies already" at every try (the field: a dead wolf's copy stood through all three). An animal lies under 0.3 m.
+        local lim = 0.9
+        if KCD2MP_W228On and KCD2MP_W228On("w228_animal_lay") and ((KCD2MP_W136IsAnimalClass and KCD2MP_W136IsAnimalClass(e.class)) or e.class == "Dog") then lim = 0.3 end
+        if up and up <= lim then
             W221.ragdollStats.refusedLying = W221.ragdollStats.refusedLying + 1
             mp_log(string.format("WO221-RAGDOLL npc=%s %s refused: it lies already (head %.2f m up) [n=%d]", tostring(name), who, up, W221.ragdollStats.refusedLying))
             return true

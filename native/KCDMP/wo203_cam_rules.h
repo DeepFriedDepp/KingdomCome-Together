@@ -16,6 +16,8 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 
 namespace kcdmp::wo203cam {
 
@@ -42,6 +44,26 @@ struct Sample {
 };
 
 constexpr float kFrameOffsetMetres = 0.5f;   // B.3: the listener's copy of the anchor this far from the starter's -> logged
+
+// WO-228 Phase 4 (mp_w228_cam): the shot is framed on the listener's own copy of the anchor only while that copy stands where the
+// starter's anchor stood (place and facing); otherwise on the starter's anchor -- the starter's own camera, in the world. The bench
+// before: the prison's copy 1,367 m away (a story NPC the joiner's own world keeps elsewhere), a copy still walking in (15 -> 5 m),
+// the release's 47.6 m: each time the listener's camera stood in another place. Back on the copy only when it is well inside again.
+// The bar's own tolerance (0.15 m, 3 degrees): a copy further off than that frames a shot the starter did not see. The measure before
+// (p1v-p3-talks-h): the copy off p90 0.7 m and 76 degrees in an ordinary talk; framed on it, 24 % of samples within 3 degrees.
+constexpr float kCopyTrustMetres = 0.15f, kCopyBackMetres = 0.10f;
+constexpr float kCopyTrustDeg = 3.0f, kCopyBackDeg = 2.0f;
+
+inline float yaw_diff_deg(float a, float b) {
+    float d = std::fmod(std::fabs(a - b), 6.28318531f);
+    if (d > 3.14159265f) d = 6.28318531f - d;
+    return d * 57.2957795f;
+}
+
+inline bool frame_on_copy(bool wasOnCopy, float offMetres, float yawDeg) {
+    if (!(offMetres == offMetres) || !(yawDeg == yawDeg)) return false;   // NaN: the starter's frame
+    return wasOnCopy ? (offMetres <= kCopyTrustMetres && yawDeg <= kCopyTrustDeg) : (offMetres <= kCopyBackMetres && yawDeg <= kCopyBackDeg);
+}
 
 inline Quat qmul(const Quat& a, const Quat& b) {
     return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
@@ -204,11 +226,148 @@ inline Play play(const Sample* s, int n, int64_t t, Pose* out) {
     return Play::Hold;
 }
 
+// WO-228 Phase 4 (mp_w228_cam): the play-out time. A cut (flagged, or a jump) that has arrived is shown at once, not kDelayMs after
+// its time: the play-out holds the cut's time until now - kDelayMs passes it (*cutFloor keeps the newest cut shown early).
+inline int64_t play_time(int64_t now, const Sample* s, int n, int64_t* cutFloor) {
+    const int64_t t = now - kDelayMs;
+    if (!s || !cutFloor) return t;
+    for (int i = 0; i < n; ++i) {
+        const int64_t c = s[i].tMs;
+        if (c <= t || c > now || c <= *cutFloor) continue;
+        if (s[i].cut || (i > 0 && is_jump(s[i - 1].pose, s[i].pose))) *cutFloor = c;
+    }
+    return t < *cutFloor ? *cutFloor : t;
+}
+
+// WO-228 Phase 4 (mp_w228_cam_hide): the people the starter's dialogue took out of its picture. CEntity's bit word (+0x08) holds
+// the entity's "invisible" state in bit 18 -- in the world, out of the picture. The game's dialogue sets it on the bystanders around
+// a conversation and on the speakers' own bodies behind their twins ("DialogTwin_<name>"); measured with the probe, both games side
+// by side: 133 of 133 words that differed between the starter's game and the listener's differed in this bit alone.
+constexpr uint32_t kEntInvisibleBit = 1u << 18;
+constexpr char kTwinPrefix[] = "DialogTwin_";
+constexpr int kHideMax = 24;         // names in one list
+constexpr int kHideNameMax = 63;     // a name's length
+
+// A name that may go to the listener's game: an NPC's own name in plain characters (it is put into a script call there), never one
+// of the mod's own figures of the players (those are the listener's partner and stay in his picture).
+inline bool hide_name_ok(const char* s) {
+    if (!s || !*s || std::strncmp(s, "kcd2mp_", 7) == 0 || std::strncmp(s, kTwinPrefix, sizeof kTwinPrefix - 1) == 0) return false;
+    int n = 0;
+    for (; s[n]; ++n) {
+        const char c = s[n];
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
+        if (!ok || n >= kHideNameMax) return false;
+    }
+    return true;
+}
+
+// A partner's figure in this game: "kcd2mp_<n>", one to three digits. The starter's dialogue takes a partner's figure out of its
+// picture like any bystander (measured: the invisible bit on kcd2mp_0 through a whole conversation); the list names it, and the
+// partner's own game then stops drawing his own body (mp_w228_cam_self) -- before this it drew it into the shot, seen from
+// outside, without its head.
+inline bool figure_name_ok(const char* s) {
+    if (!s || std::strncmp(s, "kcd2mp_", 7) != 0) return false;
+    int n = 0;
+    for (const char* p = s + 7; *p; ++p, ++n)
+        if (*p < '0' || *p > '9') return false;
+    return n >= 1 && n <= 3;
+}
+
+// The list "name;name": every invisible body that is no speaker (no twin of that name stands in the starter's game: a speaker's
+// copy IS the speaker on the listener's screen). Returns the count; `out` is always terminated.
+inline int bystanders(const char* const* invisible, int nInv, const char* const* twins, int nTw, char* out, int cap) {
+    int n = 0, k = 0;
+    if (cap > 0) out[0] = 0;
+    for (int i = 0; i < nInv && n < kHideMax; ++i) {
+        const char* s = invisible[i];
+        if (!hide_name_ok(s) && !figure_name_ok(s)) continue;
+        bool speaker = false;
+        for (int j = 0; j < nTw && !speaker; ++j)
+            speaker = twins[j] && std::strncmp(twins[j], kTwinPrefix, sizeof kTwinPrefix - 1) == 0 && std::strcmp(twins[j] + sizeof kTwinPrefix - 1, s) == 0;
+        if (speaker) continue;
+        const int len = int(std::strlen(s));
+        if (k + len + 2 > cap) break;
+        if (n) out[k++] = ';';
+        std::memcpy(out + k, s, size_t(len));
+        k += len;
+        out[k] = 0;
+        ++n;
+    }
+    return n;
+}
+
+// WO-228 Phase 4 (mp_w228_cam_pose): where the starter's dialogue shows its speakers. The game's dialogue shows each speaker as a
+// twin of himself ("DialogTwin_<name>") which it may turn to the other speaker and move to the conversation's place, while the
+// speaker's own body stays where it stood, out of the picture -- measured: a twin 187 degrees from its body's heading, and one
+// 8.5 m from its body. A listener's game has no twin: it shows the body. The list "name,x,y,z,yaw;..." (the name without the twin's
+// prefix; "Dude" is the starter's own player) lets the listener draw the body's picture where the twin stands.
+constexpr int kPoseMax = 4;
+inline int twin_poses(const char* const* twins, const float (*pose)[4], int nTw, char* out, int cap) {
+    int n = 0, k = 0;
+    if (cap > 0) out[0] = 0;
+    for (int i = 0; i < nTw && n < kPoseMax; ++i) {
+        const char* t = twins[i];
+        if (!t || std::strncmp(t, kTwinPrefix, sizeof kTwinPrefix - 1) != 0) continue;
+        const char* s = t + sizeof kTwinPrefix - 1;
+        if (!hide_name_ok(s)) continue;
+        bool finite = true;
+        for (int j = 0; j < 4; ++j) finite = finite && pose[i][j] == pose[i][j] && pose[i][j] > -1e7f && pose[i][j] < 1e7f;
+        if (!finite) continue;
+        char row[kHideNameMax + 64];
+        const int len = std::snprintf(row, sizeof row, "%s%s,%.2f,%.2f,%.2f,%.3f", n ? ";" : "", s, double(pose[i][0]), double(pose[i][1]),
+                                      double(pose[i][2]), double(pose[i][3]));
+        if (len <= 0 || len >= int(sizeof row) || k + len + 1 > cap) break;
+        std::memcpy(out + k, row, size_t(len));
+        k += len;
+        out[k] = 0;
+        ++n;
+    }
+    return n;
+}
+
 // B.6: the starter's camera sits in its own player's head (the normal first-person view, not a dialogue shot): within this
 // horizontal distance of the player's position and this band above his feet.
 inline bool in_player_head(const float cam[3], const float feet[3]) {
     const float dx = cam[0] - feet[0], dy = cam[1] - feet[1], dz = cam[2] - feet[2];
     return std::sqrt(dx * dx + dy * dy) < 0.30f && dz > 1.2f && dz < 2.0f;
+}
+
+// ---- WO-228 Phase 5 mark 3 (mp_w228_head_keep): the listener's own body keeps its head in the starter's shots.
+// The game hides the player's head through the body's "first-person view" state, set by one method of the human body (1.5.5:
+// vtable slot 419; two bytes of the body hold what it was last told). The game's switch wh_pl_ShowHead is read only INSIDE that
+// method, and nothing calls it in ordinary first-person play -- so the switch alone never showed the head. The listener's DLL calls
+// the method itself: "not first person" while it listens, "first person" again when its own view is back.
+constexpr size_t kHeadSlot = 419;                       // vtable + 0xD18
+constexpr size_t kHeadFpOff = 0xBB0, kHeadArgOff = 0xBB1;   // what the method was last told: first person, and its second word
+constexpr int64_t kHeadEveryMs = 100;                   // looked at ten times a second, not every frame
+constexpr int64_t kHeadBackMs = 5000;                   // after the listen: tried for this long (the script puts the switch back in that time)
+constexpr size_t kHeadPrologueLen = 29;
+
+// The method as this build begins it: mov [rsp+18],rbx; push rbp; push rsi; push rdi; sub rsp,30; mov rbx,rcx; movzx edi,r8b;
+// lea rcx,[rip+..]; movzx ebp,dl. Anything else at the slot = another build's layout: nothing is called.
+inline bool head_prologue_ok(const uint8_t* p) {
+    static const uint8_t a[] = {0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xD9, 0x41, 0x0F, 0xB6, 0xF8, 0x48, 0x8D, 0x0D};
+    static const uint8_t b[] = {0x0F, 0xB6, 0xEA};
+    if (!p) return false;
+    return std::memcmp(p, a, sizeof a) == 0 && std::memcmp(p + sizeof a + 4, b, sizeof b) == 0;
+}
+
+enum class HeadAct : uint8_t {
+    None,     // nothing to do
+    Show,     // listening, the body is in its first-person state: call the method with "not first person"
+    Back,     // the listen is over, the body is still as this DLL left it: call the method with "first person"
+    Done,     // the listen is over and the body is in its first-person state again (ours or the game's own doing), or is the game's to set
+    GiveUp    // the listen has been over for kHeadBackMs and the game keeps the head shown (the player's own switch): left so
+};
+
+// on: the switch. listening: this game's listener view is the active view. flipped: this DLL called "not first person" and has
+// not seen first person since. ownViewBack: when the listen ended, the player's own view was the active one again (false: a scene
+// of the game's own has the camera -- the game sets the body's state for its scene and at its end). fp: the body's byte now.
+inline HeadAct head_decide(bool on, bool listening, bool flipped, bool ownViewBack, bool fp, int64_t sinceOverMs) {
+    if (listening) return (on && fp) ? HeadAct::Show : HeadAct::None;
+    if (!flipped) return HeadAct::None;
+    if (!ownViewBack || fp) return HeadAct::Done;
+    return sinceOverMs > kHeadBackMs ? HeadAct::GiveUp : HeadAct::Back;
 }
 
 } // namespace kcdmp::wo203cam

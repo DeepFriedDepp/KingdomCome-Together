@@ -137,21 +137,40 @@ public partial class GameBridge
         // WO-207 A.1 (mp_conv_pipe_first): the pump's calls go first at the pipe's gate, and its poll is the DLL's off-main one (cmd 2: read
         // from the sampler's ring on the pipe's thread); off (the twin): a background caller, the poll on the game's main thread (cmd 9)
         bool first = W207("conv_pipe_first");
-        if (first) Wo207Trace.Kind.Value = Wo207Trace.ConvKind;
+        // WO-228 Phase 4 (mp_w228_cam): the poll is answered on the pipe's own thread in microseconds, so it goes the priority way at the
+        // gate (behind one call at most), like the listener's samples -- as a frame's call it stood in the other calls' line, and a cut
+        // waited there for every call ahead of it (a line's start is when the starter's agent has most to ask its game)
+        bool fine = W228On("w228_cam");
+        if (first && fine) CombatPipe.Priority.Value = true;
+        else if (first) Wo207Trace.Kind.Value = Wo207Trace.ConvKind;
         // WO-207 A.1 (mp_conv_cam_hold): the starter's own camera can leave the dialogue's shots while the talk goes on (a trade's screen, the
         // bench's innkeeper) -- the sampler never sends a first-person view, and after 3 s the listener's view ended for silence. While the
         // talk runs, a second without a new sample re-sends the last shot at the current time: the listener holds it.
         bool hold = W207("conv_hold");
         Wo203CamRules.CamSample? last = null;
         long lastSentMs = Environment.TickCount64;
+        // WO-228 Phase 4 (mp_w228_cam): a cut waits for this pump before it travels. Delay(33) on Windows is 33-47 ms, and the poll's own
+        // round trip comes on top: a cut left the starter up to 60 ms after it was drawn (bench p1x: the listener showed a cut a median
+        // 146 ms after the starter, 47 ms of it the link). The DLL still queues at most 30 samples a second and a cut at once, so the
+        // messages carry the same samples, sooner. The wait is a real 5 ms (FineWait: Delay(10) was 16 ms on the system's tick).
+        int every = Wo228Rules.CamPumpMs(fine);
+        using var wait = new FineWait(fine);
+        bool probe = W228On("w228_cam_probe");
+        var cuts = new List<(int Seq, long T, long Asked, long Polled)>();
+        long polls = 0, startedMs = QpcMs(), waitSumMs = 0, waitMaxMs = 0;
         while (!ct.IsCancellationRequested)
         {
-            try { await Task.Delay(33, ct); } catch (OperationCanceledException) { break; }
+            try { await wait.DelayAsync(every, ct); } catch (OperationCanceledException) { break; }
+            long asked = QpcMs();
             var r = await W3cNativeAsync(Protocol.Wo203OpConvCamPoll, [first ? (byte)2 : (byte)9]);
             if (r is not { Ok: true }) continue;
             long qpc = QpcMs(), unix = UnixMs();
+            polls++; waitSumMs += qpc - asked; if (qpc - asked > waitMaxMs) waitMaxMs = qpc - asked;
             foreach (var (t, s) in Wo203CamRules.DecodePoll(r.Value.Payload))
+            {
                 pending.Add(s with { Seq = ++talk.Seq, T = Wo203CamRules.HostMs(t, qpc, unix, ClockOffsetMs) });
+                if (probe && s.Cut) cuts.Add((talk.Seq, t, asked, qpc));
+            }
             if (pending.Count == 0 && hold && last is { } l && Environment.TickCount64 - lastSentMs >= 1000)
             {
                 pending.Add(l with { Seq = ++talk.Seq, T = Wo203CamRules.HostMs(qpc, qpc, unix, ClockOffsetMs), Cut = false });
@@ -162,7 +181,7 @@ public partial class GameBridge
             lastSentMs = Environment.TickCount64;
             byte[] to;
             lock (_w3cLock) to = [.. talk.Listeners];
-            if (to.Length == 0) { pending.Clear(); continue; }
+            if (to.Length == 0) { pending.Clear(); cuts.Clear(); continue; }
             // the DLL queued at most 30 a second (a cut at once); a slow poll (a low frame rate) brings more: every one goes, three a message
             for (int i = 0; i < pending.Count; i += Wo203CamRules.MaxSamplesPerMessage)
             {
@@ -172,8 +191,16 @@ public partial class GameBridge
             }
             Interlocked.Add(ref _w3cSamplesOut, pending.Count);
             pending.Clear();
+            if (cuts.Count > 0)   // the probe: a cut's way out of this machine, on its own clock (t the frame the DLL saw it)
+            {
+                long sent = QpcMs();
+                foreach (var c in cuts) Console.WriteLine($"W228-CUT r=S cid={_myGhostId}:{talk.Cid} seq={c.Seq} t={c.T} asked={c.Asked} polled={c.Polled} sent={sent}");
+                cuts.Clear();
+            }
         }
-        Console.WriteLine($"WO203B-CAMPOLL pump of conversation {talk.Cid} stopped");
+        long ranMs = Math.Max(1, QpcMs() - startedMs);
+        Console.WriteLine($"WO203B-CAMPOLL pump of conversation {talk.Cid} stopped: polls={polls} in {ranMs / 1000.0:F1} s (one every {(polls > 0 ? ranMs / (double)polls : 0):F1} ms; asked {every} ms, "
+            + $"fine_wait={(wait.Fine ? "on" : "off")}, priority={(first && fine ? "on" : "off")}), a poll's answer after {(polls > 0 ? waitSumMs / (double)polls : 0):F1} ms on average, {waitMaxMs} ms at most");
     }
 
     // ================================================================ frames (either role)
@@ -249,6 +276,15 @@ public partial class GameBridge
                 if (_w209PartnerForced.TryGetValue(src, out var pf) && pf.Cid == ecid) _w209PartnerForced.TryRemove(src, out _);   // WO-209 D.2
                 _ = ExecLuaAsync($"if KCD2MP_W203Gone then KCD2MP_W203Gone({src}, {ecid}) end");
                 _ = W3cOutAsync(src, ecid, reason == "ended" ? "end" : reason, tellStarter: false, luaReason: reason);
+                break;
+            case Protocol.ConvHide:   // WO-228 Phase 4 (mp_w228_cam_hide)
+                Wo228OnHideFrame(src, m.Text);
+                break;
+            case Protocol.ConvPose:   // WO-228 Phase 4 (mp_w228_cam_pose)
+                Wo228OnPoseFrame(src, m.Text);
+                break;
+            case Protocol.ConvDof:   // WO-228 Phase 4 (mp_w228_cam_dof)
+                Wo228OnDofFrame(src, m.Text);
                 break;
             default:
                 Wo204OnConvFrame(src, m);   // WO-204 III.3 / III.4: lines, options, votes, the chosen row
@@ -337,6 +373,9 @@ public partial class GameBridge
         if (l is not { Listening: true, ViewOn: true } || l.Starter != src || l.Cid != cid) return;
         long qpc = QpcMs(), unix = UnixMs();
         Interlocked.Add(ref _w3cSamplesIn, samples.Count);
+        if (W228On("w228_cam_probe"))   // the probe: a cut's way into this machine (arrived: off the link; handled: here; in_dll: the game has it)
+            foreach (var s in samples)
+                if (s.Cut) Console.WriteLine($"W228-CUT r=L cid={src}:{cid} seq={s.Seq} t={Wo203CamRules.LocalQpcMs(s.T, qpc, unix, ClockOffsetMs)} arrived={Volatile.Read(ref _w228LaneArrivalMs)} handled={qpc}");
         lock (_w3cToDll)
         {
             foreach (var s in samples) _w3cToDll.Add((Wo203CamRules.LocalQpcMs(s.T, qpc, unix, ClockOffsetMs), s));
@@ -356,6 +395,9 @@ public partial class GameBridge
                 }
                 Interlocked.Increment(ref _w3cDllCalls);
                 await W3cNativeAsync(Protocol.Wo203OpConvView, Wo203CamRules.EncodeSamples(batch));
+                if (W228On("w228_cam_probe"))
+                    foreach (var (_, s) in batch)
+                        if (s.Cut) Console.WriteLine($"W228-CUT r=D cid={src}:{cid} seq={s.Seq} in_dll={QpcMs()}");
             }
         });
     }

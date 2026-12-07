@@ -29,6 +29,14 @@ constexpr uint8_t kOpConfig = 150, kOpStatus = 151, kOpProbe = 152, kOpTune = 15
 bool on(uint32_t bit);   // the agent's word, less the bench twin's
 bool route_armed();      // A.0's request was found on this build (and has not faulted)
 
+// WO-228 (mp_w228_ai_window): the AI update is a job on a worker thread; it runs inside a lock of ours (its entry hook is a detour
+// now), and the main thread's own brain commands (wo216.cpp b_actions: wh_ai_PauseNPC / wh_ai_ResumeNPC / the state reset) take the
+// same lock -- neither runs while the other does. Main thread:
+bool ai_window_known();                 // the update's entry is ours and the switch is on
+bool ai_window_enter(double waitMs);    // true: no update is running and none starts until ai_window_leave (waits at most waitMs)
+void ai_window_leave();
+int ai_window_status(char* out, int n);
+
 // ---- A: one bound body, one frame (main thread; npc_drive.cpp's writer asks before it writes) ----
 struct RouteIn {
     uint32_t eid = 0;

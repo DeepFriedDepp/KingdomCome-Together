@@ -556,32 +556,58 @@ void b_spawns(double now) {
     }
 }
 
+// WO-228 (mp_w228_ai_window): the three console commands below change a brain. They ran wherever in the frame this tick falls -- also
+// while the AI update (a job on a worker thread) walked that brain: two crash reports, each 30-60 ms after a woken copy was frozen
+// again (wo215.cpp, the window). Now they run only while no AI update is running: a tick that falls into one waits at most kWinWaitMs
+// for its end, else leaves the queues for the next frame; after kWinForceFrames such frames in a row they run as they did up to 0.66.0
+// (counted -- the twin's behaviour, never a copy left awake).
+constexpr double kWinWaitMs = 2.0;
+constexpr int kWinForceFrames = 30;
+int g_winMissRow = 0;
+std::atomic<uint32_t> c_winCmds{0}, c_winFrames{0}, c_winDeferred{0}, c_winForced{0}, c_winUnknown{0}, c_winFaults{0};
+KCDMP_FAULT_CALL(g_brainCmdSite, "wo216::brain_commands");
+
 void b_actions() {
     int budget = kPerFrame;
     char cmd[96];
-    while (budget > 0 && !g_pauseQ.empty()) {
+    const bool brainCmds = !g_pauseQ.empty() || !g_resetQ.empty() || !g_resumeQ.empty();
+    bool inWin = false, run = true;
+    if (brainCmds) {
+        c_winFrames.fetch_add(1, std::memory_order_relaxed);
+        if (!wo215::ai_window_known()) c_winUnknown.fetch_add(1, std::memory_order_relaxed);
+        else if ((inWin = wo215::ai_window_enter(kWinWaitMs))) g_winMissRow = 0;
+        else if (++g_winMissRow < kWinForceFrames) { run = false; c_winDeferred.fetch_add(1, std::memory_order_relaxed); }
+        else c_winForced.fetch_add(1, std::memory_order_relaxed);
+    }
+    // The commands under a guard of their own: the window's lock is given back whatever happens inside one (a fault caught only
+    // by the task's guard further up would have skipped the release and left every later AI update waiting for the main thread).
+    const bool cmdsOk = !(run && brainCmds) || fault::guarded(g_brainCmdSite, [&] {
+    while (run && budget > 0 && !g_pauseQ.empty()) {
         const uint32_t eid = g_pauseQ.back();
         g_pauseQ.pop_back();
         auto it = g_bodies.find(eid);
         if (it == g_bodies.end() || !engine::entity_by_id(eid)) continue;
         std::snprintf(cmd, sizeof cmd, "wh_ai_PauseNPC %s", it->second.name.c_str());
-        if (b_exec(cmd)) { it->second.pausedByUs = true; c_bPauses.fetch_add(1, std::memory_order_relaxed); }
+        if (b_exec(cmd)) { it->second.pausedByUs = true; c_bPauses.fetch_add(1, std::memory_order_relaxed); c_winCmds.fetch_add(1, std::memory_order_relaxed); }
         --budget;
     }
-    while (budget > 0 && !g_resetQ.empty()) {   // WO-225 Phase 2: a hidden holder gives its seat up
+    while (run && budget > 0 && !g_resetQ.empty()) {   // WO-225 Phase 2: a hidden holder gives its seat up
         const std::string nm = g_resetQ.back();
         g_resetQ.pop_back();
         std::snprintf(cmd, sizeof cmd, "wh_ai_NPCStateResetElement %s Stance", nm.c_str());
-        if (b_exec(cmd)) c_oResets.fetch_add(1, std::memory_order_relaxed);
+        if (b_exec(cmd)) { c_oResets.fetch_add(1, std::memory_order_relaxed); c_winCmds.fetch_add(1, std::memory_order_relaxed); }
         --budget;
     }
-    while (budget > 0 && !g_resumeQ.empty()) {   // WO-225 Phase 2: a copy woken for the host's order
+    while (run && budget > 0 && !g_resumeQ.empty()) {   // WO-225 Phase 2: a copy woken for the host's order
         const std::string nm = g_resumeQ.back();
         g_resumeQ.pop_back();
         std::snprintf(cmd, sizeof cmd, "wh_ai_ResumeNPC %s", nm.c_str());
-        if (b_exec(cmd)) c_oWakes.fetch_add(1, std::memory_order_relaxed);
+        if (b_exec(cmd)) { c_oWakes.fetch_add(1, std::memory_order_relaxed); c_winCmds.fetch_add(1, std::memory_order_relaxed); }
         --budget;
     }
+    });
+    if (inWin) wo215::ai_window_leave();
+    if (!cmdsOk && c_winFaults.fetch_add(1, std::memory_order_relaxed) < 3) logf("W228-AIWIN a brain command FAULTED (or its guard is off) -- the window's lock was given back");
     while (budget > 0 && !g_hideQ.empty()) {
         const uint32_t eid = g_hideQ.back();
         g_hideQ.pop_back();
@@ -594,6 +620,76 @@ void b_actions() {
         g_showQ.pop_back();
         if (b_hide(eid, false)) c_bShows.fetch_add(1, std::memory_order_relaxed);
         --budget;
+    }
+}
+
+// WO-228, the window's own line: every 10 s in which a brain command was due -- how often this tick fell into an AI update
+void b_window_log(double now) {
+    static double s_at = 0;
+    static uint32_t s_frames = 0;
+    if (now - s_at < 10.0) return;
+    s_at = now;
+    const uint32_t f = c_winFrames.load(std::memory_order_relaxed);
+    if (f == s_frames) return;
+    s_frames = f;
+    char t[512]{};
+    wo215::ai_window_status(t, sizeof t);
+    logf("W228-AIWIN brain commands %u in %u frame(s): left for the next frame %u time(s), run without the window after %d misses %u, "
+         "window unknown %u | %s", c_winCmds.load(std::memory_order_relaxed), f, c_winDeferred.load(std::memory_order_relaxed), kWinForceFrames,
+         c_winForced.load(std::memory_order_relaxed), c_winUnknown.load(std::memory_order_relaxed), t);
+}
+
+// Bench only (KCDMP_TEST_W228_AISTRESS=<slots>[,<awake frames>]): wake-and-freeze cycles on the copies bound here at a rate no session
+// reaches, through the same queues -- to see the two reports' crash within minutes with the window off and its absence with it on.
+// Never set outside the bench; without the variable nothing here runs.
+struct StressSlot { uint32_t eid = 0; int phase = 2, frames = 0; };
+std::vector<StressSlot> g_stress;
+std::vector<uint32_t> g_stressList;
+int g_stressAwake = 45;
+bool g_stressRead = false;
+std::atomic<uint32_t> c_stressCycles{0};
+void b_stress(double now) {
+    if (!g_stressRead) {
+        g_stressRead = true;
+        char buf[64]{};
+        const DWORD n = GetEnvironmentVariableA("KCDMP_TEST_W228_AISTRESS", buf, sizeof buf);
+        int a = 0, b = 45;
+        if (n && n < sizeof buf && std::sscanf(buf, "%d,%d", &a, &b) >= 1 && a > 0) {
+            g_stress.resize(static_cast<size_t>(a < 64 ? a : 64));
+            g_stressAwake = b < 1 ? 1 : (b > 600 ? 600 : b);
+            for (size_t i = 0; i < g_stress.size(); ++i)
+                g_stress[i].frames = -static_cast<int>(i * static_cast<size_t>(g_stressAwake + 3) / g_stress.size());
+            logf("W228-AISTRESS on (the bench's variable): %zu slot(s), each copy awake %d frame(s) -- NOT a session's behaviour", g_stress.size(), g_stressAwake);
+        }
+    }
+    if (g_stress.empty() || !g_act || now - g_activeSince < 20.0) return;
+    for (auto& s : g_stress) {
+        ++s.frames;
+        if (s.phase == 2 && s.frames >= 3) {            // the next frozen copy is woken
+            if (g_stressList.empty()) {
+                for (auto& kv : g_bodies)
+                    if (kv.second.pausedByUs && kv.second.kind == 0 && !g_ordered.count(kv.first) && npcdrive::is_bound_eid(kv.first)) g_stressList.push_back(kv.first);
+                if (g_stressList.empty()) { s.frames = 0; continue; }
+            }
+            s.eid = g_stressList.back();
+            g_stressList.pop_back();
+            auto it = g_bodies.find(s.eid);
+            if (it == g_bodies.end() || !engine::entity_by_id(s.eid)) { s.frames = 0; continue; }
+            g_resumeQ.push_back(it->second.name);
+            s.phase = 1;
+            s.frames = 0;
+        } else if (s.phase == 1 && s.frames >= g_stressAwake) {   // and frozen again
+            auto it = g_bodies.find(s.eid);
+            if (it != g_bodies.end() && engine::entity_by_id(s.eid)) { g_pauseQ.push_back(s.eid); it->second.pauseAt = now; }
+            c_stressCycles.fetch_add(1, std::memory_order_relaxed);
+            s.phase = 2;
+            s.frames = 0;
+        }
+    }
+    static double s_at = 0;
+    if (now - s_at >= 10.0) {
+        s_at = now;
+        logf("W228-AISTRESS cycles=%u (slots %zu, awake %d frames)", c_stressCycles.load(std::memory_order_relaxed), g_stress.size(), g_stressAwake);
     }
 }
 
@@ -640,7 +736,9 @@ void b_tick(double now) {
     bool layerNow = false;
     if (wo217::on(wo217rules::kBitLayerWatch)) { std::lock_guard<std::mutex> l(g_layerMu); layerNow = !g_layersOn.empty(); }
     if (now - g_censusAt >= wo216rules::kBrainCensusS || layerNow) { g_censusAt = now; b_census(now); }   // WO-217 B.4: a layer on: at once
+    b_stress(now);   // the bench's variable only
     b_actions();
+    b_window_log(now);
 }
 
 void b_exempt(const char* name, bool on, double forS) {

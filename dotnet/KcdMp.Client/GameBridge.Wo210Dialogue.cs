@@ -111,9 +111,13 @@ public partial class GameBridge
                 _w213PickAnswered = pk.At;
             }
             var (showMs, voice) = await Wo213LinePlanAsync(line, ageAtArrival, firstAfterPick);
+            // WO-228 mark 5 (mp_w228_voice): the body that will voice this line gets the dialogue's own speech mode first -- the same call
+            bool voiced = !line.Earlier && voice && W204("conv_voice");
+            string mode = Wo228Rules.VoiceModeLua(voiced ? Wo228Rules.VoiceBody(line.Speaker, src, W228On("w228_voice")) : null);
+            if (mode.Length > 0) Interlocked.Increment(ref _w228VoiceModes);
             await ExecLuaAsync(string.Create(CultureInfo.InvariantCulture,
-                $"if KCD2MP_W204Line then KCD2MP_W204Line({src}, {line.Cid}, \"{EscapeLua(line.Name)}\", {(line.IsPlayer ? "true" : "false")}, \"{EscapeLua(line.StringName)}\", {showMs}, {(line.Earlier ? "true" : "false")}) end"));
-            if (!line.Earlier && voice && W204("conv_voice")) _ = Wo204VoiceAsync(src, line);
+                $"if KCD2MP_W204Line then KCD2MP_W204Line({src}, {line.Cid}, \"{EscapeLua(line.Name)}\", {(line.IsPlayer ? "true" : "false")}, \"{EscapeLua(line.StringName)}\", {showMs}, {(line.Earlier ? "true" : "false")}) end{mode}"));
+            if (voiced) _ = Wo204VoiceAsync(src, line);
         }
         finally { _w210LineGate.Release(); }
     }

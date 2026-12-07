@@ -12,6 +12,7 @@
 #include "wo163.h"
 #include "wo189.h"
 #include "wo203.h"
+#include "wo215.h"
 #include "anchors.h"
 #include "fault_guard.h"
 #include "log.h"
@@ -28,7 +29,8 @@ namespace kcdmp::wo228 {
 namespace {
 struct N { const char* n; uint32_t b; };
 const N kNames[] = {{"w228_scene_close", kBitSceneClose}, {"w228_talk_open", kBitTalkOpen}, {"w228_keep_henry", kBitKeepHenry},
-                    {"w228_blow_guard", kBitBlowGuard}};
+                    {"w228_blow_guard", kBitBlowGuard}, {"w228_cam", kBitCam}, {"w228_dance", kBitDance},
+                    {"w228_ai_window", kBitAiWindow}, {"w228_head_keep", kBitHead}};
 }
 
 uint32_t twin_off_bits(const char* names) {
@@ -229,7 +231,9 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
         return wo163::kROk;
     }
     if (sub == kSubStatus) {
-        *outLen = put_text(t, switches(t, sizeof t), out, cap);
+        int k = switches(t, sizeof t);
+        if (k > 0 && static_cast<size_t>(k) + 8 < sizeof t) { t[k++] = ' '; t[k++] = '|'; t[k++] = ' '; k += wo215::ai_window_status(t + k, static_cast<int>(sizeof t) - k); }
+        *outLen = put_text(t, k, out, cap);
         return wo163::kROk;
     }
     if (sub == kSubScene) {
@@ -323,8 +327,13 @@ void install_blow_guard() {
     else {
         const blow::Site s = blow::find(t.begin, t.end);
         if (s.matches != 1) g_blowWhy = s.matches == 0 ? "the read's bytes are not in this build" : "the read's bytes are there more than once";
-        else if (!AddVectoredExceptionHandler(1, &blow_handler)) g_blowWhy = "the handler could not be added";
-        else { g_blowRead = s.read; g_blowExit = s.exit; g_blowWhy = "armed"; }
+        else {
+            // the exit first, the read address last, the handler only then: the handler acts only when the read address is set
+            g_blowExit = s.exit;
+            g_blowRead = s.read;
+            if (AddVectoredExceptionHandler(1, &blow_handler)) g_blowWhy = "armed";
+            else { g_blowRead = nullptr; g_blowExit = nullptr; g_blowWhy = "the handler could not be added"; }
+        }
     }
     const auto* base = reinterpret_cast<const uint8_t*>(rpg);
     logf("W228-BLOW guard %s: the read RPGModule+0x%llX, the game's own way out RPGModule+0x%llX (a blow struck with an item that is no weapon "

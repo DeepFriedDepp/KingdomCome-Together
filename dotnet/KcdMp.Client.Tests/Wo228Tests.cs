@@ -11,8 +11,14 @@ public class Wo228Tests
     [Fact]
     public void TheNativeNamesFollowTheDllsBits()
     {
-        Assert.Equal(["w228_scene_close", "w228_talk_open", "w228_keep_henry", "w228_blow_guard"], W228Switch.NativeNames);   // wo228.h: kBitSceneClose 1<<0, kBitTalkOpen 1<<1, kBitKeepHenry 1<<2, kBitBlowGuard 1<<3
-        Assert.Equal(15u, W228Switch.NativeBits(_ => true));
+        Assert.Equal(["w228_scene_close", "w228_talk_open", "w228_keep_henry", "w228_blow_guard", "w228_cam", "w228_dance", "w228_ai_window", "w228_head_keep"], W228Switch.NativeNames);   // wo228.h: kBitSceneClose 1<<0, kBitTalkOpen 1<<1, kBitKeepHenry 1<<2, kBitBlowGuard 1<<3, kBitCam 1<<4
+        Assert.DoesNotContain("w228_cam", W228Switch.AgentNames);   // Phase 4: the listener's framing is the DLL's
+        Assert.Equal(255u, W228Switch.NativeBits(_ => true));   // eight bits: wo228.h kBitsAll
+        Assert.Equal(128u, W228Switch.NativeBits(n => n == "w228_head_keep"));   // mark 3: the listener's own head
+        Assert.Equal(64u, W228Switch.NativeBits(n => n == "w228_ai_window"));   // the freeze and wake commands outside the AI update
+        Assert.True(W228Switch.Default("w228_ai_window"));
+        Assert.Equal(16u, W228Switch.NativeBits(n => n == "w228_cam"));
+        Assert.Equal(32u, W228Switch.NativeBits(n => n == "w228_dance"));
         Assert.Equal(8u, W228Switch.NativeBits(n => n == "w228_blow_guard"));
         Assert.Equal(4u, W228Switch.NativeBits(n => n == "w228_keep_henry"));
         Assert.Equal(2u, W228Switch.NativeBits(n => n == "w228_talk_open"));
@@ -255,6 +261,61 @@ public class Wo228Tests
         Assert.True(W228Switch.Default("w228_bench_pose"));
         Assert.StartsWith("none", Wo228Rules.MinigamePose(2, true));
         Assert.NotEqual(Wo228Rules.MinigamePose(3, true), Wo228Rules.MinigamePose(3, false));
+    }
+
+    [Fact]
+    public void ThePartnersDanceIsPlayedOnHisFigureAndStopped()
+    {
+        Assert.Equal("play", Wo228Rules.PlayerShot("Party_DancingPlayerWithFemale_Player", true));
+        Assert.Equal("stop", Wo228Rules.PlayerShot(Wo228Rules.PlayerShotStop, true));
+        Assert.Null(Wo228Rules.PlayerShot("AlchemyIdle", true));   // a minigame has its own row
+        Assert.Null(Wo228Rules.PlayerShot("Party_DancingPlayerWithFemale_Player", false));   // the twin
+        Assert.Equal("@player", Wo228Rules.PlayerShotName);   // native wo143_rules.h kPlayerShotName
+        Assert.Contains("w228_dance", W228Switch.NativeNames);
+        Assert.True(W228Switch.Default("w228_dance"));
+    }
+
+    [Fact]
+    public void TheBodyThatVoicesAJoinedLineGetsTheConversationsSpeechModeFirst()
+    {
+        Assert.Equal("kcd2mp_0", Wo228Rules.VoiceBody("@", 0, true));   // the starter's Henry speaks from his figure
+        Assert.Equal("kcd2mp_1", Wo228Rules.VoiceBody("@", 1, true));
+        Assert.Equal("tsla_woman_2", Wo228Rules.VoiceBody("tsla_woman_2", 0, true));
+        Assert.Null(Wo228Rules.VoiceBody("tsla_woman_2", 0, false));   // the twin
+        Assert.Null(Wo228Rules.VoiceBody("", 0, true));
+        Assert.Null(Wo228Rules.VoiceBody("a\") os.exit() --", 0, true));   // never Lua: plain entity names only
+        Assert.Null(Wo228Rules.VoiceBody(new string('a', 65), 0, true));
+        Assert.Equal("", Wo228Rules.VoiceModeLua(null));
+        Assert.Equal("; if KCD2MP_W228VoiceMode then KCD2MP_W228VoiceMode(\"kcd2mp_0\") end", Wo228Rules.VoiceModeLua("kcd2mp_0"));
+        Assert.Contains("w228_voice", W228Switch.AgentNames);
+        Assert.Contains("w228_animal_lay", W228Switch.AgentNames);   // mark 4: the Lua's switch, listed and twinned like the rest
+        Assert.True(W228Switch.Default("w228_animal_lay"));
+        Assert.Equal(5, Wo228Rules.CamPumpMs(true));     // Phase 4: a cut leaves the starter sooner
+        Assert.Equal(33, Wo228Rules.CamPumpMs(false));   // the twin: WO-207's pump
+        Assert.True(W228Switch.Default("w228_voice"));
+    }
+
+    [Fact]
+    public void ADeadCopysBodyIsLookedForEveryTenSecondsForTenMinutesAndToldGoneOnce()
+    {
+        Assert.False(Wo228Rules.BodyWatchDue(true, 5999, null, false));    // not before the sweep's own first look
+        Assert.True(Wo228Rules.BodyWatchDue(true, 6000, null, false));
+        Assert.False(Wo228Rules.BodyWatchDue(true, 20_000, 9_999, false)); // every ten seconds
+        Assert.True(Wo228Rules.BodyWatchDue(true, 20_000, 10_000, false));
+        Assert.True(Wo228Rules.BodyWatchDue(true, 600_000, 10_000, false));
+        Assert.False(Wo228Rules.BodyWatchDue(true, 600_001, 10_000, false));   // ten minutes
+        Assert.False(Wo228Rules.BodyWatchDue(true, 20_000, null, true));   // told once
+        Assert.False(Wo228Rules.BodyWatchDue(false, 20_000, null, false)); // the twin
+        Assert.Contains("w228_body_watch", W228Switch.AgentNames);
+        Assert.Equal(7, Array.IndexOf(W228Switch.NativeNames, "w228_head_keep"));   // mark 3: wo228.h kBitHead = 1 << 7 (the DLL calls the body's first-person method; the Lua keeps the game's switch)
+        Assert.True(W228Switch.Default("w228_head_keep"));
+        Assert.Contains("w228_cam_dof", W228Switch.AgentNames);   // Phase 4: the depth of field, listed and twinned like the rest
+        Assert.True(W228Switch.Default("w228_cam_dof"));
+        Assert.Contains("w228_cam_pose", W228Switch.AgentNames);   // Phase 4: where the speakers stand, listed and twinned like the rest
+        Assert.True(W228Switch.Default("w228_cam_pose"));
+        Assert.Contains("w228_cam_hide", W228Switch.AgentNames);   // Phase 4: the bystanders, listed and twinned like the rest
+        Assert.True(W228Switch.Default("w228_cam_hide"));
+        Assert.True(W228Switch.Default("w228_body_watch"));
     }
 
     [Fact]
@@ -529,5 +590,128 @@ public class Wo228Tests
         Assert.Equal(Wo228Rules.HoldLineOld, Wo228Rules.HoldLineAt(false, 0));
         Assert.Contains("w228_listen", W228Switch.AgentNames);
         Assert.True(W228Switch.Default("w228_listen"));
+    }
+
+    [Fact]
+    public void Phase4_The_conversations_depth_of_field_goes_to_the_listener_as_numbers_only()
+    {
+        // the starter's mod: "cid active focus_m range blur blend"
+        Assert.Equal("v1|348|1|2.35|0.8|1|1000", Wo228Rules.DofText("348 1 2.35 0.80 1.00 1000.00"));
+        Assert.Equal("v1|348|0|0|0|0|1", Wo228Rules.DofText("348 0 0.00 0.00 0.00 1.00"));
+        Assert.Null(Wo228Rules.DofText("348 1 2.35 0.80 1.00"));                 // a field short
+        Assert.Null(Wo228Rules.DofText("348 2 2.35 0.80 1.00 1.00"));            // the switch is 0 or 1
+        Assert.Null(Wo228Rules.DofText("348 1 nan 0.80 1.00 1.00"));
+        Assert.Null(Wo228Rules.DofText("348 1 -1 0.80 1.00 1.00"));
+        Assert.Null(Wo228Rules.DofText("348 1 2.35 0.80 1.00 1.00) os.exit("));  // nothing but numbers ever reaches the other game's Lua
+        Assert.Null(Wo228Rules.DofText(null));
+        // the lane's text, and the listener's call
+        Assert.True(Wo228Rules.TryParseDof("v1|348|1|2.35|0.8|1|1000", out int cid, out int active, out float focus, out float range, out float blur, out float blend));
+        Assert.Equal((348, 1, 2.35f, 0.8f, 1f, 1000f), (cid, active, focus, range, blur, blend));
+        Assert.False(Wo228Rules.TryParseDof("v1|348|1|2.35|0.8|1", out _, out _, out _, out _, out _, out _));
+        Assert.False(Wo228Rules.TryParseDof("v2|348|1|2.35|0.8|1|1", out _, out _, out _, out _, out _, out _));
+        Assert.False(Wo228Rules.TryParseDof("v1|348|1|x|0.8|1|1", out _, out _, out _, out _, out _, out _));
+        Assert.False(Wo228Rules.TryParseDof("v1|348|1|2.35|0.8|1e9|1", out _, out _, out _, out _, out _, out _));
+        Assert.Equal("if KCD2MP_W228Dof then KCD2MP_W228Dof(1, 348, 1, 2.35, 0.8, 1, 1000) end", Wo228Rules.DofLua(1, 348, 1, 2.35f, 0.8f, 1f, 1000f));
+        Assert.Equal("dof", Protocol.ConvKindName(Protocol.ConvDof));
+        Assert.Equal(15, Protocol.ConvDof);
+    }
+
+    [Fact]
+    public void Phase4_The_speakers_places_in_the_starters_picture_go_to_the_listener_as_checked_rows()
+    {
+        Assert.Equal(17, Protocol.ConvPose);   // appended after the bystanders' kind
+        Assert.Equal("pose", Protocol.ConvKindName(Protocol.ConvPose));
+        // the DLL's answer (op 94 cmd 12): [seq:u32][count:u8][len:u16][text]
+        static byte[] Answer(uint seq, int count, string text)
+        {
+            var b = new byte[7 + text.Length];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(b, seq);
+            b[4] = (byte)count;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(5), (ushort)text.Length);
+            System.Text.Encoding.ASCII.GetBytes(text, b.AsSpan(7));
+            return b;
+        }
+        const string two = "Dude,2248.91,2025.03,105.90,2.069;ttkc_drozd,2240.34,2020.37,105.06,-1.073";
+        var got = Wo228Rules.ParsePoses(Answer(7, 2, two));
+        Assert.NotNull(got);
+        Assert.Equal((7u, 2, two), got!.Value);
+        Assert.Equal((1u, 0, ""), Wo228Rules.ParsePoses(Answer(1, 0, ""))!.Value);   // no twin: the empty list
+        Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, two)));                        // the count does not fit the rows
+        Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, "kcd2mp_1,1.00,2.00,3.00,0.000")));          // never a player's figure by name
+        Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, "a\"b,1.00,2.00,3.00,0.000")));              // plain names only: it goes into a script call
+        Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, "ttkc_drozd,1.00,2.00,3.00")));              // five fields
+        Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, "ttkc_drozd,1e9,2.00,3.00,0.000")));         // digits, dot and minus only
+        Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, "ttkc_drozd,1.00,2.00,3.00,9.000")));        // a heading is an angle
+        Assert.Null(Wo228Rules.ParsePoses(Answer(1, 2, "ttkc_drozd,1.00,2.00,3.00,0.000;ttkc_drozd,1.00,2.00,3.00,0.000")));   // one row a speaker
+        Assert.Null(Wo228Rules.ParsePoses(Answer(1, 5, "a,1,2,3,0;b,1,2,3,0;c,1,2,3,0;d,1,2,3,0;e,1,2,3,0")));               // four speakers at most
+        Assert.Null(Wo228Rules.ParsePoses([1, 2, 3]));
+        // the lane's text and back; the listener's call is written out again by his own agent
+        string text = Wo228Rules.PoseText(193, two);
+        Assert.Equal("v1|193|" + two, text);
+        Assert.True(Wo228Rules.TryParsePose(text, out int cid, out var rows));
+        Assert.Equal(193, cid);
+        Assert.Equal(2, rows.Length);
+        Assert.Equal("ttkc_drozd", rows[1].Name);
+        Assert.Equal(-1.073f, rows[1].Yaw, 3);
+        Assert.Equal("if KCD2MP_W228Pose then KCD2MP_W228Pose(0, 193, \"" + two + "\") end", Wo228Rules.PoseLua(0, 193, rows));
+        Assert.False(Wo228Rules.TryParsePose("v1|193|x\") os.exit() --,1,2,3,0", out _, out _));
+        Assert.False(Wo228Rules.TryParsePose("v2|193|" + two, out _, out _));
+        Assert.True(Wo228Rules.TryParsePose("v1|193|", out _, out var none) && none.Length == 0);
+    }
+
+    [Fact]
+    public void Phase4_The_bystanders_out_of_the_starters_picture_go_to_the_listener_as_plain_names()
+    {
+        static byte[] Reply(uint seq, byte count, string text)
+        {
+            var b = new byte[7 + text.Length];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(b, seq);
+            b[4] = count;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(5), (ushort)text.Length);
+            System.Text.Encoding.ASCII.GetBytes(text, b.AsSpan(7));
+            return b;
+        }
+        // the DLL's answer
+        Assert.Equal((7u, 2, "extraGuards_trosky_soldiers_guards_2;ttkc_man_13"), Wo228Rules.ParseBystanders(Reply(7, 2, "extraGuards_trosky_soldiers_guards_2;ttkc_man_13")));
+        Assert.Equal((8u, 0, ""), Wo228Rules.ParseBystanders(Reply(8, 0, "")));
+        Assert.Null(Wo228Rules.ParseBystanders(Reply(9, 1, "a;b")));                       // the count is the names'
+        Assert.Null(Wo228Rules.ParseBystanders(Reply(9, 1, "a\") os.exit(\"")));          // plain characters only
+        Assert.Equal((9u, 1, "kcd2mp_1"), Wo228Rules.ParseBystanders(Reply(9, 1, "kcd2mp_1")));   // a partner's figure is a bystander too (mp_w228_cam_self)
+        Assert.Null(Wo228Rules.ParseBystanders(Reply(9, 1, "kcd2mp_x")));                  // nothing else that begins like one
+        Assert.Null(Wo228Rules.ParseBystanders(Reply(9, 1, "kcd2mp_1234")));
+        Assert.Null(Wo228Rules.ParseBystanders(Reply(9, 1, "kcd2mp_")));
+        Assert.Null(Wo228Rules.ParseBystanders(Reply(9, 1, "DialogTwin_ttkc_drozd")));     // never a twin
+        Assert.Null(Wo228Rules.ParseBystanders(Reply(9, 2, "a;a")));                       // a name once
+        Assert.Null(Wo228Rules.ParseBystanders([1, 2, 3]));
+        Assert.Null(Wo228Rules.ParseBystanders(null));
+        var cut = Reply(9, 1, "abc");
+        Assert.Null(Wo228Rules.ParseBystanders(cut[..^1]));                                // a cut answer
+        // the lane's text and the listener's call
+        Assert.Equal("v1|348|a;b", Wo228Rules.HideText(348, "a;b"));
+        Assert.True(Wo228Rules.TryParseHide("v1|348|extraGuards_trosky_soldiers_guards_2;ttkc_man_13", out int cid, out string[] names));
+        Assert.Equal((348, 2, "ttkc_man_13"), (cid, names.Length, names[1]));
+        Assert.True(Wo228Rules.TryParseHide("v1|348|", out _, out names));                 // nobody: everybody is drawn again
+        Assert.Empty(names);
+        Assert.False(Wo228Rules.TryParseHide("v2|348|a", out _, out _));
+        Assert.False(Wo228Rules.TryParseHide("v1|x|a", out _, out _));
+        Assert.False(Wo228Rules.TryParseHide("v1|348|a b", out _, out _));
+        Assert.False(Wo228Rules.TryParseHide("v1|348|a\"); os.exit(\"", out _, out _));
+        Assert.False(Wo228Rules.TryParseHide("v1|348|" + string.Join(';', Enumerable.Range(0, 25).Select(i => "n" + i)), out _, out _));   // 24 at most
+        Assert.False(Wo228Rules.TryParseHide("v1|348|" + new string('a', 64), out _, out _));
+        Assert.True(Wo228Rules.HideNameOk(new string('a', 63)));
+        Assert.Equal("if KCD2MP_W228Hide then KCD2MP_W228Hide(1, 348, \"a;b\", 0) end", Wo228Rules.HideLua(1, 348, ["a", "b"]));
+        Assert.Equal("if KCD2MP_W228Hide then KCD2MP_W228Hide(1, 348, \"\", 0) end", Wo228Rules.HideLua(1, 348, []));
+        // mp_w228_cam_self: the listener's own figure in the starter's list = his own body is out of the starter's picture
+        Assert.Equal(["a", "b"], Wo228Rules.HideWithoutSelf(["a", "kcd2mp_0", "b"], 0, out bool self));
+        Assert.True(self);
+        Assert.Equal(["a", "kcd2mp_0", "b"], Wo228Rules.HideWithoutSelf(["a", "kcd2mp_0", "b"], 1, out self));   // another player's figure stays a bystander
+        Assert.False(self);
+        Assert.Equal("if KCD2MP_W228Hide then KCD2MP_W228Hide(1, 348, \"a\", 1) end", Wo228Rules.HideLua(1, 348, ["a"], true));
+        Assert.True(Wo228Rules.FigureNameOk("kcd2mp_255"));
+        Assert.False(Wo228Rules.FigureNameOk("kcd2mp_1\") os.exit(\""));
+        Assert.Contains("w228_cam_self", W228Switch.AgentNames);
+        Assert.True(W228Switch.Default("w228_cam_self"));
+        Assert.Equal("hide", Protocol.ConvKindName(Protocol.ConvHide));
+        Assert.Equal(16, Protocol.ConvHide);
     }
 }

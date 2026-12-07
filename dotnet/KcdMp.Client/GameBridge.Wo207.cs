@@ -163,6 +163,7 @@ public partial class GameBridge
                 Interlocked.Increment(ref _w207ConvLaneFrames);
                 long wait = (Stopwatch.GetTimestamp() - f.Arrival) * 1000 / Stopwatch.Frequency;
                 if (wait > Interlocked.Read(ref _w207ConvLaneMaxWaitMs)) Interlocked.Exchange(ref _w207ConvLaneMaxWaitMs, wait);
+                Volatile.Write(ref _w228LaneArrivalMs, f.Arrival * 1000 / Stopwatch.Frequency);   // WO-228 Phase 4: the probe's cut rows
                 // the listener's camera samples and lines go into its DLL first at the pipe's gate (mp_conv_pipe_first); WO-213: the camera
                 // samples (the DLL takes them off the main thread) the priority way -- as frames' calls, a talk's camera stream at its own
                 // rate (13.6 a second) kept the listener's polls waiting (4 s at the median); lines and options stay frames' calls

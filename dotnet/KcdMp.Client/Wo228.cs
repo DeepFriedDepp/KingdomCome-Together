@@ -407,6 +407,210 @@ public static class Wo228Rules
         _ => "none",
     };
 
+    // ---------------------------------------------------------------- Phase 5 mark 2: the partner's dance (mp_w228_dance)
+
+    /// <summary>A one-shot row of this name is the sending player's own fragment, for his figure here (native wo143_rules.h).</summary>
+    public const string PlayerShotName = "@player";
+    public const string PlayerShotStop = "-";
+
+    /// <summary>
+    /// What a "@player" row does here: "play" the fragment on the sender's figure (only the dances -- the rule the sender's DLL sends by),
+    /// "stop" the figure's fragment, or null (the switch off, or a fragment this build does not show on a figure).
+    /// </summary>
+    public static string? PlayerShot(string fragment, bool on) =>
+        !on ? null : fragment == PlayerShotStop ? "stop" : fragment.StartsWith("Party_Dancing", StringComparison.Ordinal) ? "play" : null;
+
+    // ---------------------------------------------------------------- Phase 4: the starter's camera pump (mp_w228_cam)
+
+    /// <summary>The wait between two polls of the starter's camera samples: 5 ms with the switch on (a cut travels sooner; the wait is
+    /// <see cref="FineWait"/>'s, a real 5 ms), 33 ms as before.</summary>
+    public static int CamPumpMs(bool on) => on ? 5 : 33;
+
+    // ---------------------------------------------------------------- Phase 5 mark 4: a dead copy's body (mp_w228_body_watch)
+
+    public const long BodyWatchFromMs = 6000, BodyWatchToMs = 600_000, BodyWatchEveryMs = 10_000;
+
+    /// <summary>
+    /// Whether a dead copy's body is looked for now: from six seconds after its death was applied here (the sweep's own first look)
+    /// to ten minutes after, every ten seconds, until it was once told gone. A look only -- the check op reads.
+    /// </summary>
+    public static bool BodyWatchDue(bool on, long sinceDeathMs, long? sinceLastMs, bool toldGone) =>
+        on && !toldGone && sinceDeathMs >= BodyWatchFromMs && sinceDeathMs <= BodyWatchToMs && (sinceLastMs is null || sinceLastMs >= BodyWatchEveryMs);
+
+    // ---------------------------------------------------------------- Phase 5 mark 5: the partner's voice (mp_w228_voice)
+
+    /// <summary>
+    /// The entity that voices a joined conversation's line on this machine: the starter's figure for his own Henry ("@"), else the
+    /// person of that name (the copy, or the host's own). Null: the switch off, or a name that is no plain entity name (never sent on).
+    /// </summary>
+    public static string? VoiceBody(string? speaker, byte starter, bool on)
+    {
+        if (!on || string.IsNullOrEmpty(speaker)) return null;
+        if (speaker == "@") return Wo141Rules.AvatarName(starter);
+        if (speaker.Length > 64) return null;
+        foreach (char c in speaker) if (!(char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-' || c == '.')) return null;
+        return speaker;
+    }
+
+    /// <summary>The Lua that follows the line's own call in the same console call ("" = nothing): the body's speech mode first, then the voice.</summary>
+    public static string VoiceModeLua(string? body) =>
+        body is null ? "" : $"; if KCD2MP_W228VoiceMode then KCD2MP_W228VoiceMode(\"{body}\") end";
+
+    // ---------------------------------------------------------------- Phase 4: the conversation's depth of field (mp_w228_cam_dof)
+
+    /// <summary>The mod's event "w228_dof" ("cid active focus_m range blur blend", the starter's game) as the conversation lane's text
+    /// ("v1|cid|active|focus_m|range|blur|blend"); null = not such an event (nothing is sent).</summary>
+    public static string? DofText(string? evt)
+    {
+        var f = (evt ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (f.Length != 6 || !int.TryParse(f[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int cid) || f[1] is not ("0" or "1")) return null;
+        if (!DofNumber(f[2], 100000f, out float d) || !DofNumber(f[3], 100000f, out float r) || !DofNumber(f[4], 1000f, out float b) || !DofNumber(f[5], 100000f, out float s)) return null;
+        return string.Create(CultureInfo.InvariantCulture, $"v1|{cid}|{f[1]}|{d:0.##}|{r:0.##}|{b:0.##}|{s:0.##}");
+    }
+
+    public static bool TryParseDof(string? text, out int cid, out int active, out float focus, out float range, out float blur, out float blend)
+    {
+        cid = 0; active = 0; focus = 0; range = 0; blur = 0; blend = 0;
+        var f = (text ?? "").Split('|');
+        return f.Length == 7 && f[0] == "v1" && int.TryParse(f[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out cid) &&
+               f[2] is "0" or "1" && int.TryParse(f[2], out active) && DofNumber(f[3], 100000f, out focus) && DofNumber(f[4], 100000f, out range) &&
+               DofNumber(f[5], 1000f, out blur) && DofNumber(f[6], 100000f, out blend);
+    }
+
+    private static bool DofNumber(string s, float max, out float v) =>
+        float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && float.IsFinite(v) && v >= 0f && v <= max;
+
+    /// <summary>The listener's call: the starter's depth of field for the shot his camera shows (numbers only, checked above).</summary>
+    public static string DofLua(byte starter, int cid, int active, float focus, float range, float blur, float blend) =>
+        string.Create(CultureInfo.InvariantCulture, $"if KCD2MP_W228Dof then KCD2MP_W228Dof({starter}, {cid}, {active}, {focus:0.##}, {range:0.##}, {blur:0.##}, {blend:0.##}) end");
+
+    // ---------------------------------------------------------------- Phase 4: the bystanders (mp_w228_cam_hide)
+
+    public const int HideMax = 24, HideNameMax = 63;
+
+    /// <summary>A name that may go into the listener's script call: an NPC's own name in plain characters, never one of the mod's
+    /// figures of the players and never a dialogue twin (the DLL's rule, checked again on both agents).</summary>
+    public static bool HideNameOk(string? s)
+    {
+        if (string.IsNullOrEmpty(s) || s.Length > HideNameMax || s.StartsWith("kcd2mp_", StringComparison.Ordinal) || s.StartsWith("DialogTwin_", StringComparison.Ordinal)) return false;
+        foreach (char c in s)
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) return false;
+        return true;
+    }
+
+    /// <summary>A partner's figure in the starter's game: "kcd2mp_&lt;n&gt;", one to three digits (mp_w228_cam_self).</summary>
+    public static bool FigureNameOk(string? s)
+    {
+        if (s is null || s.Length < 8 || s.Length > 10 || !s.StartsWith("kcd2mp_", StringComparison.Ordinal)) return false;
+        for (int i = 7; i < s.Length; i++) if (s[i] < '0' || s[i] > '9') return false;
+        return true;
+    }
+
+    private static bool HideNames(string text, out string[] names)
+    {
+        names = text.Length == 0 ? [] : text.Split(';');
+        if (names.Length > HideMax || names.Distinct(StringComparer.Ordinal).Count() != names.Length) return false;
+        foreach (string n in names) if (!HideNameOk(n) && !FigureNameOk(n)) return false;
+        return true;
+    }
+
+    /// <summary>The listener's half of mp_w228_cam_self: his own figure's name taken out of the starter's list (in his own game
+    /// that figure does not exist -- it is his own body); `self` says it was there.</summary>
+    public static string[] HideWithoutSelf(string[] names, byte me, out bool self)
+    {
+        string mine = string.Create(CultureInfo.InvariantCulture, $"kcd2mp_{me}");
+        self = Array.IndexOf(names, mine) >= 0;
+        return self ? [.. names.Where(n => n != mine)] : names;
+    }
+
+    /// <summary>The DLL's answer to op 94 cmd 11: [seq:u32][count:u8][len:u16][text "name;name"]; null = not such an answer.</summary>
+    public static (uint Seq, int Count, string Text)? ParseBystanders(byte[]? p)
+    {
+        if (p is null || p.Length < 7) return null;
+        int len = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(5, 2));
+        if (p.Length != 7 + len) return null;
+        string text = System.Text.Encoding.ASCII.GetString(p, 7, len);
+        if (!HideNames(text, out var names) || names.Length != p[4]) return null;
+        return (System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(0, 4)), names.Length, text);
+    }
+
+    /// <summary>The conversation lane's text: "v1|cid|name;name" (no name = everybody is in the starter's picture).</summary>
+    public static string HideText(int cid, string names) => string.Create(CultureInfo.InvariantCulture, $"v1|{cid}|{names}");
+
+    public static bool TryParseHide(string? text, out int cid, out string[] names)
+    {
+        cid = 0; names = [];
+        var f = (text ?? "").Split('|');
+        return f.Length == 3 && f[0] == "v1" && int.TryParse(f[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out cid) && cid >= 0 && HideNames(f[2], out names);
+    }
+
+    /// <summary>The listener's call: the names, checked above, as one plain string.</summary>
+    public static string HideLua(byte starter, int cid, string[] names, bool selfOut = false) =>
+        string.Create(CultureInfo.InvariantCulture, $"if KCD2MP_W228Hide then KCD2MP_W228Hide({starter}, {cid}, \"{string.Join(';', names)}\", {(selfOut ? 1 : 0)}) end");
+
+    // ---------------------------------------------------------------- Phase 4: where the speakers stand (mp_w228_cam_pose)
+
+    public const int PoseMax = 4;
+
+    /// <summary>One speaker as the starter's dialogue shows him: the twin's place and heading under the speaker's own name ("Dude" =
+    /// the starter's own player).</summary>
+    public readonly record struct PoseRow(string Name, float X, float Y, float Z, float Yaw);
+
+    private static bool PoseNumber(string s, float lim, out float v)
+    {
+        v = 0;
+        if (s.Length == 0 || s.Length > 14) return false;
+        foreach (char c in s) if (!((c >= '0' && c <= '9') || c == '.' || c == '-')) return false;
+        return float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && float.IsFinite(v) && MathF.Abs(v) <= lim;
+    }
+
+    private static bool PoseRows(string text, out PoseRow[] rows)
+    {
+        rows = [];
+        if (text.Length == 0) return true;
+        var parts = text.Split(';');
+        if (parts.Length > PoseMax) return false;
+        var list = new List<PoseRow>(parts.Length);
+        foreach (string part in parts)
+        {
+            var f = part.Split(',');
+            if (f.Length != 5 || !HideNameOk(f[0])) return false;
+            foreach (var r in list) if (r.Name == f[0]) return false;
+            if (!PoseNumber(f[1], 1e6f, out float x) || !PoseNumber(f[2], 1e6f, out float y) || !PoseNumber(f[3], 1e5f, out float z) || !PoseNumber(f[4], 7f, out float yaw)) return false;
+            list.Add(new PoseRow(f[0], x, y, z, yaw));
+        }
+        rows = [.. list];
+        return true;
+    }
+
+    public static string PoseRowsText(PoseRow[] rows) =>
+        string.Join(';', rows.Select(r => string.Create(CultureInfo.InvariantCulture, $"{r.Name},{r.X:0.00},{r.Y:0.00},{r.Z:0.00},{r.Yaw:0.000}")));
+
+    /// <summary>The DLL's answer to op 94 cmd 12: [seq:u32][count:u8][len:u16][text "name,x,y,z,yaw;..."]; null = not such an answer.</summary>
+    public static (uint Seq, int Count, string Text)? ParsePoses(byte[]? p)
+    {
+        if (p is null || p.Length < 7) return null;
+        int len = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(5, 2));
+        if (p.Length != 7 + len) return null;
+        string text = System.Text.Encoding.ASCII.GetString(p, 7, len);
+        if (!PoseRows(text, out var rows) || rows.Length != p[4]) return null;
+        return (System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(0, 4)), rows.Length, PoseRowsText(rows));
+    }
+
+    /// <summary>The conversation lane's text: "v1|cid|name,x,y,z,yaw;..." (no row = no twin stands in the starter's game).</summary>
+    public static string PoseText(int cid, string rows) => string.Create(CultureInfo.InvariantCulture, $"v1|{cid}|{rows}");
+
+    public static bool TryParsePose(string? text, out int cid, out PoseRow[] rows)
+    {
+        cid = 0; rows = [];
+        var f = (text ?? "").Split('|');
+        return f.Length == 3 && f[0] == "v1" && int.TryParse(f[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out cid) && cid >= 0 && PoseRows(f[2], out rows);
+    }
+
+    /// <summary>The listener's call: the rows, every name and number checked above, written out again by this agent.</summary>
+    public static string PoseLua(byte starter, int cid, PoseRow[] rows) =>
+        string.Create(CultureInfo.InvariantCulture, $"if KCD2MP_W228Pose then KCD2MP_W228Pose({starter}, {cid}, \"{PoseRowsText(rows)}\") end");
+
     // ---------------------------------------------------------------- Phase 4: the conversation camera's measure (mp_w228_cam_probe)
 
     /// <summary>One row of the DLL's probe (op 94 cmd 10): the frame's rendered view on that machine's own clock (QPC ms).</summary>

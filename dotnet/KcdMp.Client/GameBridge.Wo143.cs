@@ -262,6 +262,7 @@ public partial class GameBridge
                     break;
                 case Protocol.ExtraKindOneShot:
                     Interlocked.Increment(ref _w143ShotsIn);
+                    if (r.Name == Wo228Rules.PlayerShotName) { await Wo228OnPartnerShotAsync(src, r); break; }   // WO-228: the partner's own dance, on his figure
                     if (!W141Active || !_w143Shots) { W164IdleRefused(!W141Active ? "not-active" : "oneshots-off"); break; }
                     if (Wo143Rules.Quiet(_w141Blocked.GetValueOrDefault(r.Name))) { Interlocked.Increment(ref _w143ShotsSkipped); W164IdleRefused("blocked-" + (_w141Blocked.GetValueOrDefault(r.Name) ?? "?").Replace(' ', '_')); break; }
                     var id = await _combat.Wo143OneShotAsync(r.Name, r.Fragment, r.Tags, r.AlignGuid, r.Flags);

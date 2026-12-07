@@ -77,6 +77,26 @@ inline void log_reset(LogPace& p) { p = LogPace{}; }
 // ---- one-shots (M4) ----------------------------------------------------------
 // The host sends a tracked NPC's one-shot at most once per kOneShotGapS (a dice
 // player's reactions, a guest's sips) and at most kOneShotPerSecond overall.
+// WO-228 Phase 5 mark 2 (mp_w228_dance): the local player's own fragments that are shown on his figure on the other screen -- the
+// dances a quest behaviour plays on the player (his partner's NPC plays its half through the tracked NPCs' one-shots). Such a row
+// travels as a one-shot named kPlayerShotName; kPlayerShotStop as its fragment ends it. The end is read from the player's FullBody
+// (kPlayerShotPollS), not before kPlayerShotGraceS (the request is caught before the fragment is installed), and with no read at all
+// the fragment's own end ends it (kPlayerShotBlindS: longer than any dance).
+constexpr char kPlayerShotName[] = "@player";
+constexpr char kPlayerShotStop[] = "-";
+constexpr double kPlayerShotPollS = 0.25, kPlayerShotGraceS = 2.0, kPlayerShotBlindS = 90.0;
+// The second way in: a dance seen on the player's own FullBody that no request announced (kPlayerShotWatchS between reads while
+// none is out); it takes the tags of the pair's last dance request if that was at most kPlayerShotTagsS ago.
+constexpr double kPlayerShotWatchS = 0.5, kPlayerShotTagsS = 8.0;
+inline bool player_shot_tags_fresh(double tagsAtS, double nowS) { return nowS >= tagsAtS && nowS - tagsAtS <= kPlayerShotTagsS; }
+inline bool player_shot(const char* frag) { return frag && std::strncmp(frag, "Party_Dancing", 13) == 0; }
+// what the 4 Hz read decides: 0 keep (still that fragment, in the grace, or blind and young), 1 over (tell the figure to stop)
+inline int player_shot_over(bool readOk, bool stillThatFragment, double sinceS) {
+    if (sinceS < kPlayerShotGraceS) return 0;
+    if (!readOk) return sinceS >= kPlayerShotBlindS ? 1 : 0;
+    return stillThatFragment ? 0 : 1;
+}
+
 constexpr double kOneShotGapS = 1.5;
 constexpr int    kOneShotPerSecond = 8;
 struct OneShotBudget { double windowAt = -1e9; int inWindow = 0; };

@@ -50,10 +50,13 @@
 #include "wo203_cam_rules.h"
 #include "wo208.h"
 #include "wo208_rules.h"
+#include "wo228.h"
 #include "wo163.h"
 #include "engine.h"
 #include "anchors.h"
 #include "respawn_actions.h"
+#include "npc_scan.h"
+#include "pe_exports.h"
 #include "fault_guard.h"
 #include "log.h"
 #include <windows.h>
@@ -61,6 +64,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
+#include <string>
 
 namespace kcdmp::wo203::cam {
 
@@ -265,6 +270,7 @@ void* view_by_id(uint32_t id) {
 // ---------------------------------------------------------------- the LISTENER's view
 
 constexpr int kRing = 48;
+std::atomic<int64_t> g_probeUntil{0};   // WO-228 Phase 4: the measure is read until this time (set by op 94 cmd 10)
 
 enum class St : uint8_t { Off = 0, On, Yielded };
 
@@ -279,6 +285,13 @@ struct View {
     Pose directPose{};
     float anchor[3]{}, yaw = 0;
     bool haveAnchor = false;
+    bool onCopy = true;                         // WO-228 Phase 4: framed on the copy (else on the starter's anchor)
+    uint32_t worldFrames = 0, copyFlips = 0, cutsEarly = 0;
+    int64_t cutFloor = 0;                       // WO-228 Phase 4: the newest cut shown on arrival
+    // WO-228 Phase 4, the measure only (mp_w228_cam_probe): one cut from its arrival to the frame that drew it
+    int64_t cutWaitT = 0, cutWaitArrMs = 0, cutPlayedMs = 0, cutPlayedT = 0, cutPlayedArrMs = 0, cutPlayedDt = 0, lastTickMs = 0;
+    uint32_t cutWaitTicks = 0, cutPlayedTicks = 0, cutLogs = 0;
+    bool cutPlayedEarly = false;
     Pose last{};
     bool haveLast = false;
     // counts
@@ -330,6 +343,8 @@ bool set_view_fov(void* view, float fov) {
     return wr(params, kParamsFov, fov);
 }
 
+void head_left(bool ownViewBack);   // WO-228 mark 3 (below)
+
 // Every step guarded on its own: one that faults does not stop the next (the player's camera first).
 void restore(uint8_t why, bool putBack) {
     if (g_v.st == St::Off) return;
@@ -356,6 +371,11 @@ void restore(uint8_t why, bool putBack) {
          g_v.rbPosMax, g_v.rbDegMax, g_v.rbFovMax);
     std::snprintf(g_v.lastWhy, sizeof g_v.lastWhy, "%s", why_name(why));
     g_lastWhyCode = why;
+    {   // WO-228 mark 3: is the player's own view the active one again (put back here, or already)? Another view active = a scene's own.
+        uint32_t act = kNoView;
+        fault::guarded(g_restoreSite, [&] { act = active_view(); });
+        head_left(back || act == g_v.prevViewId || act == ours);
+    }
     g_trace.until = now_ms() + 3000;
     AcquireSRWLockExclusive(&g_ringLock);
     g_v.st = St::Off;
@@ -451,7 +471,10 @@ bool add_sample(const Sample& x) {
     bool kept = false;
     if (g_v.n > 0 && x.tMs <= g_v.s[g_v.n - 1].tMs) ++g_v.samplesLate;   // out of order or repeated: dropped
     else {
-        if (x.cut) ++g_v.cuts;
+        if (x.cut) {
+            ++g_v.cuts;
+            if (now <= g_probeUntil.load(std::memory_order_relaxed)) { g_v.cutWaitT = x.tMs; g_v.cutWaitArrMs = now; g_v.cutWaitTicks = 0; }
+        }
         if (g_v.n == kRing) { std::memmove(&g_v.s[0], &g_v.s[1], sizeof(Sample) * (kRing - 1)); --g_v.n; }
         g_v.s[g_v.n++] = x;
         kept = true;
@@ -471,6 +494,17 @@ void tick_view() {
     if (g_v.st == St::Off) return;
     const double t0 = now_us();
     const int64_t now = now_ms();
+    const int64_t tickDt = g_v.lastTickMs ? now - g_v.lastTickMs : 0;
+    g_v.lastTickMs = now;
+    if (g_v.cutPlayedMs) {
+        // the measure: this tick is one frame after the tick that played the cut -- the frame between them drew it
+        if (++g_v.cutLogs <= 40)
+            logf("W228-CUTPLAY cut t=%lld arrived=%lld played=%lld tick_after_arrival=%u wait_ms=%lld frame_before_ms=%lld early=%d drawn_by_ms=%lld",
+                 static_cast<long long>(g_v.cutPlayedT), static_cast<long long>(g_v.cutPlayedArrMs), static_cast<long long>(g_v.cutPlayedMs),
+                 g_v.cutPlayedTicks, static_cast<long long>(g_v.cutPlayedMs - g_v.cutPlayedArrMs), static_cast<long long>(g_v.cutPlayedDt),
+                 g_v.cutPlayedEarly ? 1 : 0, static_cast<long long>(tickDt));
+        g_v.cutPlayedMs = 0;
+    }
     // the view and the entity still exist (a load may have destroyed both: nothing cached is touched before this check)
     if (view_by_id(g_v.viewId) != g_v.view || !engine::entity_by_id(g_v.camEid)) { restore(kWhyLost, true); return; }
     const uint32_t act = active_view();
@@ -512,8 +546,19 @@ void tick_view() {
     bool haveSa = false;
     if (g_v.direct) { rel = g_v.directPose; how = Play::Hold; }
     else {
-        const int64_t playT = now - wo203cam::kDelayMs;
         AcquireSRWLockExclusive(&g_ringLock);
+        const int64_t cf0 = g_v.cutFloor;
+        const int64_t playT = kcdmp::wo228::on(kcdmp::wo228::kBitCam) ? wo203cam::play_time(now, g_v.s, g_v.n, &g_v.cutFloor)
+                                                                       : now - wo203cam::kDelayMs;   // WO-228 Phase 4: a cut at once
+        if (g_v.cutFloor != cf0) ++g_v.cutsEarly;
+        if (g_v.cutWaitT) {   // the measure: the first tick whose play-out time has reached the cut
+            ++g_v.cutWaitTicks;
+            if (playT >= g_v.cutWaitT) {
+                g_v.cutPlayedMs = now; g_v.cutPlayedT = g_v.cutWaitT; g_v.cutPlayedArrMs = g_v.cutWaitArrMs; g_v.cutPlayedTicks = g_v.cutWaitTicks;
+                g_v.cutPlayedDt = tickDt; g_v.cutPlayedEarly = g_v.cutFloor != cf0;
+                g_v.cutWaitT = 0;
+            }
+        }
         how = wo203cam::play(g_v.s, g_v.n, playT, &rel);
         trim(playT);
         if (g_v.n > 0) { std::memcpy(sa, g_v.s[0].anchor, sizeof sa); haveSa = true; }   // the starter's anchor of the shot being played
@@ -531,14 +576,28 @@ void tick_view() {
                 g_v.haveAnchor = true;
             }
             if (g_v.haveAnchor) {
-                // B.3: the copy stands elsewhere than the starter's anchor did -- logged, and the shot still frames the copy
+                // WO-228 Phase 4 (mp_w228_cam): framed on the copy only while it stands where the starter's anchor stood
+                bool onCopy = true;
+                if (haveSa && kcdmp::wo228::on(kcdmp::wo228::kBitCam)) {
+                    const float off = wo203cam::dist(sa, g_v.anchor), turn = wo203cam::yaw_diff_deg(sa[3], g_v.yaw);
+                    onCopy = wo203cam::frame_on_copy(g_v.onCopy, off, turn);
+                    if (onCopy != g_v.onCopy) {
+                        ++g_v.copyFlips;
+                        if (g_v.copyFlips <= 40)
+                            logf("W228-CAMFRAME %s: the copy of the anchor %.2f m and %.1f deg from the starter's (copy at %.2f %.2f %.2f, the starter's at %.2f %.2f %.2f)",
+                                 onCopy ? "on the copy again" : "on the starter's anchor", off, turn, g_v.anchor[0], g_v.anchor[1], g_v.anchor[2], sa[0], sa[1], sa[2]);
+                    }
+                    g_v.onCopy = onCopy;
+                }
+                // B.3: the copy stands elsewhere than the starter's anchor did -- logged
                 if (haveSa && wo203cam::dist(sa, g_v.anchor) > wo203cam::kFrameOffsetMetres && now - g_v.lastOffsetLogMs > 5000) {
                     g_v.lastOffsetLogMs = now;
                     ++g_v.frameOffsetLogs;
-                    logf("WO203B-FRAME offset %.2f m: the copy of the anchor at %.2f %.2f %.2f, the starter's at %.2f %.2f %.2f -- framed on the copy",
-                         wo203cam::dist(sa, g_v.anchor), g_v.anchor[0], g_v.anchor[1], g_v.anchor[2], sa[0], sa[1], sa[2]);
+                    logf("WO203B-FRAME offset %.2f m: the copy of the anchor at %.2f %.2f %.2f, the starter's at %.2f %.2f %.2f -- framed on the %s",
+                         wo203cam::dist(sa, g_v.anchor), g_v.anchor[0], g_v.anchor[1], g_v.anchor[2], sa[0], sa[1], sa[2], onCopy ? "copy" : "starter's anchor");
                 }
-                w = wo203cam::world(rel, g_v.anchor, g_v.yaw);   // the copy gone a moment: its last transform
+                if (onCopy) w = wo203cam::world(rel, g_v.anchor, g_v.yaw);   // the copy gone a moment: its last transform
+                else { w = wo203cam::world(rel, sa, sa[3]); ++g_v.worldFrames; }
             } else if (haveSa) {
                 w = wo203cam::world(rel, sa, sa[3]);              // no copy here: where the starter's anchor stood
             }
@@ -700,12 +759,136 @@ constexpr int64_t kProbeEveryMs = 50, kProbeArmMs = 2000;
 ProbeRow g_pr[kProbeRing];
 int g_prN = 0;
 SRWLOCK g_prLock = SRWLOCK_INIT;
-std::atomic<int64_t> g_probeUntil{0};
 std::atomic<uint32_t> c_probeRows{0}, c_probeDropped{0};
 Pose g_probePrev{};
 bool g_probeHavePrev = false;
 uint8_t g_probePrevRole = 0;
 int64_t g_probeLastMs = 0;
+
+// WO-228 Phase 4 (measure only): who this game has standing around its camera, and each body's entity bit word (CEntity +0x08:
+// bit 0 active, bit 4 hidden -- what the script's IsHidden reads). The game's dialogue takes bystanders, and the speakers' own
+// bodies behind their twins, out of the starter's picture without that hidden bit; the two games' lines show which bit it is.
+// Every 2 s while the probe is read; the walk is the leash recorder's (read-only, this thread).
+struct ProbeVis { std::string s; int n = 0; };
+int64_t g_probeVisMs = 0;
+
+void probe_vis_visit(void* e, const char* name, float x, float y, float z, bool, void* ctx) {
+    auto* c = static_cast<ProbeVis*>(ctx);
+    if (!e || !name || c->n >= 80) return;
+    uint32_t bits = 0;
+    if (!rd(e, 0x08, &bits)) return;   // a guarded read: a fault here must not skip the walk's own release
+    char b[160];
+    std::snprintf(b, sizeof b, "%s%.60s=%08X@%.1f,%.1f,%.1f", c->n ? ";" : "", name, bits, x, y, z);
+    c->s += b;
+    ++c->n;
+}
+
+void probe_vis(const float* p, uint8_t role, int64_t now) {
+    if (now - g_probeVisMs < 2000) return;
+    g_probeVisMs = now;
+    ProbeVis c;
+    const npcscan::Anchor a{p[0], p[1], p[2]};
+    uint32_t walked = 0;
+    uint8_t refuse = 0;
+    if (!npcscan::for_each_in_radius(&a, 1, 45.f, &probe_vis_visit, &c, &walked, &refuse)) {
+        logf("W228-VIS r=%c t=%lld refused=%u", role == 1 ? 'S' : 'L', static_cast<long long>(now), refuse);
+        return;
+    }
+    size_t part = 0;
+    for (size_t i = 0; i == 0 || i < c.s.size(); i += 3000, ++part)
+        logf("W228-VIS r=%c t=%lld n=%d part=%zu cam=%.2f,%.2f,%.2f %s", role == 1 ? 'S' : 'L', static_cast<long long>(now), c.n, part, p[0], p[1], p[2],
+             c.s.substr(i, 3000).c_str());
+}
+
+// WO-228 Phase 4 (mp_w228_cam_hide): the people this game's own dialogue took out of its picture -- the starter's list for his
+// listeners. Walked four times a second on this thread, only while this game samples its conversation's camera for a partner AND
+// its agent asked within the last 2 s (op 94 cmd 11: the switch off = no ask = no walk). A read of each entity's bit word; the walk
+// is the leash recorder's (npcscan::for_each_in_radius, read-only). The text is served to the pipe's thread under its own lock.
+constexpr int64_t kBysEveryMs = 250, kBysArmMs = 2000;
+constexpr float kBysRadius = 45.f;
+constexpr float kTwinRadius = 150.f;   // a speaker's twin is listed from farther off: a talk begun 52 m apart had one twin at a time within 45 m
+std::atomic<int64_t> g_bysUntil{0};
+std::atomic<uint32_t> c_bysWalks{0}, c_bysChanges{0}, c_bysFaults{0};
+SRWLOCK g_bysLock = SRWLOCK_INIT;
+char g_bysText[1600] = {};
+uint32_t g_bysSeq = 0;
+int g_bysCount = 0;
+char g_poseText[480] = {};   // WO-228 (mp_w228_cam_pose): the twins' places and headings, by the same walk, under the same lock
+uint32_t g_poseSeq = 0;
+int g_poseCount = 0;
+int64_t g_bysLastMs = 0;
+bool g_bysOff = false;   // a fault in the walk: off for the session (the camera's own sampling is untouched)
+
+struct BysWalk {
+    char inv[48][wo203cam::kHideNameMax + 1];
+    char tw[8][wo203cam::kHideNameMax + 12];
+    float twPose[8][4];
+    int nInv = 0, nTw = 0;
+    float cx = 0, cy = 0;   // the camera, for the bystanders' own radius
+};
+
+void bys_visit(void* e, const char* name, float x, float y, float, bool isHorse, void* ctx) {
+    auto* w = static_cast<BysWalk*>(ctx);
+    if (!e || !name || isHorse) return;
+    if (std::strncmp(name, wo203cam::kTwinPrefix, sizeof wo203cam::kTwinPrefix - 1) == 0) {
+        if (w->nTw < 8 && std::strlen(name) < sizeof w->tw[0]) {
+            float* p = w->twPose[w->nTw];
+            p[0] = p[1] = p[2] = p[3] = std::numeric_limits<float>::quiet_NaN();
+            npcscan::read_entity(e, &p[0], &p[1], &p[2], &p[3]);   // a guarded read of the twin's own place and heading
+            std::strcpy(w->tw[w->nTw++], name);
+        }
+        return;
+    }
+    if ((x - w->cx) * (x - w->cx) + (y - w->cy) * (y - w->cy) > kBysRadius * kBysRadius) return;   // a bystander: within 45 m of the camera
+    uint32_t bits = 0;
+    if (!rd(e, 0x08, &bits)) return;   // a guarded read: a fault here must not skip the walk's own release
+    if (!(bits & wo203cam::kEntInvisibleBit) || w->nInv >= 48 || !(wo203cam::hide_name_ok(name) || wo203cam::figure_name_ok(name))) return;
+    std::strcpy(w->inv[w->nInv++], name);
+}
+
+void bys_tick() {
+    const int64_t now = now_ms();
+    if (now - g_bysLastMs < kBysEveryMs) return;
+    g_bysLastMs = now;
+    float m[12]{}, fov = 0;
+    if (!read_camera(m, &fov)) return;
+    static BysWalk w;   // this thread only
+    w.nInv = w.nTw = 0;
+    w.cx = m[3]; w.cy = m[7];
+    const npcscan::Anchor a{m[3], m[7], m[11]};
+    uint32_t walked = 0;
+    uint8_t refuse = 0;
+    if (!npcscan::for_each_in_radius(&a, 1, kTwinRadius, &bys_visit, &w, &walked, &refuse)) return;
+    const char* inv[48];
+    const char* tw[8];
+    for (int i = 0; i < w.nInv; ++i) inv[i] = w.inv[i];
+    for (int i = 0; i < w.nTw; ++i) tw[i] = w.tw[i];
+    char text[sizeof g_bysText];
+    const int n = wo203cam::bystanders(inv, w.nInv, tw, w.nTw, text, sizeof text);
+    char poses[sizeof g_poseText];
+    const int np = wo203cam::twin_poses(tw, w.twPose, w.nTw, poses, sizeof poses);
+    c_bysWalks.fetch_add(1, std::memory_order_relaxed);
+    bool changed = false, posesChanged = false;
+    AcquireSRWLockExclusive(&g_bysLock);
+    if (std::strcmp(text, g_bysText) != 0) { std::strcpy(g_bysText, text); g_bysCount = n; ++g_bysSeq; changed = true; }
+    if (std::strcmp(poses, g_poseText) != 0) { std::strcpy(g_poseText, poses); g_poseCount = np; ++g_poseSeq; posesChanged = true; }
+    ReleaseSRWLockExclusive(&g_bysLock);
+    if (posesChanged) {
+        static uint32_t s_poseLogs = 0;
+        if (s_poseLogs++ < 12) logf("W228-POSE this game's dialogue shows %d speaker(s) as twins: %.300s", np, poses);
+    }
+    if (changed) {
+        const uint32_t k = c_bysChanges.fetch_add(1, std::memory_order_relaxed);
+        if (k < 12) logf("W228-HIDE this game's dialogue has %d bystander(s) out of its picture (within %.0f m of its camera; %d twin(s) of speakers): %.300s", n, kBysRadius, w.nTw, text);
+    }
+}
+
+void bys_clear() {
+    AcquireSRWLockExclusive(&g_bysLock);
+    if (g_bysText[0]) { g_bysText[0] = 0; g_bysCount = 0; ++g_bysSeq; }
+    if (g_poseText[0]) { g_poseText[0] = 0; g_poseCount = 0; ++g_poseSeq; }
+    ReleaseSRWLockExclusive(&g_bysLock);
+}
 
 void probe_frame() {
     const int64_t now = now_ms();
@@ -719,6 +902,7 @@ void probe_frame() {
     g_probePrev = cam;
     g_probeHavePrev = true;
     g_probePrevRole = role;
+    probe_vis(cam.p, role, now);
     if (!jump && now - g_probeLastMs < kProbeEveryMs) return;
     g_probeLastMs = now;
     ProbeRow r{};
@@ -744,6 +928,151 @@ void probe_frame() {
     c_probeRows.fetch_add(1, std::memory_order_relaxed);
 }
 
+// ---------------------------------------------------------------- WO-228 mark 3: the listener's own head (mp_w228_head_keep)
+// See wo203_cam_rules.h (head_decide). Every engine call here is made on the game's main thread, from this area's tick -- where
+// the view's entity is placed --, under the fault guard: GetPlayerActor (EntityModule's own export, a getter) and the body's
+// "first-person view" method (it writes two bytes of the body and sets the body's "FirstPersonView" tag: the game's own camera
+// code calls it from this thread at a change of view). No lock of the engine's is taken by either on this thread's behalf that
+// its own caller would not take.
+struct Head {
+    bool tried = false, ok = false;
+    void** instSlot = nullptr;
+    void* getPlayer = nullptr;
+    uintptr_t lo = 0, hi = 0;          // EntityModule's image
+    void* okFn = nullptr;              // the method, once its first bytes were checked
+    void* badFn = nullptr;             // a slot that failed the check (logged once)
+    bool flipped = false, ownBack = true, wasListening = false;
+    int64_t nextMs = 0, overMs = 0;
+    uint32_t shows = 0, backs = 0, tries = 0, refused = 0, faults = 0, gaveUp = 0, left = 0;
+    const char* why = "not tried";
+} g_head;
+KCDMP_FAULT_CALL(g_headSite, "wo203_cam::head");
+
+bool head_resolve() {
+    if (g_head.ok) return true;
+    if (g_head.tried) return false;
+    g_head.tried = true;
+    HMODULE em = GetModuleHandleA("EntityModule.dll");
+    if (!em) { g_head.why = "EntityModule.dll not loaded"; }
+    else {
+        const std::vector<ExportEntry> ex = module_exports(em);
+        g_head.instSlot = static_cast<void**>(find_export(ex, "?m_Instance@C_EntityModule@entitymodule@wh@@"));
+        g_head.getPlayer = find_export(ex, "?GetPlayerActor@C_EntityModule@entitymodule@wh@@");
+        const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(em);
+        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(reinterpret_cast<const char*>(em) + dos->e_lfanew);
+        g_head.lo = reinterpret_cast<uintptr_t>(em);
+        g_head.hi = g_head.lo + nt->OptionalHeader.SizeOfImage;
+        if (!g_head.instSlot || !g_head.getPlayer) g_head.why = "EntityModule exports no player getter";
+        else { g_head.ok = true; g_head.why = "ok"; }
+    }
+    if (!g_head.ok) logf("W228-HEAD not resolved -- %s; the listener's own head is left to the game's switch", g_head.why);
+    return g_head.ok;
+}
+
+// this game's own player body, and its first-person method if the slot holds this build's
+bool head_body(void** body, void** fn) {
+    void* inst = nullptr;
+    if (!rd(g_head.instSlot, 0, &inst) || !inst) return false;
+    void* b = nullptr;
+    void* const getter = g_head.getPlayer;
+    if (!fault::guarded(g_headSite, [&] { b = reinterpret_cast<void* (*)(void*)>(getter)(inst); }) || !b) return false;
+    void* f = vslot(b, wo203cam::kHeadSlot * 8);
+    if (!f) return false;
+    if (f != g_head.okFn) {
+        const uintptr_t a = reinterpret_cast<uintptr_t>(f);
+        uint8_t bytes[wo203cam::kHeadPrologueLen]{};
+        const bool inside = a >= g_head.lo && a + sizeof bytes <= g_head.hi;
+        const bool read = inside && fault::guarded(g_readSite, [&] { std::memcpy(bytes, reinterpret_cast<const void*>(a), sizeof bytes); });
+        if (!read || !wo203cam::head_prologue_ok(bytes)) {
+            if (f != g_head.badFn) {
+                g_head.badFn = f;
+                ++g_head.refused;
+                logf("W228-HEAD refused: the body's slot %zu holds %s -- nothing is called (the listener's own head is left to the game's switch)",
+                     wo203cam::kHeadSlot, !inside ? "an address outside EntityModule.dll" : "a function that does not begin as this build's first-person method");
+            }
+            return false;
+        }
+        g_head.okFn = f;
+    }
+    *body = b;
+    *fn = f;
+    return true;
+}
+
+bool head_call(void* body, void* fn, bool firstPerson) {
+    uint8_t arg = 0;
+    rd(body, static_cast<ptrdiff_t>(wo203cam::kHeadArgOff), &arg);
+    const bool second = arg != 0;
+    const bool ok = fault::guarded(g_headSite, [&] { reinterpret_cast<void (*)(void*, bool, bool)>(fn)(body, firstPerson, second); });
+    if (!ok) ++g_head.faults;
+    return ok;
+}
+
+// restore() tells it how the listen ended: whether the player's own view is the active one again
+void head_left(bool ownViewBack) {
+    if (!g_head.flipped) return;
+    g_head.ownBack = ownViewBack;
+    g_head.overMs = now_ms();
+    g_head.nextMs = 0;
+    g_head.tries = 0;
+}
+
+void head_tick() {
+    const bool listening = g_v.st == St::On;
+    if (!listening && !g_head.flipped) { g_head.wasListening = false; return; }
+    if (g_v.st == St::Yielded) return;   // a scene of the game's own has the camera: the body is the game's until our view is back or over
+    const int64_t now = now_ms();
+    if (now < g_head.nextMs) return;
+    g_head.nextMs = now + wo203cam::kHeadEveryMs;
+    const bool on = kcdmp::wo228::on(kcdmp::wo228::kBitHead);
+    if (listening && !on && !g_head.flipped) return;
+    if (!head_resolve()) { g_head.flipped = false; return; }
+    void* body = nullptr; void* fn = nullptr;
+    if (!head_body(&body, &fn)) { if (!listening) { g_head.flipped = false; } return; }
+    uint8_t fp = 0;
+    if (!rd(body, static_cast<ptrdiff_t>(wo203cam::kHeadFpOff), &fp)) return;
+    if (listening && !g_head.wasListening) { g_head.wasListening = true; g_head.left = 0; }
+    switch (wo203cam::head_decide(on, listening, g_head.flipped, g_head.ownBack, fp != 0, now - g_head.overMs)) {
+        case wo203cam::HeadAct::Show: {
+            if (!head_call(body, fn, false)) { logf("W228-HEAD the first-person method FAULTED -- left alone"); break; }
+            uint8_t after = 1;
+            rd(body, static_cast<ptrdiff_t>(wo203cam::kHeadFpOff), &after);
+            g_head.flipped = true;
+            ++g_head.shows;
+            ++g_head.left;
+            if (g_head.left <= 3 || g_head.left % 50 == 0)
+                logf("W228-HEAD listening: this player's own body was in its first-person state (no head) -- told \"not first person\" the game's own way; "
+                     "reads %u after [n=%u this listen, %u in all]", after, g_head.left, g_head.shows);
+            break;
+        }
+        case wo203cam::HeadAct::Back: {
+            ++g_head.tries;
+            if (!head_call(body, fn, true)) { g_head.flipped = false; logf("W228-HEAD the first-person method FAULTED on the way back -- left alone"); break; }
+            uint8_t after = 0;
+            rd(body, static_cast<ptrdiff_t>(wo203cam::kHeadFpOff), &after);
+            if (after) {
+                g_head.flipped = false;
+                ++g_head.backs;
+                logf("W228-HEAD listen over: this player's own body is in its first-person state again (%lld ms after the listen, call %u)",
+                     static_cast<long long>(now - g_head.overMs), g_head.tries);
+            }
+            break;
+        }
+        case wo203cam::HeadAct::Done:
+            g_head.flipped = false;
+            logf("W228-HEAD listen over: %s", g_head.ownBack ? "the body is in its first-person state again by the game's own doing"
+                                                               : "a scene of the game's own has the camera -- the body's state is the game's to set");
+            break;
+        case wo203cam::HeadAct::GiveUp:
+            g_head.flipped = false;
+            ++g_head.gaveUp;
+            logf("W228-HEAD listen over: after %u calls in %lld ms the game keeps the head shown (its own switch wh_pl_ShowHead is on) -- left so",
+                 g_head.tries, static_cast<long long>(now - g_head.overMs));
+            break;
+        case wo203cam::HeadAct::None: break;
+    }
+}
+
 void tick() {
     fault::guarded_silent([] { trace_frame(); });
     if (g_v.st != St::Off) {
@@ -758,10 +1087,20 @@ void tick() {
         const bool ok = fault::guarded(g_callSite, [] { tick_sampler(); });
         if (!ok) { g_s.armed = false; logf("WO203B-CAMPOLL sampler FAULTED -- disarmed"); }
     }
+    if (g_bysUntil.load(std::memory_order_relaxed) && !g_bysOff) {
+        if (!g_s.armed || now_ms() > g_bysUntil.load(std::memory_order_relaxed)) { g_bysUntil.store(0); bys_clear(); }   // no conversation of this game's, or nobody asks
+        else if (!fault::guarded(g_callSite, [] { bys_tick(); })) {
+            g_bysOff = true;
+            c_bysFaults.fetch_add(1);
+            bys_clear();
+            logf("W228-HIDE the bystanders' walk FAULTED -- off for this session (the listener's picture keeps everybody)");
+        }
+    }
     if (g_probeUntil.load(std::memory_order_relaxed) && !fault::guarded(g_callSite, [] { probe_frame(); })) {
         g_probeUntil.store(0);   // a fault in the measure: the measure is off until it is asked for again
         logf("W228-CAM probe FAULTED -- off");
     }
+    if (g_v.st != St::Off || g_head.flipped) fault::guarded_silent([] { head_tick(); });   // WO-228 mark 3: every engine call inside is guarded on its own too
 }
 
 // ---------------------------------------------------------------- pipe ops
@@ -787,13 +1126,13 @@ int view_status(char* out, int n) {
                          "resolve=%s view=%s%s anchor=%u view_id=%u prev=%u active=%u n=%d frames=%u interp=%u snap=%u extrap=%u hold=%u samples=%u "
                          "late=%u age_ms mean=%.0f max=%lld over_delay=%u cuts=%u yields=%u resumes=%u frame_offsets=%u cost_us=%.1f/%.1f readback n=%u over=%u max_m=%.4f max_deg=%.3f max_fov=%.4f "
                          "enters=%u leaves=%u refused=%u faults=%u late_first=%u last_why=%s | sampler=%s "
-                         "frames=%u queued=%u cuts=%u in_head=%u no_anchor=%u dropped=%u polled=%u cost_us=%.1f/%.1f",
+                         "frames=%u queued=%u cuts=%u in_head=%u no_anchor=%u dropped=%u polled=%u cost_us=%.1f/%.1f | w228 framed_on_starter=%u copy_flips=%u cuts_on_arrival=%u",
                          g_eng.why, st, g_v.direct ? "(direct)" : "", g_v.anchorEid, g_v.viewId, g_v.prevViewId,
                          g_eng.ok ? active_view() : kNoView, g_v.n, g_v.frames, g_v.playN[1], g_v.playN[2], g_v.playN[3], g_v.playN[4], g_v.samplesIn,
                          g_v.samplesLate, g_v.samplesIn ? g_v.ageSum / g_v.samplesIn : 0.0, static_cast<long long>(g_v.ageMax), g_v.ageOverDelay, g_v.cuts, g_v.yields, g_v.resumes, g_v.frameOffsetLogs, mean, g_v.maxUs, g_v.rbN, g_v.rbOver, g_v.rbPosMax, g_v.rbDegMax,
                          g_v.rbFovMax, c_enters.load(), c_leaves.load(), c_refused.load(),
                          c_faults.load(), c_lateFirst.load(), g_v.lastWhy, g_s.armed ? "armed" : "off", g_s.frames, g_s.queued, g_s.cuts, g_s.inHead, g_s.noAnchor,
-                         g_s.dropped, g_s.polled, smean, g_s.maxUs);
+                         g_s.dropped, g_s.polled, smean, g_s.maxUs, g_v.worldFrames, g_v.copyFlips, g_v.cutsEarly);
 }
 
 uint8_t op_view(uint8_t, const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t* outLen) {
@@ -882,6 +1221,40 @@ uint8_t op_view(uint8_t, const uint8_t* body, size_t len, uint8_t* out, size_t c
             put(out, &o, c_enters.load());
             put(out, &o, c_leaves.load());
             put(out, &o, g_v.frames);
+            *outLen = o;
+            return wo163::kROk;
+        }
+        case 11: {   // WO-228 (mp_w228_cam_hide): the bystanders this game's dialogue took out of its picture (and the ask that keeps the
+                     // walk going): [seq:u32][count:u8][len:u16][text "name;name"]. Its own lock: served on the pipe's reader thread.
+            if (cap < 7) return wo163::kRFailed;
+            g_bysUntil.store(now_ms() + kBysArmMs, std::memory_order_relaxed);
+            size_t o = 0;
+            AcquireSRWLockShared(&g_bysLock);
+            size_t n = std::strlen(g_bysText);
+            if (n > cap - 7) n = 0;   // never a cut name: an over-long list is the empty one
+            put(out, &o, g_bysSeq);
+            put(out, &o, static_cast<uint8_t>(n ? g_bysCount : 0));
+            put(out, &o, static_cast<uint16_t>(n));
+            std::memcpy(out + o, g_bysText, n);
+            o += n;
+            ReleaseSRWLockShared(&g_bysLock);
+            *outLen = o;
+            return wo163::kROk;
+        }
+        case 12: {   // WO-228 (mp_w228_cam_pose): where this game's dialogue shows its speakers (the twins), and the ask that keeps the
+                     // walk going: [seq:u32][count:u8][len:u16][text "name,x,y,z,yaw;..."]. The bystanders' lock; the pipe's reader thread.
+            if (cap < 7) return wo163::kRFailed;
+            g_bysUntil.store(now_ms() + kBysArmMs, std::memory_order_relaxed);
+            size_t o = 0;
+            AcquireSRWLockShared(&g_bysLock);
+            size_t n = std::strlen(g_poseText);
+            if (n > cap - 7) n = 0;
+            put(out, &o, g_poseSeq);
+            put(out, &o, static_cast<uint8_t>(n ? g_poseCount : 0));
+            put(out, &o, static_cast<uint16_t>(n));
+            std::memcpy(out + o, g_poseText, n);
+            o += n;
+            ReleaseSRWLockShared(&g_bysLock);
             *outLen = o;
             return wo163::kROk;
         }
@@ -1010,7 +1383,7 @@ int status(char* out, int n) { return view_status(out, n); }
 
 // Op 94 cmd 2 (samples) on the pipe's reader thread; every other command goes to the main thread as before.
 bool op_view_off_main(uint8_t op, const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t* outLen, uint8_t* reason) {
-    if (len < 2 || (body[1] != 2 && body[1] != 10)) return false;   // samples in; WO-228: the probe's rows out
+    if (len < 2 || (body[1] != 2 && body[1] != 10 && body[1] != 11 && body[1] != 12)) return false;   // samples in; WO-228: the probe's rows and the bystanders' list out
     *reason = op_view(op, body, len, out, cap, outLen);
     return true;
 }

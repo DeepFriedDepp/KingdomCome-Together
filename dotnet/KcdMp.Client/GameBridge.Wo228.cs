@@ -57,8 +57,63 @@ public partial class GameBridge
     private Task Wo228TellModAsync() =>
         ExecLuaAsync($"if KCD2MP_W228Cfg then KCD2MP_W228Cfg(\"{string.Join(',', W228Switch.Names.Select(n => n + "=" + (W228On(n) ? "on" : "off")))}\") end");
 
+    // Phase 5 mark 5 (mp_w228_voice): lines whose body was given the dialogue's speech mode before it voiced them (GameBridge.Wo210Dialogue.cs)
+    private long _w228VoiceModes;
+
+    // Phase 5 mark 4 (mp_w228_body_watch): the field's "killed wolf disappeared" left no line in either log. A dead copy's body is
+    // looked for by name (the dead-lay sweep's check op: a read) every ten seconds for ten minutes; one no longer here is told once.
+    private readonly ConcurrentDictionary<string, long> _w228BodySeen = new(StringComparer.Ordinal);   // dead copy -> its last look (-1: told gone)
+    private long _w228BodyWatches, _w228BodiesGone;
+
+    private async Task Wo228BodyWatchAsync(string npc, long diedAt, long now)
+    {
+        bool had = _w228BodySeen.TryGetValue(npc, out long last);
+        if (!Wo228Rules.BodyWatchDue(W228On("w228_body_watch"), now - diedAt, had && last >= 0 ? now - last : null, had && last < 0)) return;
+        var nb = System.Text.Encoding.ASCII.GetBytes(npc);
+        if (nb.Length == 0 || nb.Length > 63) return;
+        var a = new byte[5 + nb.Length];   // by name: the body this game has under that name now, whatever its entity id
+        a[4] = (byte)nb.Length; nb.CopyTo(a, 5);
+        var r = await _combat.Wo163Async(Protocol.Wo195OpCheck, a);
+        if (r is not { } x) return;   // no answer: nothing is known
+        Interlocked.Increment(ref _w228BodyWatches);
+        if (x.Ok || x.Reason != 2) { _w228BodySeen[npc] = now; return; }   // 2: no entity of that name
+        _w228BodySeen[npc] = -1;
+        long n = Interlocked.Increment(ref _w228BodiesGone);
+        if (n <= 40)
+            Console.WriteLine(FormattableString.Invariant(
+                $"W228-BODY npc={npc} is no longer in this game {(now - diedAt) / 1000.0:F0} s after its death was applied here (no body of that name: this game took it away) [n={n}]"));
+    }
+
+    // ---------------------------------------------------------------- Phase 5 mark 2: the partner's dance (mp_w228_dance)
+
+    private int _w228DanceIn, _w228DancePlayed, _w228DanceRefused, _w228DanceStops;
+
+    /// <summary>
+    /// The partner's own dance (a quest behaviour's fragment on his player, sent by his DLL as a one-shot named "@player"): his figure
+    /// here plays it where it stands -- his partner's copy plays its half through its own one-shot. "-" ends it.
+    /// </summary>
+    private async Task Wo228OnPartnerShotAsync(byte src, ExtraRow r)
+    {
+        Interlocked.Increment(ref _w228DanceIn);
+        string? what = Wo228Rules.PlayerShot(r.Fragment, W228On("w228_dance") && W141Active && _w143Minigames);
+        if (what is null) return;
+        string avatar = Wo141Rules.AvatarName(src);
+        if (what == "stop")
+        {
+            bool ok = false;
+            try { ok = await _combat.Wo143StopAsync(avatar); } catch { }
+            Interlocked.Increment(ref _w228DanceStops);
+            Console.WriteLine($"MP-W228 dance: player {src}'s dance is over -- his figure's fragment stops ({(ok ? "stopped" : "nothing to stop")})");
+            return;
+        }
+        int? id = null;
+        try { id = await _combat.Wo143OneShotAsync(avatar, r.Fragment, r.Tags, 0, 0); } catch { }
+        if (id is >= 0) Interlocked.Increment(ref _w228DancePlayed); else Interlocked.Increment(ref _w228DanceRefused);
+        Console.WriteLine($"MP-W228 dance: player {src} dances -- his figure plays '{r.Fragment}' tags '{r.Tags}' where it stands (request {id?.ToString(CultureInfo.InvariantCulture) ?? "no answer"})");
+    }
+
     private string Wo228StatsLine() => FormattableString.Invariant(
-        $"MP-W228-STATS {string.Join(' ', W228Switch.Names.Select(n => $"{n}={(W228On(n) ? "on" : "off")}"))} | listens={_w228Listens} listen_s={_w228ListenMsTotal / 1000} listen_retries={_w228ListenRetries} listen_placed={_w228ListenPlaced} listen_waited_scene={_w228ListenWaitedScene} listen_rejoins={_w228ListenRejoins} host_runs_told={_w228HostRuns} carried_tells={_w228CarriedTells} empty_outfits={_w228EmptyOutfits} cp_stale={Interlocked.Read(ref _w228CpStale)} cp_settled={Interlocked.Read(ref _w228CpSettled)} cp_dropped={Interlocked.Read(ref _w228CpDropped)} enqueue_records_found={_w228EnqueuedFound} clock_always={_w228ClockAlways} partner_by_clock={_w228PartnerByClock} apply_owed={_w228OwedNoted} apply_again={_w228OwedTries} apply_taken_late={_w228OwedTaken} apply_given_up={_w228OwedGivenUp} apply_moved_on={_w228OwedMovedOn} apply_open={_w228Owed.Count}seats_left={_w228SeatsLeft} seats_refused={_w228SeatsRefused} nudges_skipped={_w228NudgesSkipped} jumps_waited={_w228JumpsWaited} hold_lines={_w228HoldLines} scene_ends={_w228Ends} second_ends_dropped={_w228EndDupes} finishes={_w228Finishes} finish_refused={_w228FinishRefused} finish_waits={_w228FinishWaits} plays_owed={_w228PlaysOwed} cam_rows={_w228CamRows} cam_lines={_w228CamLines} cam_heads={_w228CamHeads} henry_repairs={_w228HenryRepairs} clock_asks={_w228ClockAsks} clock_answers={_w228ClockAnswers} clock_forward={_w228ClockForward} clock_back={_w228ClockBack} cards_waiting={_w228CardsWaiting} cards_freed={_w228CardsFreed} black_lifts={_w228BlackLifts} holds={_w228Holds} hold_s={_w228HoldMsTotal / 1000.0:F0} placed={_w228Placed} trespass_exempt={_w228TrespassExempt} host_stages_in={_w228StagesIn} host_stages_out={_w228StagesOut} held={(_w228Held ? 1 : 0)} other_character={(_w228Stretch ? 1 : 0)} | {Wo228JoinStats()}");
+        $"MP-W228-STATS {string.Join(' ', W228Switch.Names.Select(n => $"{n}={(W228On(n) ? "on" : "off")}"))} | listens={_w228Listens} listen_s={_w228ListenMsTotal / 1000} listen_retries={_w228ListenRetries} listen_placed={_w228ListenPlaced} listen_waited_scene={_w228ListenWaitedScene} listen_rejoins={_w228ListenRejoins} host_runs_told={_w228HostRuns} carried_tells={_w228CarriedTells} empty_outfits={_w228EmptyOutfits} cp_stale={Interlocked.Read(ref _w228CpStale)} cp_settled={Interlocked.Read(ref _w228CpSettled)} cp_dropped={Interlocked.Read(ref _w228CpDropped)} enqueue_records_found={_w228EnqueuedFound} clock_always={_w228ClockAlways} partner_by_clock={_w228PartnerByClock} apply_owed={_w228OwedNoted} apply_again={_w228OwedTries} apply_taken_late={_w228OwedTaken} apply_given_up={_w228OwedGivenUp} apply_moved_on={_w228OwedMovedOn} apply_open={_w228Owed.Count}seats_left={_w228SeatsLeft} seats_refused={_w228SeatsRefused} nudges_skipped={_w228NudgesSkipped} jumps_waited={_w228JumpsWaited} hold_lines={_w228HoldLines} scene_ends={_w228Ends} second_ends_dropped={_w228EndDupes} finishes={_w228Finishes} finish_refused={_w228FinishRefused} finish_waits={_w228FinishWaits} plays_owed={_w228PlaysOwed} cam_rows={_w228CamRows} cam_lines={_w228CamLines} cam_heads={_w228CamHeads} henry_repairs={_w228HenryRepairs} clock_asks={_w228ClockAsks} clock_answers={_w228ClockAnswers} clock_forward={_w228ClockForward} clock_back={_w228ClockBack} cards_waiting={_w228CardsWaiting} cards_freed={_w228CardsFreed} black_lifts={_w228BlackLifts} holds={_w228Holds} hold_s={_w228HoldMsTotal / 1000.0:F0} placed={_w228Placed} trespass_exempt={_w228TrespassExempt} host_stages_in={_w228StagesIn} host_stages_out={_w228StagesOut} held={(_w228Held ? 1 : 0)} other_character={(_w228Stretch ? 1 : 0)} dance_in={_w228DanceIn} dance_played={_w228DancePlayed} dance_refused={_w228DanceRefused} dance_stops={_w228DanceStops} voice_modes={Interlocked.Read(ref _w228VoiceModes)} bodies_watched={Interlocked.Read(ref _w228BodyWatches)} bodies_gone={Interlocked.Read(ref _w228BodiesGone)} | {Wo228JoinStats()}");
 
     /// <summary>The 4 Hz session tick: the native word every 2 s, the scene tick every second, the status and the stats every 30 s.</summary>
     private void Wo228Tick(long n)
@@ -97,6 +152,9 @@ public partial class GameBridge
                 return;
             case "w228_heads":   // Phase 4: the probe's head rows
                 Wo228OnHeads(arg ?? "");
+                return;
+            case "w228_dof":   // Phase 4: this game's depth of field changed while a partner listens
+                Wo228OnDofEvent(arg ?? "");
                 return;
             case "w228_test":
                 if (!W228Test) { Console.WriteLine("MP-W228 test refused: KCDMP_TEST_W228 is not set (the bench only)"); return; }
@@ -401,6 +459,7 @@ public partial class GameBridge
     // ================================================================ Phase 4: the camera's measure (mp_w228_cam_probe, off by default)
 
     private int _w228ProbeRun;
+    private long _w228LaneArrivalMs;   // when the conversation lane's current frame came off the link (this machine's clock)
     private long _w228CamRows, _w228CamLines, _w228CamHeads;
 
     /// <summary>Who this machine's conversation is, for the probe's lines: (role, "starter:cid", the names whose heads are read).</summary>
@@ -463,9 +522,189 @@ public partial class GameBridge
         Console.WriteLine($"W228-CAMLINE r={role} cid={starter}:{cid} t={QpcMs() - ageMs} speaker={speaker} dur_ms={durMs}");
     }
 
+    // ================================================================ Phase 4: the conversation's depth of field (mp_w228_cam_dof)
+    // The game's dialogue sets the engine's "user" depth of field for each of its shots; a listener's game runs no dialogue of its
+    // own, so his picture of the same shot was sharp where the starter's was blurred. The starter's game is asked for its values
+    // five times a second while a partner listens (the mod answers with one event when a value changed, and every 2 s); they go to
+    // the listeners on the conversation lane, and each listener's mod sets them for as long as he listens.
+
+    private int _w228DofRun;
+    private long _w228DofOut, _w228DofIn, _w228DofBad;
+
+    private async Task Wo228DofLoopAsync()
+    {
+        try
+        {
+            while (W228On("w228_cam_dof"))
+            {
+                int? cid = null;
+                lock (_w3cLock) if (_w3cTalk is { } t && t.Listeners.Count > 0) cid = t.Cid;
+                if (cid is null) { await Task.Delay(400); continue; }
+                await ExecLuaAsync(string.Create(CultureInfo.InvariantCulture, $"if KCD2MP_W228DofRead then KCD2MP_W228DofRead({cid.Value}) end"));
+                await Task.Delay(200);
+            }
+        }
+        catch (Exception ex) { Console.WriteLine($"W228-DOF loop ended: {ex.GetType().Name}: {ex.Message}"); }
+        finally { Volatile.Write(ref _w228DofRun, 0); }
+    }
+
+    /// <summary>The starter: the mod's event with this game's values, on to every listener of that conversation.</summary>
+    private void Wo228OnDofEvent(string arg)
+    {
+        if (Wo228Rules.DofText(arg) is not { } text || !Wo228Rules.TryParseDof(text, out int cid, out _, out _, out _, out _, out _))
+        {
+            if (Interlocked.Increment(ref _w228DofBad) <= 3) Console.WriteLine($"W228-DOF event refused: '{arg}'");
+            return;
+        }
+        byte[] to;
+        lock (_w3cLock) to = _w3cTalk is { } t && t.Cid == cid ? [.. t.Listeners] : [];
+        if (to.Length == 0 || !W228On("w228_cam_dof")) return;
+        foreach (byte p in to) _ = Wo203SendConvAsync(p, Protocol.ConvDof, text);
+        if (Interlocked.Increment(ref _w228DofOut) <= 6) Console.WriteLine($"W228-DOF conversation {cid}: this game's depth of field to {to.Length} listener(s): {text}");
+    }
+
+    /// <summary>The listener: the starter's values, set by the mod while this player listens to that conversation.</summary>
+    private void Wo228OnDofFrame(byte src, string text)
+    {
+        if (!Wo228Rules.TryParseDof(text, out int cid, out int active, out float focus, out float range, out float blur, out float blend)) { Interlocked.Increment(ref _w228DofBad); return; }
+        bool mine;
+        lock (_w3cLock) mine = _w3cListen is { Listening: true } l && l.Starter == src && l.Cid == cid;
+        if (!mine || !W228On("w228_cam_dof")) return;
+        if (Interlocked.Increment(ref _w228DofIn) <= 6) Console.WriteLine($"W228-DOF listening to {src}:{cid}: the starter's depth of field {text}");
+        _ = ExecLuaAsync(Wo228Rules.DofLua(src, cid, active, focus, range, blur, blend));
+    }
+
+    // ================================================================ Phase 4: the bystanders (mp_w228_cam_hide)
+    // The game's dialogue takes the people standing around a conversation out of the starter's picture (the entity's own invisible
+    // state; they stay in the world). A listener's game runs no dialogue and showed them all. The starter's DLL lists them (op 94
+    // cmd 11, asked four times a second while a partner listens -- no ask, no walk); a changed list, and every 2 s the same one,
+    // goes to the listeners on the conversation lane; each listener's mod stops drawing them for as long as he listens.
+
+    private int _w228HideRun;
+    private long _w228HideOut, _w228HideIn, _w228HideBad;
+    private string _w228HideLast = "";
+
+    private async Task Wo228HideLoopAsync()
+    {
+        try
+        {
+            int lastCid = -1;
+            string lastText = "";
+            byte[] lastTo = [];
+            long sentAt = 0;
+            while (W228On("w228_cam_hide"))
+            {
+                int? cid = null;
+                byte[] to = [];
+                lock (_w3cLock) if (_w3cTalk is { } t && t.Listeners.Count > 0) { cid = t.Cid; to = [.. t.Listeners]; }
+                if (cid is null) { lastCid = -1; await Task.Delay(400); continue; }
+                var r = await W3cNativeAsync(Protocol.Wo203OpConvView, [11]);
+                if (r is { Ok: true } x)
+                {
+                    if (Wo228Rules.ParseBystanders(x.Payload) is { } b)
+                    {
+                        long now = Environment.TickCount64;
+                        bool fresh = cid.Value != lastCid || b.Text != lastText || !to.AsSpan().SequenceEqual(lastTo);
+                        if (fresh || now - sentAt >= 2000)
+                        {
+                            string text = Wo228Rules.HideText(cid.Value, b.Text);
+                            foreach (byte p in to) _ = Wo203SendConvAsync(p, Protocol.ConvHide, text);
+                            if (fresh && (b.Count > 0 || lastText.Length > 0) && Interlocked.Increment(ref _w228HideOut) <= 10)
+                                Console.WriteLine($"W228-HIDE conversation {cid}: {b.Count} bystander(s) out of this game's picture, told to {to.Length} listener(s): {b.Text}");
+                            lastCid = cid.Value; lastText = b.Text; lastTo = to; sentAt = now;
+                        }
+                    }
+                    else if (Interlocked.Increment(ref _w228HideBad) <= 3) Console.WriteLine($"W228-HIDE the DLL's list refused ({x.Payload.Length} bytes)");
+                }
+                await Task.Delay(250);
+            }
+        }
+        catch (Exception ex) { Console.WriteLine($"W228-HIDE loop ended: {ex.GetType().Name}: {ex.Message}"); }
+        finally { Volatile.Write(ref _w228HideRun, 0); }
+    }
+
+    /// <summary>The listener: the starter's list, to the mod while this player listens to that conversation.</summary>
+    private void Wo228OnHideFrame(byte src, string text)
+    {
+        if (!Wo228Rules.TryParseHide(text, out int cid, out string[] names)) { Interlocked.Increment(ref _w228HideBad); return; }
+        bool mine;
+        lock (_w3cLock) mine = _w3cListen is { Listening: true } l && l.Starter == src && l.Cid == cid;
+        if (!mine || !W228On("w228_cam_hide")) return;
+        string key = $"{src}:{text}";
+        // mp_w228_cam_self: this player's own figure among them = his own body is out of the starter's picture
+        string[] others = Wo228Rules.HideWithoutSelf(names, _myGhostId, out bool self);
+        bool selfOut = self && W228On("w228_cam_self");
+        if (key != Interlocked.Exchange(ref _w228HideLast, key) && Interlocked.Increment(ref _w228HideIn) <= 10)
+            Console.WriteLine($"W228-HIDE listening to {src}:{cid}: {others.Length} bystander(s) out of the starter's picture: {string.Join(';', others)}" +
+                              (self ? $" -- and this player's own figure (his own body is {(selfOut ? "not drawn here either" : "left drawn: mp_w228_cam_self is off")})" : ""));
+        _ = ExecLuaAsync(Wo228Rules.HideLua(src, cid, others, selfOut));
+    }
+
+    // ---------------------------------------------------------------- Phase 4: where the speakers stand (mp_w228_cam_pose)
+    private int _w228PoseRun;
+    private long _w228PoseOut, _w228PoseIn, _w228PoseBad;
+    private string _w228PoseLast = "";
+
+    /// <summary>The starter: four times a second, while a partner listens to this game's conversation, the DLL's list of its
+    /// dialogue's twins (the ask also keeps the DLL's walk going); a changed list, and every 2 s the same one, goes to the listeners.</summary>
+    private async Task Wo228PoseLoopAsync()
+    {
+        try
+        {
+            int lastCid = -1;
+            string lastText = "";
+            byte[] lastTo = [];
+            long sentAt = 0;
+            while (W228On("w228_cam_pose"))
+            {
+                int? cid = null;
+                byte[] to = [];
+                lock (_w3cLock) if (_w3cTalk is { } t && t.Listeners.Count > 0) { cid = t.Cid; to = [.. t.Listeners]; }
+                if (cid is null) { lastCid = -1; await Task.Delay(400); continue; }
+                var r = await W3cNativeAsync(Protocol.Wo203OpConvView, [12]);
+                if (r is { Ok: true } x)
+                {
+                    if (Wo228Rules.ParsePoses(x.Payload) is { } b)
+                    {
+                        long now = Environment.TickCount64;
+                        bool fresh = cid.Value != lastCid || b.Text != lastText || !to.AsSpan().SequenceEqual(lastTo);
+                        if (fresh || now - sentAt >= 2000)
+                        {
+                            string text = Wo228Rules.PoseText(cid.Value, b.Text);
+                            foreach (byte p in to) _ = Wo203SendConvAsync(p, Protocol.ConvPose, text);
+                            if (fresh && (b.Count > 0 || lastText.Length > 0) && Interlocked.Increment(ref _w228PoseOut) <= 10)
+                                Console.WriteLine($"W228-POSE conversation {cid}: this game's dialogue shows {b.Count} speaker(s) as twins, told to {to.Length} listener(s): {b.Text}");
+                            lastCid = cid.Value; lastText = b.Text; lastTo = to; sentAt = now;
+                        }
+                    }
+                    else if (Interlocked.Increment(ref _w228PoseBad) <= 3) Console.WriteLine($"W228-POSE the DLL's list refused ({x.Payload.Length} bytes)");
+                }
+                await Task.Delay(250);
+            }
+        }
+        catch (Exception ex) { Console.WriteLine($"W228-POSE loop ended: {ex.GetType().Name}: {ex.Message}"); }
+        finally { Volatile.Write(ref _w228PoseRun, 0); }
+    }
+
+    /// <summary>The listener: the starter's rows, to the mod while this player listens to that conversation.</summary>
+    private void Wo228OnPoseFrame(byte src, string text)
+    {
+        if (!Wo228Rules.TryParsePose(text, out int cid, out var rows)) { Interlocked.Increment(ref _w228PoseBad); return; }
+        bool mine;
+        lock (_w3cLock) mine = _w3cListen is { Listening: true } l && l.Starter == src && l.Cid == cid;
+        if (!mine || !W228On("w228_cam_pose")) return;
+        string key = $"{src}:{text}";
+        if (key != Interlocked.Exchange(ref _w228PoseLast, key) && Interlocked.Increment(ref _w228PoseIn) <= 10)
+            Console.WriteLine($"W228-POSE listening to {src}:{cid}: {rows.Length} speaker(s) as the starter's dialogue shows them: {Wo228Rules.PoseRowsText(rows)}");
+        _ = ExecLuaAsync(Wo228Rules.PoseLua(src, cid, rows));
+    }
+
     private async Task Wo228SceneTickAsync()
     {
+        if (W228On("w228_cam_hide") && Interlocked.CompareExchange(ref _w228HideRun, 1, 0) == 0) _ = Task.Run(Wo228HideLoopAsync);
+        if (W228On("w228_cam_pose") && Interlocked.CompareExchange(ref _w228PoseRun, 1, 0) == 0) _ = Task.Run(Wo228PoseLoopAsync);
         if (W228On("w228_cam_probe") && Interlocked.CompareExchange(ref _w228ProbeRun, 1, 0) == 0) _ = Task.Run(Wo228CamProbeLoopAsync);
+        if (W228On("w228_cam_dof") && Interlocked.CompareExchange(ref _w228DofRun, 1, 0) == 0) _ = Task.Run(Wo228DofLoopAsync);
         if (Interlocked.CompareExchange(ref _w228Busy, 1, 0) != 0) return;
         try
         {

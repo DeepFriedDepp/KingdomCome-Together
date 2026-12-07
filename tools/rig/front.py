@@ -44,6 +44,15 @@ def front(rec, matches, log=print, settle_s=1.5):
         if in_front(rec['pid']): break
         U.SwitchToThisWindow(h, True)
         time.sleep(0.6)
+    if not in_front(rec['pid']):
+        # WO-228 (runs p2a-j-talks-h, p2a-j-press-h2): the window manager refused a long-running scenario process every request for
+        # a whole run (the other copy's window kept the front; no key was sent, ten conversations without a line). Windows grants
+        # the request to a newly started process: the same request, for the same window of the rig's own copy, from a fresh process.
+        import subprocess, sys
+        try: subprocess.run([sys.executable, '-c', 'import ctypes; ctypes.windll.user32.SetForegroundWindow(%d)' % h], timeout=20)
+        except Exception as ex: log('front: the fresh process failed: %s' % ex)
+        time.sleep(0.6)
+        if in_front(rec['pid']): log('front: copy pid %d brought to the front by a fresh process' % rec['pid'])
     ok = in_front(rec['pid'])
     log('front: copy pid %d %s' % (rec['pid'], 'in front' if ok else 'NOT in front (refused by the window manager)'))
     time.sleep(settle_s)
