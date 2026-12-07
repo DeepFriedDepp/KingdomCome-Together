@@ -60,3 +60,21 @@ command in `tools/Test-WO154GameSynthetic.lua` E1 **(not run here)**.
 * **Not live yet:** neither part has been through a two-player session with a DLC quest. The live check: host and
   joiner both with the DLC active, start Mysteria Ecclesiae's way in (or a Horse Racing quest) on either side; the
   journal of the other must follow, and the agent's log shows the change sent, not `dlc`.
+
+## 4. Facial animations in conversations (the launcher, this fork only)
+
+**Why faces were still.** The Modding Tools build ships no `Data\Facials`. At start it looks for the facial pak of the
+audio language, finds none, falls back to English and logs `Facial pak can't be opened 'data/facials/facials_english.pak'`;
+no face moves while people talk **(observed)**. The retail install has `Data\Facials\Facials_<language>-partN.pak`
+(about 5.6 GB for one language) **(observed)**. `docs/KNOWN-ISSUES.md` left this to the player.
+
+**What changed.** Settings has an "Original KCD2 folder" field (BROWSE, or FIND: the `KingdomComeDeliverance2` folder in
+the same Steam library) and, when the Modding Tools install has no facial data, a LINK FACIAL DATA button. After a
+confirmation it creates `<Modding Tools>\Data\Facials` as a directory junction to the original game's folder: nothing is
+copied, no administrator rights, and it follows the original game's updates. REMOVE LINK removes the junction only; a real
+folder is never removed or linked over (`KCDMP_launcher/Models/FacialData.cs`, `RetailGamePath` in `settings.json`).
+With the folder linked by hand the same way, faces move in conversations **(observed)**; the launcher's button itself
+**(not live)**.
+
+**The rule.** This is a written exception to `AGENTS.md` rule 2 for this fork: on the player's click only, never automatic.
+Tests: `FacialDataTests` (the link and its removal run on Windows only) **(unit, not run here)**.

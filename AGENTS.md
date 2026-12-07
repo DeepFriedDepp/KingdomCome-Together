@@ -17,6 +17,10 @@ Warhorse Studios or PLAION. Its code is GPL-3.0-only with the additional terms i
 2. **Nothing outside the mod's own install is copied, moved or altered.** The mod writes only its own files: its install folder, its
    own log and settings files, and its mod folder inside the game. It never changes the game's own files, the player's other mods,
    system settings, the registry outside its own uninstall entry, or anything else on the player's PC.
+   **One exception in this fork:** the launcher's Settings can link the original game's `Data\Facials` into the Modding Tools
+   install (a directory junction, `KCDMP_launcher/Models/FacialData.cs`), so faces move in conversations. Only on the player's
+   click after a confirmation, never automatic; nothing is copied or changed in either game; REMOVE LINK removes the junction
+   only (a real folder is refused). Do not widen this exception.
 
 3. **Save safety is absolute.** The mod must never damage, overwrite or delete a player's save. A joiner's save game never takes the
    host's world into it. Tests run on copies of saves in a throwaway slot; a real save slot is never written. A change that could
