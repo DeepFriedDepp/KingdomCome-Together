@@ -20,7 +20,7 @@ public static class W228Switch
     public const string EnvVar = "KCDMP_TEST_W228_OFF";
 
     /// <summary>The native word's bits (wo228.h), in order.</summary>
-    public static readonly string[] NativeNames = ["w228_scene_close", "w228_talk_open", "w228_keep_henry", "w228_blow_guard", "w228_cam", "w228_dance", "w228_ai_window", "w228_head_keep", "w228_freeze_hold", "w228_tree_quiet"];
+    public static readonly string[] NativeNames = ["w228_scene_close", "w228_talk_open", "w228_keep_henry", "w228_blow_guard", "w228_cam", "w228_dance", "w228_ai_window", "w228_head_keep", "w228_freeze_hold", "w228_tree_quiet", "w228_talk_keep"];
 
     /// <summary>The agent's own. Phase 1: the watchdog goes by the host's word; a scene the joiner only watches; text cards and faders
     /// that move the host; no trespass for a held or just-placed player. Phase 2: the rejoin. Phase 3: conversations. Phase 4: the

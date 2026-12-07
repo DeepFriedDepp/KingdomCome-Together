@@ -43,7 +43,8 @@ std::unordered_map<std::string, Held> g_byName;   // lower-case name; main threa
 std::unordered_map<uint32_t, std::string> g_byEid;
 std::atomic<uint32_t> c_set{0}, c_renewed{0}, c_released{0}, c_lapsed{0};
 std::atomic<uint32_t> c_lane[static_cast<int>(Lane::Count)]{};
-const char* const kLaneNames[] = {"owner", "rows", "seat"};
+const char* const kLaneNames[] = {"owner", "rows", "seat", "brain_freeze", "order"};
+static_assert(sizeof(kLaneNames) / sizeof(*kLaneNames) == static_cast<size_t>(Lane::Count), "a name for every lane");
 
 std::string lower(const char* s) {
     std::string o(s ? s : "");
@@ -100,9 +101,9 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
 }
 
 int status(char* out, int n) {
-    return std::snprintf(out, static_cast<size_t>(n), "held_now=%zu set=%u renewed=%u released=%u lapsed=%u own_schedule_requests_refused=%u stood_down: %s=%u %s=%u %s=%u",
+    return std::snprintf(out, static_cast<size_t>(n), "held_now=%zu set=%u renewed=%u released=%u lapsed=%u own_schedule_requests_refused=%u stood_down: %s=%u %s=%u %s=%u %s=%u %s=%u",
                          g_byName.size(), c_set.load(), c_renewed.load(), c_released.load(), c_lapsed.load(), c_refusedReq.load(), kLaneNames[0], c_lane[0].load(),
-                         kLaneNames[1], c_lane[1].load(), kLaneNames[2], c_lane[2].load());
+                         kLaneNames[1], c_lane[1].load(), kLaneNames[2], c_lane[2].load(), kLaneNames[3], c_lane[3].load(), kLaneNames[4], c_lane[4].load());
 }
 
 const bool kReg = wo203::reg_op(kOpTalk, &op) && wo221::add_status("talk_hold", &status);

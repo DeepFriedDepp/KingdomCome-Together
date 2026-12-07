@@ -38494,6 +38494,7 @@ do
         w228_ai_window = "stability: (joiner) the mod freezes and wakes a person's copy only while the game's own AI update is not running",
         w228_freeze_hold = "stability: (joiner) a person's copy that carried out an order of the host's keeps its own decisions blocked until it is really frozen again",
         w228_tree_quiet = "stability: (joiner) while a person's copy carries out an order of the host's, none of its own behaviour is run -- not only its day plan",
+        w228_talk_keep = "conversations: (joiner) a person's copy you are talking to is not frozen again or given an order of the host's in the middle of it",
         w228_animal_lay = "bodies: (joiner) a dead animal left on its feet is laid down like a dead person (its lying is measured at an animal's height)",
         w228_body_watch = "bodies: (joiner) a dead person or animal whose body leaves this game within ten minutes of its death is written to the log (W228-BODY)",
         w228_voice = "conversations: (listener) the voices of a conversation you joined -- your partner's Henry too -- sound as a conversation's, not as a passer-by's",

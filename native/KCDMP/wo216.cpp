@@ -22,6 +22,8 @@
 #include "wo217.h"
 #include "wo226.h"
 #include "carry_out.h"
+#include "talk_hold.h"
+#include "wo228.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -228,6 +230,7 @@ struct BBody {
 };
 std::unordered_map<uint32_t, BBody> g_bodies;           // main thread
 std::unordered_map<std::string, double> g_exempt;       // name -> until (s)
+std::atomic<uint32_t> c_talkKept{0};                       // WO-228: census samples that left a copy in a conversation awake
 std::unordered_map<uint32_t, std::string> g_ordered;     // WO-225 Phase 2: copies awake for the host's order (eid -> name)
 std::unordered_map<uint32_t, double> g_orderEnded;       // WO-225 Phase 2: eid -> when its order ended (the leak check)
 std::vector<std::string> g_resumeQ, g_resetQ;            // WO-225 Phase 2: wh_ai_ResumeNPC / wh_ai_NPCStateResetElement <name> Stance
@@ -373,7 +376,16 @@ bool census_visit(void* e, void* ctx) {
     const bool bound = npcdrive::is_bound_eid(eid);
     // PR11 30 (0.65 merge): a copy in this player's local duel fights with its own brain -- exempt while the duel lasts
     const bool ordered = g_ordered.count(eid) != 0;   // WO-225 Phase 2: awake for the host's order -- counted apart
-    const bool ex = exempt(b.name, c->now) || wo208::pr11_in_duel(eid) || ordered;
+    bool ex = exempt(b.name, c->now) || wo208::pr11_in_duel(eid) || ordered;
+    // WO-228 (mp_w228_talk_keep): a copy in a conversation here was woken for it a moment ago. The script's 120 s for a woken copy
+    // come some frames AFTER the wake, and a census sample between the two froze the copy again under the talk's ask (6 of the 10
+    // joiner talks that were "not taken" on this WO's bench: the pause 40-80 ms after the talk's word). The DLL's own word for the
+    // conversation is told with the ask, before the wake: a copy it holds is left awake, counted with the exempt ones.
+    if (!ex && wo216rules::breach(st) && wo228::on(wo228::kBitTalkKeep) && talkhold::holds(eid, talkhold::Lane::Brain)) {
+        ex = true;
+        const uint32_t k = c_talkKept.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (k <= 40 || k % 100 == 0) logf("WO216-BRAINS npc=%s runs in a conversation here before its exemption came -- left awake (not suspended again) [n=%u]", b.name.c_str(), k);
+    }
     if (bound) ++c->bound;
     bool nearMe = false;   // within 150 m of this player (the bodies a player here could see)
     if (c->havePlayer) {
@@ -941,6 +953,13 @@ void order_freeze(uint32_t eid, const char* name) {
     if (b.name.empty() && name) b.name = name;
     if (!b.name.empty() && engine::entity_by_id(eid)) { g_pauseQ.push_back(eid); b.pauseAt = now; c_oFreezes.fetch_add(1, std::memory_order_relaxed); }
 }
+void order_drop(uint32_t eid) {
+    if (!eid) return;
+    g_ordered.erase(eid);
+    g_orderEnded.erase(eid);
+    g_pauseQ.erase(std::remove(g_pauseQ.begin(), g_pauseQ.end(), eid), g_pauseQ.end());   // a freeze's pause not given yet is taken back
+}
+uint32_t talk_kept() { return c_talkKept.load(std::memory_order_relaxed); }
 bool pause_given(uint32_t eid) {
     const auto it = g_bodies.find(eid);
     return it == g_bodies.end() || it->second.pausedByUs;

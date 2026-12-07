@@ -45,6 +45,10 @@ void order_freeze(uint32_t eid, const char* name);
 // WO-228 (mp_w228_freeze_hold): order_freeze only QUEUES the pause (b_actions gives it on B's next tick). True once it has been
 // given -- or when B does not know the body.
 bool pause_given(uint32_t eid);
+// WO-228 (mp_w228_talk_keep): a conversation here has taken the copy -- its order is given up with no pause (one queued and not yet
+// given is taken back); talk_kept: census samples that left a copy in a conversation awake before its exemption came.
+void order_drop(uint32_t eid);
+uint32_t talk_kept();
 bool release_hidden_holder(uint64_t objGuid, uint32_t exceptEid);
 uint32_t ordered_without_order();
 

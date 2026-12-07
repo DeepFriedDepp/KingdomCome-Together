@@ -39,7 +39,8 @@ constexpr uint32_t kBitAiWindow = 1u << 6;    // the mod's own freeze and wake c
 constexpr uint32_t kBitHead = 1u << 7;        // Phase 5 mark 3: (listener) this player's own body keeps its head in the starter's shots (wo203_cam.cpp head_tick)
 constexpr uint32_t kBitFreezeHold = 1u << 8;  // a frozen copy keeps its guards (decisions blocked, schedule skipped, requests refused) until its pause has been given (carry_out.cpp)
 constexpr uint32_t kBitTreeQuiet = 1u << 9;   // none of a woken copy's behaviour-tree subbrains is updated in its running state: its trees are never resumed, so never torn down (wo226_sched.cpp)
-constexpr uint32_t kBitsAll = (1u << 10) - 1;
+constexpr uint32_t kBitTalkKeep = 1u << 10;  // a copy in a conversation here is the conversation's: not frozen again by the census, given no order, its order's guards taken off (wo216.cpp, carry_out.cpp)
+constexpr uint32_t kBitsAll = (1u << 11) - 1;
 constexpr uint32_t kBitsDefault = kBitsAll;
 
 uint8_t role();

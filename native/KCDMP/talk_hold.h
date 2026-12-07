@@ -25,7 +25,11 @@ constexpr uint8_t kOpTalk = 194;
 constexpr uint8_t kHeld = 1, kReleased = 2, kNotHeld = 3, kOff = 4;
 constexpr double kLapseS = 45.0;   // the agent renews every 15 s while the conversation runs
 
-enum class Lane { Owner, Rows, Seat, Count };
+// WO-228 (mp_w228_talk_keep): two more lanes read the word. Brain: wo216's census does not freeze the copy again (the script's
+// 120 s for a woken copy come some frames after the wake; a census sample in between froze it under the talk's ask). Order:
+// carry_out gives it no order of the host's and takes an order's guards off it (an order blocks its decisions, holds its
+// dialogue part back and ends in a freeze).
+enum class Lane { Owner, Rows, Seat, Brain, Order, Count };
 
 // Any thread (the engine asks for NPC-state changes on its AI workers): is this request the own schedule's of a copy held for a
 // conversation? `npcWuid` is the asking NPC's id, `requester` the request's own name (a brain's: "/(NPC)<name>/(Base-SUBB)

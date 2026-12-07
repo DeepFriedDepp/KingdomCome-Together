@@ -25,6 +25,7 @@
 #include "wo187.h"
 #include "wo208.h"
 #include "wo208_rules.h"
+#include "talk_hold.h"
 #include "hits.h"
 #include "engine.h"
 #include "npc_drive.h"
@@ -355,6 +356,50 @@ void end_order(uint32_t eid, std::unordered_map<uint32_t, Order>::iterator it, d
     auto cu = g_coolUntil.find(eid);
     if (cu == g_coolUntil.end() || cu->second < now + 2.0) g_coolUntil[eid] = now + 2.0;   // a timeout's longer hold stays
     g_orders.erase(it);
+}
+
+// ---- WO-228 (mp_w228_talk_keep): a copy in a conversation here is the conversation's ----------------------------------------------
+// The joiner's talk wakes the copy's whole brain: the game's own dialogue needs its dialogue part updated, its decisions its own,
+// and no pause under it. An order of the host's does the three opposite things -- it blocks the copy's decisions, holds its
+// behaviour parts back (the dialogue one among them, since mp_w228_tree_quiet) and ends in a freeze -- and up to here the order
+// rules did not read the conversation's word: on this WO's bench an order woke and froze the copy 0.1-0.8 s after the talk's ask in
+// 2 of the 10 joiner talks that were "not taken" (started the game's forced way instead: no choices shown, the partner not told).
+// Here: a copy the conversation holds is given no order; an order on it is given up WITHOUT a freeze (its guards off, a pause still
+// queued taken back); a frozen copy's kept guards go at once. When the conversation ends the rules above see the copy as any other.
+std::atomic<uint32_t> c_talkSkipped{0}, c_talkOrders{0}, c_talkHeld{0};
+bool talk_takes(uint32_t eid, double now) {
+    if (!wo228::on(wo228::kBitTalkKeep) || !talkhold::holds(eid, talkhold::Lane::Order)) return false;
+    auto give_up = [&](std::unordered_map<uint32_t, Order>& m, const char* kind) {
+        const auto it = m.find(eid);
+        if (it == m.end()) return;
+        Order& o = it->second;
+        held_take(eid, o);                           // a freeze's kept guards pass to the order, and go with it below
+        const bool wasAwake = o.woken;
+        if (o.woken) { slot_remove(o.wuid); o.woken = false; }
+        o.ctxOn = o.ctxOn || o.ctxWrote != 0;
+        contexts(eid, o, false);
+        wo216::order_drop(eid);
+        const uint32_t k = c_talkOrders.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (k <= 40 || k % 50 == 0) logf("W228-TALK npc=%s is in a conversation here: its %s order (%s) is given up, no freeze -- its guards are off, the conversation has its brain [n=%u]",
+                                         o.name.c_str(), kind, wasAwake ? "awake" : step_name(o.step), k);
+        m.erase(it);
+        g_coolUntil[eid] = std::max(g_coolUntil[eid], now + 2.0);
+    };
+    give_up(g_orders, "seat");
+    give_up(g_work, "work");
+    if (const auto h = g_held.find(eid); h != g_held.end()) {   // frozen a moment ago, its guards still kept: off now
+        Held& hd = h->second;
+        if (hd.slot) slot_remove(hd.wuid);
+        if (hd.ctxWrote)
+            if (void* soul = hits::soul_of_eid(eid))
+                for (int i = 0; i < kBlockN; ++i) if (hd.ctxWrote & (1u << i)) sctx::set_soul_context_quiet(soul, kBlock[i].name, false);
+        const uint32_t k = c_talkHeld.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (k <= 40 || k % 50 == 0) logf("W228-TALK npc=%s is in a conversation here %.0f ms after its freeze: the guards kept for the freeze are off now [n=%u]", hd.name.c_str(), (now - hd.at) * 1000.0, k);
+        wo216::order_drop(eid);
+        g_held.erase(h);
+    }
+    c_talkSkipped.fetch_add(1, std::memory_order_relaxed);
+    return true;
 }
 
 } // namespace
@@ -786,6 +831,7 @@ void tick(double now) {
         const char* nm = engine::entity_name(e);
         if (!nm || !*nm || std::strncmp(nm, "kcd2mp_", 7) == 0) continue;
         if (!g_probe.empty() && g_probe.count(eid)) continue;   // held by the research probe
+        if (talk_takes(eid, now)) continue;   // WO-228: in a conversation here -- no order, an order on it given up
         int hostStance = 0; uint64_t hostObj = 0;
         const bool hostSeat = wo141::desired_seat(nm, &hostStance, &hostObj) && hostStance > 0 && hostObj != 0;
         int ownSt = 0;
@@ -1119,12 +1165,14 @@ int status(char* out, int n) {
     return std::snprintf(out, static_cast<size_t>(n),
                          "LEAK awake_without_order=%u | orders=%u empty_hands_retry=%u/%u brought_near_first=%u seated=%u (within 3 s %d of %zu) frozen_again=%u loop_lost_ordered_again=%u gave_up=%u (held now %d) stand_orders=%u timeouts=%u hidden_holders_released=%u "
                          "objects_not_loaded_here=%u awake_now=%d host_getting_up_stand_orders=%u seat_given_up_not_asked_again=%u object_not_in_this_game_no_order=%u host_not_at_the_seat_no_order=%u | blocked: schedule=%u quest=%u brain=%u let_through_not_its_brain=%u contexts_written=%u failed=%u | caught: walked_off=%u | "
-                         "guarded_list_full=%u freeze_hold=%s freezes_held=%u guards_dropped_after_the_pause=%u taken_by_a_new_wake=%u body_gone=%u pause_not_in_effect_in_time=%u (of those still_suspending=%u) held_now=%zu hold_ms_max=%.0f",
+                         "guarded_list_full=%u freeze_hold=%s freezes_held=%u guards_dropped_after_the_pause=%u taken_by_a_new_wake=%u body_gone=%u pause_not_in_effect_in_time=%u (of those still_suspending=%u) held_now=%zu hold_ms_max=%.0f | "
+                         "talk_keep=%s in_a_conversation_no_order_ticks=%u orders_given_up_for_a_conversation=%u kept_guards_taken_off=%u census_left_awake=%u",
                          c_leaks.load(), c_orders.load(), ehTaken, ehTried, c_broughtNear.load(), c_seated.load(), within3, g_seatLatency.size(), c_frozen.load(), c_heldAwake.load(), c_relostGiveUp.load(), held, c_stands.load(),
                          c_timeouts.load(), c_released.load(), c_unloaded.load(), awake, c_hostLeft.load(), c_gaveUpHeld.load(), c_notHere.load(), c_hostAway.load(), c_refused[0].load(), c_refused[1].load(), c_refused[2].load(), c_allowed.load(), c_ctxWritten.load(),
                          c_ctxFailed.load(), c_walkedOff.load(),
                          c_slotFull.load(), wo228::on(wo228::kBitFreezeHold) ? "on" : "off", c_heldFreezes.load(), c_heldReleased.load(), c_heldTaken.load(), c_heldGone.load(), c_heldTimeouts.load(), c_heldSuspending.load(),
-                         g_held.size(), g_heldMaxS * 1000.0);
+                         g_held.size(), g_heldMaxS * 1000.0,
+                         wo228::on(wo228::kBitTalkKeep) ? "on" : "off", c_talkSkipped.load(), c_talkOrders.load(), c_talkHeld.load(), wo216::talk_kept());
 }
 
 // The bench's stress only (wo216.cpp b_stress, KCDMP_TEST_W228_AISTRESS=<slots>,<frames>,1): a copy woken and frozen the way an order

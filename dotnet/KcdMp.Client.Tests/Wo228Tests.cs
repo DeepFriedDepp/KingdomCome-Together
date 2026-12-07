@@ -11,9 +11,11 @@ public class Wo228Tests
     [Fact]
     public void TheNativeNamesFollowTheDllsBits()
     {
-        Assert.Equal(["w228_scene_close", "w228_talk_open", "w228_keep_henry", "w228_blow_guard", "w228_cam", "w228_dance", "w228_ai_window", "w228_head_keep", "w228_freeze_hold", "w228_tree_quiet"], W228Switch.NativeNames);   // wo228.h: kBitSceneClose 1<<0, kBitTalkOpen 1<<1, kBitKeepHenry 1<<2, kBitBlowGuard 1<<3, kBitCam 1<<4
+        Assert.Equal(["w228_scene_close", "w228_talk_open", "w228_keep_henry", "w228_blow_guard", "w228_cam", "w228_dance", "w228_ai_window", "w228_head_keep", "w228_freeze_hold", "w228_tree_quiet", "w228_talk_keep"], W228Switch.NativeNames);   // wo228.h: kBitSceneClose 1<<0, kBitTalkOpen 1<<1, kBitKeepHenry 1<<2, kBitBlowGuard 1<<3, kBitCam 1<<4
         Assert.DoesNotContain("w228_cam", W228Switch.AgentNames);   // Phase 4: the listener's framing is the DLL's
-        Assert.Equal(1023u, W228Switch.NativeBits(_ => true));   // ten bits: wo228.h kBitsAll
+        Assert.Equal(2047u, W228Switch.NativeBits(_ => true));   // eleven bits: wo228.h kBitsAll
+        Assert.Equal(1024u, W228Switch.NativeBits(n => n == "w228_talk_keep"));   // a copy in a conversation here is not frozen again nor given an order
+        Assert.True(W228Switch.Default("w228_talk_keep"));
         Assert.Equal(512u, W228Switch.NativeBits(n => n == "w228_tree_quiet"));   // a woken copy's own behaviour trees are not run
         Assert.True(W228Switch.Default("w228_tree_quiet"));
         Assert.Equal(256u, W228Switch.NativeBits(n => n == "w228_freeze_hold"));   // a frozen copy keeps its guards until its pause has been given
