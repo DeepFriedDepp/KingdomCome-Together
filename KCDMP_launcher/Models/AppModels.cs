@@ -256,6 +256,15 @@ namespace KCDMP_launcher.Models
         // the final default after the WO-128 test.
         public uint SteamAppId { get; set; } = 2429020;
 
+        // DLC in co-op: the game process runs as KCD2 retail on Steam so the player's own DLC is active
+        // (Models/GameSteamApp.cs). false = the game runs as the Modding Tools app, every paid DLC inactive.
+        public bool GameUsesRetailSteamApp { get; set; } = true;
+
+        // Facial animations in conversations: the original (retail) KCD2 install folder, whose Data\Facials the
+        // player can link into the Modding Tools install from Settings (Models/FacialData.cs). Empty = not chosen;
+        // nothing is linked until the player clicks and confirms.
+        public string RetailGamePath { get; set; } = "";
+
         // WO-127: the last Steam code typed in the Join window, for this launcher
         // run only: never written to settings.json (the log bundle carries that
         // file, and a code names the host's Steam account).

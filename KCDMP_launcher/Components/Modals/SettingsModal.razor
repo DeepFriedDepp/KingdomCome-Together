@@ -39,6 +39,69 @@
                     }
                 </div>
 
+                @* Facial animations in conversations (Models/FacialData.cs): the original game's facial data, linked on request *@
+                <div class="kcd-input-group">
+                    <label class="kcd-label">Original KCD2 folder (for facial animations in conversations)</label>
+
+                    <div style="display: flex; gap: 10px;">
+                        <input class="kcd-input" @bind="Settings.RetailGamePath" placeholder="...\steamapps\common\KingdomComeDeliverance2" style="flex-grow: 1;" />
+
+                        <button class="kcd-btn" @onclick="BrowseRetailPath" style="padding: 8px 15px; font-size: 12px;">
+                            BROWSE
+                        </button>
+                        <button class="kcd-btn" @onclick="DetectRetailPath" style="padding: 8px 15px; font-size: 12px;">
+                            FIND
+                        </button>
+                    </div>
+
+                    @{ var facial = FacialData.Check(FacialData.RootOf(Settings.GamePath)); }
+                    @if (!string.IsNullOrWhiteSpace(Settings.RetailGamePath) && !FacialData.IsRetailRoot(Settings.RetailGamePath))
+                    {
+                        <div class="kcd-hint" style="color: var(--kcd-warn);">
+                            No facial data found there. Pick the original game's folder (KingdomComeDeliverance2), the one with Data\Facials.
+                        </div>
+                    }
+                    @switch (facial)
+                    {
+                        case FacialData.State.Linked:
+                            <div class="kcd-hint">Facial data is linked: faces move in conversations.</div>
+                            <button class="kcd-btn" @onclick="UnlinkFacials" style="padding: 6px 12px; font-size: 12px; margin-top: 6px;">REMOVE LINK</button>
+                            break;
+                        case FacialData.State.Present:
+                            <div class="kcd-hint">Facial data is present in the Modding Tools install.</div>
+                            break;
+                        case FacialData.State.BrokenLink:
+                            <div class="kcd-hint" style="color: var(--kcd-warn);">The facial data link points nowhere (the original game moved?). Remove it, then link again.</div>
+                            <button class="kcd-btn" @onclick="UnlinkFacials" style="padding: 6px 12px; font-size: 12px; margin-top: 6px;">REMOVE LINK</button>
+                            break;
+                        case FacialData.State.Missing:
+                            <div class="kcd-hint" style="color: var(--kcd-warn);">The Modding Tools install has no facial data: faces stay still in conversations.</div>
+                            if (FacialData.IsRetailRoot(Settings.RetailGamePath))
+                            {
+                                if (!confirmLink)
+                                {
+                                    <button class="kcd-btn" @onclick="() => confirmLink = true" style="padding: 6px 12px; font-size: 12px; margin-top: 6px;">LINK FACIAL DATA</button>
+                                }
+                                else
+                                {
+                                    <div class="kcd-hint">
+                                        This adds a link named Data\Facials inside the Modding Tools install, pointing at the original game's facial data.
+                                        Nothing is copied and no game file is changed; REMOVE LINK undoes it.
+                                    </div>
+                                    <div style="display: flex; gap: 10px; margin-top: 6px;">
+                                        <button class="kcd-btn primary" @onclick="LinkFacials" style="padding: 6px 12px; font-size: 12px;">CONFIRM</button>
+                                        <button class="kcd-btn" @onclick="() => confirmLink = false" style="padding: 6px 12px; font-size: 12px;">CANCEL</button>
+                                    </div>
+                                }
+                            }
+                            break;
+                    }
+                    @if (!string.IsNullOrEmpty(facialMessage))
+                    {
+                        <div class="kcd-hint">@facialMessage</div>
+                    }
+                </div>
+
                 <div class="kcd-input-group">
                     <label class="kcd-label">Multiplayer DLL Path</label>
                     <input class="kcd-input" @bind="Settings.DllPath" />
@@ -98,6 +161,15 @@
                     </label>
                 </div>
 
+                @* DLC in co-op: the game runs as KCD2 retail on Steam, so the player's own DLC is active *@
+                <div class="kcd-input-group">
+                    <label class="kcd-label">
+                        <input type="checkbox" @bind="Settings.GameUsesRetailSteamApp" />
+                        Use my KCD2 DLC (the game runs as KCD2 on Steam)
+                    </label>
+                    <div class="kcd-hint">Both players should use the same setting and own the same DLC.</div>
+                </div>
+
                 @* WO-127: advanced. Both players must pick the same one. *@
                 <div class="kcd-input-group">
                     <label class="kcd-label">Advanced: Steam app for Steam connections</label>
@@ -123,6 +195,53 @@
 @code {
     [Parameter] public AppSettings Settings { get; set; } = new();
     [Parameter] public EventCallback OnSave { get; set; }
+
+    private bool confirmLink;
+    private string facialMessage = "";
+
+    private void BrowseRetailPath()
+    {
+        var thread = new Thread(() =>
+        {
+            using var dialog = new FolderBrowserDialog
+            {
+                Description = "Select the original Kingdom Come: Deliverance II folder (KingdomComeDeliverance2)",
+                UseDescriptionForTitle = true,
+                SelectedPath = Settings.RetailGamePath ?? "",
+            };
+            if (dialog.ShowDialog() == DialogResult.OK)
+            {
+                Settings.RetailGamePath = dialog.SelectedPath;
+                facialMessage = "";
+                InvokeAsync(StateHasChanged);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+    }
+
+    private void DetectRetailPath()
+    {
+        var found = FacialData.DetectRetail(FacialData.RootOf(Settings.GamePath));
+        if (found is not null) { Settings.RetailGamePath = found; facialMessage = "Found the original game beside the Modding Tools install."; }
+        else facialMessage = "The original game is not beside the Modding Tools install. Use BROWSE.";
+    }
+
+    private void LinkFacials()
+    {
+        confirmLink = false;
+        var why = FacialData.Link(FacialData.RootOf(Settings.GamePath), Settings.RetailGamePath);
+        facialMessage = why ?? "Linked. Faces move in conversations from the next game start. SAVE & CLOSE keeps the folder.";
+        Serilog.Log.Information("FACIALS link {Result}", why ?? "ok");
+    }
+
+    private void UnlinkFacials()
+    {
+        var why = FacialData.Unlink(FacialData.RootOf(Settings.GamePath));
+        facialMessage = why ?? "Link removed. The original game's files were not touched.";
+        Serilog.Log.Information("FACIALS unlink {Result}", why ?? "ok");
+    }
 
     private void BrowseGamePath()
     {

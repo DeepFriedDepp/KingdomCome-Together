@@ -46,5 +46,5 @@ public partial class GameBridge
     }
 
     private string Wo154RestStatsText() => FormattableString.Invariant(
-        $"skip_tell={(_w154SkipTell ? "on" : "off")} skip_told={Interlocked.Read(ref _w154SkipTold)} minigame_outcome={(Wo137Rules.MinigameOutcomeShared ? "shared" : "per-machine")}");
+        $"skip_tell={(_w154SkipTell ? "on" : "off")} skip_told={Interlocked.Read(ref _w154SkipTold)} minigame_outcome={(Wo137Rules.MinigameOutcomeShared ? "shared" : "per-machine")} quest_dlc={(Wo137Rules.DlcQuestRootsShared ? "shared" : "out")}");
 }
