@@ -61,7 +61,7 @@ Hour 0 = 2026-12-05 17:17.
 | 3 — conversations | hours 11–15.5 | 12-06 11:00–12:21, then from 16:17 (the maintainer's second pause between); pushed with Phases 4 and 5 on 12-07 08:26. Two faults found after that were fixed and pushed as commits of their own: the joiner's talk (section 5.4) 12-07 14:12, the bark (section 5.5) 12-07 23:39. The bars read again on the final build 12-07 23:50 – 12-08 04:51 |
 | 4 — the conversation camera | hours 15.5–18.5 | measured 12-06 11:30 inside Phase 3's talks; the fix built 16:19; its other parts (the depth of field, the bystanders, the speakers' pose, the listener's own figure) built and measured through the night; pushed 12-07 08:26; measured again on the final build 12-08 00:00–04:51 |
 | 5 — the marks and the re-checks | hours 18.5–21 | from 12-06 16:17, on the bench between Phase 3's and 4's runs; the marks pushed 12-07 08:26; the joiner's crash found in those runs, reproduced, fixed and pushed 12-07 11:24 (section 7.8). The re-checks ran first on the build before (12-07 14:30–22:00) and found the bark fault; they were run again, all of them, on the final build (12-07 23:50 – 12-08 04:51), and the duel set and the join once more after that (section 7.7) |
-| 6 — build, documents, push | hours 21–24 | 12-08 from 09:20: the gates, the version and documents commit, the installer, its record (section 11) |
+| 6 — build, documents, push | hours 21–24 | 12-08 09:20–10:05: the gates (102 of 102), the version and documents commit, pushed 09:40; the installer built 09:50; its record pushed after it (section 11) |
 
 The first pause moved every later box by 2 h 43 min; the correction's work (the other-character stretch shown, not held) took
 the rest of Phase 1's overrun. **The boxes ended at the second pause.** The maintainer paused the run again on 12-06 from 12:21
@@ -1293,8 +1293,19 @@ next line the game itself voices and is not counted.
 
 ## 9. The installer [bench]
 
-Built from the commit that carries this document (VERSION 0.66.3), after it: its name, size, hash and its own official
-check are recorded here in the commit that follows it.
+- **`KingdomComeTogether-Setup-0.66.3-31e40c7-2612081736.exe`**, 108,551,454 bytes (103.5 MB), SHA-256
+  `f9ad971c0c057287983cf173ce733e979aa604b21779179bd57b54d111aa1587`. Build id `31e40c7-2612081736`.
+- **Built** from a clean clone of commit `31e40c7` (the version and documents commit; the maintainer's uncommitted files and
+  untracked folders not in it; the three start saves copied in, their hashes the same in the source and in the clone) by
+  `tools/Build-Installer.ps1 -Version 0.66.3 -ReleaseCandidate`, with the project's signing key given to that one build process
+  only.
+- **Its own check reads:** the build signed its 13 files and read back **"Official build 0.66.3 (signed by the project's key;
+  every file as signed)"**; the build's last lines: `official : Official build 0.66.3`.
+- **A release candidate, not soak-tested** (the build says so: "not for public release").
+- **The build's own gates passed**: the setup cases 41 of 41, the relay's tests and its fault-mode gate (37 of 37), the
+  no-input-tooling, no-screenshot and no-input-capture gates over 1,039 files, and the **live save round trip** on one bench
+  copy (a throwaway save): PASS. The real saves' hash list was the same after it (MATCH).
+- **Kept local:** in the clone's own `release/` folder on the maintainer's PC. No tag, no GitHub release, nothing uploaded.
 
 ## 10. README status for 0.66.3 (for the maintainer to paste)
 
@@ -1354,7 +1365,10 @@ What backs each changed line (the others are carried over from WO-226's block an
   digest 62, the rig 57, every synthetic suite and static check; the same 102 of 102 before every push of this order. The pak the gates rebuild was put back before every commit.
 - **The no-input-capture gate's output** (first and last gate of every gate run; the last run before the final push):
   `no-input-capture gate (first) exit=0 … RESULT: PASS -- nothing checked can read what a person types or clicks` and the
-  same line for the last gate of the run
+  same line for the last gate of the run. The order's very last run of it, after the installer, over the final build's
+  binaries, the installer's payload and every script of the bench: `checked: 1023 binaries (7032 imports, 47 delay-load
+  imports parsed), 2418 scripts … RESULT: PASS -- nothing checked can read what a person types or clicks`. The real saves'
+  hash list after the installer: 1,143 files, 0 changed, 0 gone, 0 added
 - **The publishing gate** before every push: PASS each time (it scans the pending commits over `origin/main`; run after
   the commit and before the push).
 - **Disk.** C: never went under the order's 50 GB floor (the lowest read: 51 GB, 12-08 05:17; the bench's plans stop
@@ -1371,10 +1385,13 @@ What backs each changed line (the others are carried over from WO-226's block an
   | `3aba5da` | Conversations: both can court the girl, a joined conversation lets go, and the listener sees the starter's picture |
   | `ba5f63c` | The joiner's game no longer closes a moment after a villager's copy finished the host's order |
   | `aaaeacb` | A talk the joiner starts opens at once: the villager's copy is no longer frozen again under it |
-  | this commit | 0.66.3: the fixes from your long 0.65.6 session — scenes, the rejoin and conversations |
+  | `259614c` | A bark no longer keeps you out of your partner's conversation |
+  | `31e40c7` | 0.66.3: the fixes from your long 0.65.6 session — scenes, the rejoin and conversations |
+  | the last | The 0.66.3 installer's name, size and hash in the findings |
 
   The order asks for a push after every phase. Phases 1 and 2 were pushed as their bars were read; **Phases 3, 4 and 5 went
   out in one commit** (`3aba5da`), because from the second pause on they shared the bench and one build, and a phase's code
-  could not be cut out of that build and gated by itself; the crash fix of section 7.8 and the talk fix of section 5.4
-  followed as commits of their own.
-  `origin/main` is left at the installer record's commit (the next).
+  could not be cut out of that build and gated by itself; the crash fix of section 7.8, the talk fix of section 5.4
+  and the bark fix of section 5.5 followed as commits of their own; the version and the documents last, then the
+  installer's record.
+  `origin/main` is left at the last of these, the installer's record (its hash is in the final reply of this order).
