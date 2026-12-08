@@ -1,10 +1,10 @@
-# Known issues (0.66.0)
+# Known issues (0.66.3)
 
 Plain words, for players and testers. Each line says what you may see, what to do about it if anything, and whether a switch changes
-it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-226-findings.md`) have the measurements.
+it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-228-findings.md`) have the measurements.
 
 **Which build is this?** The launcher's status line, the in-game mod menu and a bug report's first lines say "Official build
-0.66.0" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
+0.66.3" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
 runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUILDS.md` explains it.
 
 ## People walking and working
@@ -191,14 +191,79 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 - **Stolen items:** an item's owner and stolen mark do not travel with it yet when it is looted or dropped: the mod sends them, but this
   game build gives scripts no way to set an item's owner (the call is not there), so the joiner's copy of the item is unmarked.
 
+## Scenes the story plays
+
+- **Stretches where the host walks and fights as another character** (the kind the game plays with Godwin) are not shared: the
+  joiner does not see or play them. 0.66.3 covers such a stretch's cutscenes and conversations only.
+- **While the host plays another character**, the joiner sees that character's body with **his partner's face** (the figure is
+  the partner's, dressed as the character), and in that stretch's cutscene the character's part is played by the joiner's own
+  Henry.
+- **A short black screen at a scene's seams** is left: on our bench the joiner's longest black screen with nothing playing on
+  the host's was 2 to 5 seconds through the wedding's whole chain. More than five seconds: press `.` and say "black".
+- **In a place the joiner's game has just loaded** (the cell at the wedding's end) the person the host talks to can still be
+  somewhere else in the joiner's game for that conversation: the camera stands where the host's stands, the lines and voices
+  are there, and the speaker may be out of the picture.
+- **A cutscene's first seconds can run up to five seconds behind** on the joiner's screen; it catches up by itself.
+- **Arriving in a crowded place** (the castle at the wedding's end) the joiner's game is 10 to 30 seconds behind the host's for
+  about half a minute. A conversation listened to there can lose its first seconds, or break off for a few seconds and come
+  back.
+
 ## Conversations
 
 - **A talk may not start at the first try** (about one in twelve on our bench: the request timed out). Talk to them again.
 - **Some shopkeepers do not take every item** on the joiner's side that they take on the host's (two keepers on our bench never
   took an onion). Press `.` and say which shopkeeper and which item.
+- **A conversation your partner's step should have opened:** a person offers an older open conversation first, in both
+  games (the game's own order): finish or leave that one and talk again. If the person has *nothing* for you while your partner
+  has just been sent to them, press `.` and say who.
+- **A talk the joiner starts that opens late:** now and then the joiner pressed talk, nothing happened for eight seconds,
+  and a conversation then opened without a greeting, with the haggling lines in it, and the partner could not listen in.
+  The two causes found are fixed in 0.66.3 (`mp_w228_talk_keep`); one of the joiner's 93 talks on our bench since the fix
+  still went that way, with neither cause in its log, and it is not explained. If it happens, press `.` and say "late talk".
+- **Listening in, the camera:** a cut reaches the listener a little after the partner's screen: the way between the two
+  PCs plus one or two frames of the listener's own game (on our bench 0.12 s at the median; within 0.15 s for 77 % of cuts
+  with the joiner listening and 80 % with the host listening, on a bench that plays the 0.65.6 session's connection with its
+  short stalls). Where
+  the game's own shot leaves the speaker out of the picture on the starter's screen, it does so on the listener's too.
+- **Listening in, the people in the picture:** the speakers are drawn where and how the starter's game shows them, and the
+  bystanders his game hides are hidden. What is not carried: **faces** — where the speakers look, their expressions, and lip
+  movement beyond what the voice drives — and a speaker who is more than 15 m from where the starter's game shows him is
+  drawn where he really is. **Your partner's Henry can wear another hair or beard** in your picture than on his own screen.
+  If a person is in the listener's picture and not in the starter's (or the other way round), press `.` and say "picture".
+- **Let go a little late in a crowded place:** the listener gets his HUD and controls back within a second of the starter's
+  end — except where both games run slowly: in the castle's crowd at the wedding's end it took 1.2 s on our bench (the end's
+  word arrives late, and the mod's next look comes a frame later).
+- **Listening in, the voices:** your partner's Henry and the people he talks to are played as a conversation's voices since
+  0.66.3. We could check that on the bench only by the sound setting, not by ear: if a voice still sounds far away or
+  muffled, press `.` and say "voice".
 - **Listening in on the partner's talk:** once in a while the listener's keys may stop working for that talk (seen on the host, about
   one listen in five in some sessions on our bench, not traced). The listen keys are re-asserted once a second; press `.` if it
   still happens and leave with Back.
+
+## Crashes
+
+- **The joiner's game closing a moment after a villager's copy was frozen again** (twice on our bench, in several thousand of
+  the same moments) has its cause found and fixed in 0.66.3 (`docs/WO-228-findings.md`, section 7.8). Two ways to the same
+  fault are not closed. A copy that a feature wakes whole, **without** an order of the host's — a guard stopping the joiner,
+  a talk, a horse being mounted, a copy whose NPC died — is frozen again two minutes later with its own behaviour running
+  (491 times in 143 of this order's bench runs, 44 times in the 0.65.6 session's joiner logs, the game closing after none of
+  them; the way is as old as 0.64). And whatever the game does with such copies when a session ends. If your game closes by itself, send the bug
+  report as always — the crash report in it is what found this one.
+
+## Your partner's figure
+
+- **What the figure shows while your partner is busy:** the grindstone, the alchemy bench, the anvil, lockpicking, digging,
+  herb picking and the dice table have a pose. **Reading a book** has none (he stands, or sits if he sat down to read), and
+  neither have pickpocketing, stone throwing, archery contests and building a forge.
+- **At the alchemy bench and the anvil** the figure shows the craftsman's work, not your partner's exact steps: it does not
+  pick the herb he picks or strike when he strikes. At the anvil it starts forging where it stands, without the smith's
+  step to the anvil (the game refuses that fragment on a figure).
+- **A dancing partner's name badge** can read "[in menu]" for the dance.
+- **An animal the joiner kills** lies down a second or so after its death on his screen. The 0.65.6 session's wolf that
+  stood dead could not be made to stand on our bench (there the game lays it down by itself), so the fix for it rests on
+  that session's own numbers: tell us what you see. Whether the joiner can skin it was not checked either (no key for it
+  on the bench). In a bug report, the joiner's count of dead copies "still upright" is wrong for animals: it counts a lying
+  one.
 
 ## The connection
 
@@ -220,6 +285,39 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 - **Weapons may pop in** for a moment when a person draws on the joiner's screen.
 - **Playing far apart** (beyond the leash) is not supported: people near the far player may freeze or be missing.
 - **Flying is off** in co-op (`mp_allow_fly on` for testers).
+
+## Fixed in 0.66.3
+
+- **The joiner in front of a black screen through the wedding's scenes, left behind when the story moved the host, and
+  reported for trespass where a scene had put him** (`mp_w228_scene_follow`, `mp_w228_card_follow`, `mp_w228_scene_close`,
+  `mp_w228_fader_host`, `mp_w228_trespass`, on).
+- **The joiner "held" and blind while the host plays another character** (`mp_w228_listen`, `mp_w228_keep_henry`,
+  `mp_w228_clear_view`, `mp_w228_own_body`, `mp_w228_figure_as`, on): he watches that cutscene and listens to those
+  conversations.
+- **A quest that jumped back and played its scenes again; a crash of the joiner's game after the wedding brawl**
+  (`mp_w228_cp_order`, `mp_w228_blow_guard`, on).
+- **A rejoin after the host's load that waited minutes on somebody else's fight** (`mp_w228_join_fight`, on).
+- **A quest conversation your partner's step opened that the person would not have with you** — the courtship at the wedding
+  (`mp_w228_talk_open`, on).
+- **A listener left without HUD or controls after the conversation he listened to** (`mp_w228_talk_close`, on).
+- **A talk the joiner started that opened eight seconds late, the "forced" way, because the mod froze the villager's copy
+  again under it or gave it an order of the host's** (`mp_w228_talk_keep`, on; `docs/WO-228-findings.md`, section 5.4).
+- **A partner's conversation you were left out of because your own Henry barked, or somebody called or greeted you, in the
+  second it began** (`mp_w228_listen_bark`, on; found on our bench — `docs/WO-228-findings.md`, section 5.5).
+- **"Headless in cutscene": a listening player's own Henry drawn without his head in the partner's shots**
+  (`mp_w228_head_keep`, on; the cause was found in the game's own code — `docs/WO-228-findings.md`, section 7.5).
+- **The listener's camera looking somewhere else than the partner's** (`mp_w228_cam`, on) **and his picture differing from
+  the partner's**: no blur around the speaker, bystanders the partner did not see, speakers with their backs to each other,
+  weapons hanging in the air (`mp_w228_cam_dof`, `mp_w228_cam_hide`, `mp_w228_cam_pose`, `mp_w228_cam_self`, on).
+- **The partner's voice in a joined conversation sounding like a passer-by's** (`mp_w228_voice`, on; by the sound setting —
+  see Conversations).
+- **A partner standing still at the alchemy bench and at the anvil; a partner not dancing at a feast** (`mp_w228_bench_pose`,
+  `mp_w228_dance`, on).
+- **A wolf the joiner killed standing dead** (`mp_w228_animal_lay`, on; `mp_w228_body_watch` writes a body that leaves the
+  joiner's game to the log).
+- **The joiner's game closing a moment after a villager's copy finished the host's order** (`mp_w228_tree_quiet`,
+  `mp_w228_freeze_hold`, on; found on our bench, the cause read in the game's own code — `docs/WO-228-findings.md`,
+  section 7.8).
 
 ## Fixed in 0.66.0
 
