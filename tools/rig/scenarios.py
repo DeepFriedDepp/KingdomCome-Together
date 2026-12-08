@@ -2187,6 +2187,9 @@ def conv_stats(c, mark):
     time.sleep(2.5)
     out = {}
     for l in c.lines(c.alog, mark):
+        # WO-228: only the conversation's own status lines -- a periodic line of another part carries a 'lines_in=0' of its own
+        # (the route replay's), and when it fell inside this window the step read "no line reached the listener"
+        if 'MP-W204-STATS' not in l and 'MP-W207-STATS' not in l and 'W203' not in l: continue
         for m in re.finditer(r' (lines_out|lines_in|voiced|voice_no_body|options_out|options_in|votes_out|votes_in|vote_icons|chosen_out|chosen_in|'
                              r'timers_out|timers_in|cam_out|cam_in|view_on|joins_in|conv_lane_frames)=(\S+)', l):
             out[m.group(1)] = m.group(2)

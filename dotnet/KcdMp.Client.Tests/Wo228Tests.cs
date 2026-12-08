@@ -494,6 +494,14 @@ public class Wo228Tests
         Assert.False(Wo228Rules.ListenAgain("menu", 0));
         Assert.False(Wo228Rules.ListenAgain("load", 0));
         Assert.False(Wo228Rules.ListenAgain("silence", Wo228Rules.ListenRejoinMax));   // bounded
+        // mp_w228_listen_bark: the script's last gate refused the listen for a talk of this player's own (the final build's chain run:
+        // a hunger bark 20 ms before the listen cost the whole 210 s conversation) -- asked again; the retry's gate waits for a real talk
+        Assert.False(Wo228Rules.ListenAgain("own-talk", 0));
+        Assert.True(Wo228Rules.ListenAgain("own-talk", 0, ownTalkToo: true));
+        Assert.False(Wo228Rules.ListenAgain("own-talk", Wo228Rules.ListenRejoinMax, ownTalkToo: true));
+        Assert.False(Wo228Rules.ListenAgain("cancel", 0, ownTalkToo: true));
+        Assert.Contains("w228_listen_bark", W228Switch.AgentNames);
+        Assert.True(W228Switch.Default("w228_listen_bark"));
     }
 
     [Fact]

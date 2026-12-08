@@ -24265,6 +24265,13 @@ do
         local d = W200.dlg
         return d.known and d.conv == 0 and d.mono > 0
     end
+    -- WO-228 (mp_w228_listen_bark): is a CONVERSATION of this player's own open, by the agent's reading of the engine's lines
+    -- (a dialogue that started with him among its souls and is no monologue and no bark)? nil = not known (no agent has told yet).
+    function KCD2MP_W200OwnConversation()
+        local d = W200.dlg
+        if not d.known then return nil end
+        return d.conv > 0
+    end
     function KCD2MP_W200NoteMonologueSave()
         local d = W200.dlg
         d.exemptN = d.exemptN + 1
@@ -33660,6 +33667,30 @@ end
         if W3C.stats.carriedJoins <= 12 then mp_log("W228-LISTEN the 30 m rule is not asked: the story moves this player with the host [n=" .. W3C.stats.carriedJoins .. "]") end
         return true
     end
+    -- WO-228 (mp_w228_listen_bark): "a talk of his own" at the listen's gates is a conversation HE is in. The game's IsInDialog also
+    -- reads true while his own Henry barks (hunger, a grunt) and while somebody barks at him (a guard's repeated call). The final
+    -- build's chain run lost the whole other-character conversation (210 s, and the "held" line with it) to a hunger bark that
+    -- began 20 ms before the listen; the bench's armed host was kept out of ten listens in a row by the bailiff's calls. A
+    -- conversation of his own: the agent has read one starting with him in the engine's lines (WO-200 Act IV), or the engine's
+    -- stand-in for him exists (WO-131). Not known (no agent's word yet) = IsInDialog alone, as before.
+    W3C.own_talk = function(quiet)
+        local own = false
+        pcall(function() own = player.human:IsInDialog() == true end)
+        if not own then return false end
+        if not (KCD2MP_W228On and KCD2MP_W228On("w228_listen_bark")) then return true end
+        local conv = nil
+        if KCD2MP_W200OwnConversation then conv = KCD2MP_W200OwnConversation() end
+        if conv == nil or conv == true then return true end
+        local twin = false
+        pcall(function() twin = KCD2MP_W131InConversation() == true end)
+        if twin then return true end
+        if quiet then return false end
+        W3C.stats.barks = (W3C.stats.barks or 0) + 1
+        if W3C.stats.barks <= 20 or W3C.stats.barks % 50 == 0 then
+            mp_log(string.format("W228-LISTEN this player's game says \"in dialogue\" with no conversation of his own open (a bark of his own, or somebody's at him): no talk of his own -- the partner's conversation is not refused for it [n=%d]", W3C.stats.barks))
+        end
+        return false
+    end
     local function w3c_autojoin(starter, cid)
         local why = nil
         local fig = w3c_figure(starter)
@@ -33669,7 +33700,7 @@ end
         elseif not w3c_near(fig, W3C_AUTO_RANGE) and not w3c_carried() then why = "the partner is farther than 30 m"
         else
             local own, danger = false, false
-            pcall(function() own = player.human:IsInDialog() == true end)
+            own = W3C.own_talk()   -- WO-228 (mp_w228_listen_bark): a conversation of his own, not a bark
             pcall(function() danger = player.soul:IsInCombatDanger() == true end)
             if own then why = "in a talk of his own" elseif danger then why = "in a fight" end
         end
@@ -33719,7 +33750,7 @@ end
         elseif not w3c_near(fig, W3C_AUTO_RANGE) and not w3c_carried() then why = "the partner is farther than 30 m"
         else
             local own, danger = false, false
-            pcall(function() own = player.human:IsInDialog() == true end)
+            own = W3C.own_talk()   -- WO-228 (mp_w228_listen_bark): a conversation of his own, not a bark
             pcall(function() danger = player.soul:IsInCombatDanger() == true end)
             if own then why = "in a talk of his own" elseif danger then why = "in a fight" end
         end
@@ -34296,6 +34327,20 @@ end
         if danger then W3C.stats.combat = W3C.stats.combat + 1; w3c_leave("combat"); return end
         if hp and L.hp and hp < L.hp - 0.5 then W3C.stats.hits = W3C.stats.hits + 1; w3c_leave("hit"); return end
         if hp then L.hp = hp end
+        -- WO-228 (mp_w228_listen_bark): the gate goes by the agent's reading of the engine's lines, which is some frames behind the
+        -- game. A conversation of his own that began in the same moment as the listen is seen here, in the listen's first second and
+        -- a half, and his own talk comes first (WO-208 C.3); the agent asks the join again when his talk is over.
+        if L.t0 and (os.clock() - L.t0) < 1.5 and KCD2MP_W228On and KCD2MP_W228On("w228_listen_bark")
+           and KCD2MP_W200OwnConversation and KCD2MP_W200OwnConversation() == true then
+            local inDlg = false
+            pcall(function() inDlg = player.human:IsInDialog() == true end)
+            if inDlg then
+                W3C.stats.ownTalkLate = (W3C.stats.ownTalkLate or 0) + 1
+                mp_log(string.format("W228-LISTEN a conversation of this player's own began with the listen (seen %.1f s into it): his own talk first [n=%d]",
+                    os.clock() - L.t0, W3C.stats.ownTalkLate))
+                w3c_leave("own-talk"); return
+            end
+        end
         -- WO-218 B.3 (listen_reassert): the listen map again once a second -- another exclusive map must never keep the listener's keys
         L.ticks = (L.ticks or 0) + 1
         if L.ticks % 5 == 0 and L.map and ((not KCD2MP_W218On) or KCD2MP_W218On("listen_reassert")) then
@@ -34344,8 +34389,7 @@ end
         -- stayed open at its first decision, the host then listened to the joiner's talk from inside it, and a Back meant to clear a
         -- vote opened the pause menu)
         if not (W208 and W208.on and W208.on.listen_own_talk_first == false) then
-            local own = false
-            pcall(function() own = player.human:IsInDialog() == true end)
+            local own = W3C.own_talk()   -- WO-228 (mp_w228_listen_bark): a conversation of his own, not a bark
             if own then
                 W3C.stats.ownTalkRefused = (W3C.stats.ownTalkRefused or 0) + 1
                 mp_log(string.format("WO208-LISTEN refused partner=%s cid=%s -- this player is in a talk of his own (his own talk first) [n=%d]",
@@ -34355,7 +34399,7 @@ end
             end
         end
         if W3C.listening then w3c_restore("reenter") end
-        W3C.listening = { starter = tostring(starter), cid = tostring(cid), anchor = tostring(anchor or ""), hidden = {} }
+        W3C.listening = { starter = tostring(starter), cid = tostring(cid), anchor = tostring(anchor or ""), hidden = {}, t0 = os.clock() }
         W3C.offers[tostring(starter)] = nil
         W3C.stats.enters = W3C.stats.enters + 1
         -- WO-207 A.4 (mp_listen_map): the listener's own exclusive map (the keys pak's kcd2mp_listen: the four listen actions only); the
@@ -38495,6 +38539,7 @@ do
         w228_freeze_hold = "stability: (joiner) a person's copy that carried out an order of the host's keeps its own decisions blocked until it is really frozen again",
         w228_tree_quiet = "stability: (joiner) while a person's copy carries out an order of the host's, none of its own behaviour is run -- not only its day plan",
         w228_talk_keep = "conversations: (joiner) a person's copy you are talking to is not frozen again or given an order of the host's in the middle of it",
+        w228_listen_bark = "conversations: a bark -- your own Henry's (hunger, a grunt) or somebody's at you (a guard's call) -- is no talk of your own: it does not keep you out of your partner's conversation",
         w228_animal_lay = "bodies: (joiner) a dead animal left on its feet is laid down like a dead person (its lying is measured at an animal's height)",
         w228_body_watch = "bodies: (joiner) a dead person or animal whose body leaves this game within ten minutes of its death is written to the log (W228-BODY)",
         w228_voice = "conversations: (listener) the voices of a conversation you joined -- your partner's Henry too -- sound as a conversation's, not as a passer-by's",
@@ -38886,7 +38931,11 @@ do
             local r = enter0(starter, cid, anchor)
             local L = listening()
             if L and L.starter == tostring(starter) and L.cid == tostring(cid) then
-                L.w228OwnAtStart = in_dialog()
+                -- mp_w228_listen_bark: "open at the start" means a conversation of his own. A bark at the listen's start (let through
+                -- by the gate now) read as one here and switched the rule below off for that listen: run rc6-u-bark-j, a guard's
+                -- arrest chat that began under the listen was left open at its end (NOT FREE).
+                local c = KCD2MP.W203 and KCD2MP.W203.cam
+                if c and c.own_talk then L.w228OwnAtStart = c.own_talk(true) else L.w228OwnAtStart = in_dialog() end
                 if KCD2MP_W228On("w228_talk_close") and KCD2MP.w137 and KCD2MP.w137.talking then
                     local open = {}
                     for name, t in pairs(KCD2MP.w137.talking) do

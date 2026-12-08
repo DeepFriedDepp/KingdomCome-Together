@@ -121,12 +121,13 @@ public partial class GameBridge
         if (n % 8 == 3) _ = Wo228PushNativeAsync();
         if (n % 4 == 1) _ = Wo228SceneTickAsync();
         if (n % 120 == 97 && (W137Host || W137Joiner)) { _ = Wo228NativeStatusAsync(); Console.WriteLine(Wo228StatsLine()); }
-        if (n % 240 == 117) _ = Wo228TellModAsync();
+        if (n % 240 == 117) { _ = Wo228TellModAsync(); if (W228On("w228_listen_bark")) Wo200TellDialogKinds(); }
     }
 
     private void Wo228OnConnect(CancellationToken ct)
     {
         _ = Wo228TellModAsync(); _ = Wo228PushNativeAsync();
+        if (W228On("w228_listen_bark")) Wo200TellDialogKinds();   // the script's listen gate knows from the start that no conversation of this player's is open
     }
 
     private void Wo228OnEvent(string name, string? arg)
@@ -1013,9 +1014,9 @@ public partial class GameBridge
         // the conversation's end or this player's own leave ends the retries; a fault or a scene of his own does not
         if (_w228AutoOffers.TryGetValue(l.Starter, out var ao) && ao.Cid == l.Cid)
         {
-            bool again = Wo228Rules.ListenAgain(why, ao.Rejoins);
+            bool again = Wo228Rules.ListenAgain(why, ao.Rejoins, W228On("w228_listen_bark"));
             _w228AutoOffers[l.Starter] = ao with { Done = !again, AskedMs = Environment.TickCount64, Rejoins = ao.Rejoins + (again ? 1 : 0) };
-            if (again) { Interlocked.Increment(ref _w228ListenRejoins); Console.WriteLine($"W228-LISTEN conversation {l.Cid} of partner {l.Starter} was left by a {why}, not by this player: joined again when it can be [time {ao.Rejoins + 1} of {Wo228Rules.ListenRejoinMax} at most]"); }
+            if (again) { Interlocked.Increment(ref _w228ListenRejoins); Console.WriteLine($"W228-LISTEN conversation {l.Cid} of partner {l.Starter} was left by {(why == "own-talk" ? "a talk of this player's own at its start" : "a " + why)}, not by this player: joined again when it can be [time {ao.Rejoins + 1} of {Wo228Rules.ListenRejoinMax} at most]"); }
             else if (why is "fault" or "scene" or "silence" or "lost") Console.WriteLine($"W228-LISTEN conversation {l.Cid} of partner {l.Starter} was left by a {why} for the {ao.Rejoins + 1}th time: not joined again by itself (the player's own key still joins it)");
         }
         if (l.EnterMs == 0) return;

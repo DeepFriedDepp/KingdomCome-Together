@@ -32,7 +32,7 @@ public static class W228Switch
     [
         "w228_fader_host", "w228_scene_follow", "w228_card_follow", "w228_trespass", "w228_join_fight", "w228_talk_close",
         "w228_cam_probe", "w228_bench_pose", "w228_listen", "w228_clear_view", "w228_figure_as",
-        "w228_cp_order", "w228_own_body", "w228_apply_again", "w228_voice", "w228_animal_lay", "w228_body_watch", "w228_cam_dof", "w228_cam_hide", "w228_cam_pose", "w228_cam_self",
+        "w228_cp_order", "w228_own_body", "w228_apply_again", "w228_voice", "w228_animal_lay", "w228_body_watch", "w228_cam_dof", "w228_cam_hide", "w228_cam_pose", "w228_cam_self", "w228_listen_bark",
     ];
 
     public static readonly string[] Names = [.. NativeNames, .. AgentNames];

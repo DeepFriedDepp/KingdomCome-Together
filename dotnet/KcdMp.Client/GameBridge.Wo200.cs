@@ -195,6 +195,19 @@ public partial class GameBridge
         _ = ExecLuaAsync(FormattableString.Invariant($"if KCD2MP_W200DialogKinds then KCD2MP_W200DialogKinds({now.Item1}, {now.Item2}) end"));
     }
 
+    /// <summary>WO-228 (mp_w228_listen_bark): the counts told again, at each connection and once a minute. The script's listen gate
+    /// goes by them (a bark is no talk of the player's own); a script that was never told goes by the game's IsInDialog alone, and a
+    /// word held back at the main menu or lost with a load is made good here.</summary>
+    private void Wo200TellDialogKinds()
+    {
+        lock (_w200DlgLock)
+        {
+            var now = (_w200DudeConv.Count, _w200DudeMono.Count);
+            _w200DlgSent = now;
+            _ = ExecLuaAsync(FormattableString.Invariant($"if KCD2MP_W200DialogKinds then KCD2MP_W200DialogKinds({now.Item1}, {now.Item2}) end"));
+        }
+    }
+
     private void Wo200OnEngineLine(string line)
     {
         Wo200NoteDialogKinds(line);

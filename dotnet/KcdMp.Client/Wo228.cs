@@ -71,9 +71,11 @@ public static class Wo228Rules
     /// <summary>mp_w228_listen: is a listening that ended this way joined again while the conversation stands? Not the
     /// conversation's own end and not this player's own leave (his key, a fight, a hit, a menu, a load); a view that ended itself
     /// (three seconds without a camera sample: run p1o-look1, the host's game stood for 3 s), a fault, a scene of his own. Bounded:
-    /// a view that keeps ending is not put up for ever.</summary>
-    public static bool ListenAgain(string why, int rejoinsSoFar) =>
-        why is "fault" or "scene" or "silence" or "lost" && rejoinsSoFar < ListenRejoinMax;
+    /// a view that keeps ending is not put up for ever. mp_w228_listen_bark: "own-talk" too -- the game's script refused the listen
+    /// at its last gate for a talk of this player's own; the retry's own gate waits for that talk to be over (and a bark that the
+    /// script took for a talk before the agent's word on it arrived is over in a second or two).</summary>
+    public static bool ListenAgain(string why, int rejoinsSoFar, bool ownTalkToo = false) =>
+        (why is "fault" or "scene" or "silence" or "lost" || (ownTalkToo && why == "own-talk")) && rejoinsSoFar < ListenRejoinMax;
     public const int ListenRejoinMax = 8;
     /// <summary>The story has just moved the host: he plays another character, or did until this long ago, or a scene of his
     /// (a cutscene, a card, a fade) played this long ago. In that window a conversation of his that starts by itself far from this
