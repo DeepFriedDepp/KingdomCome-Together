@@ -1,10 +1,10 @@
-# Known issues (0.66.3)
+# Known issues (0.66.5)
 
 Plain words, for players and testers. Each line says what you may see, what to do about it if anything, and whether a switch changes
-it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-228-findings.md`) have the measurements.
+it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-229-findings.md`) have the measurements.
 
 **Which build is this?** The launcher's status line, the in-game mod menu and a bug report's first lines say "Official build
-0.66.3" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
+0.66.5" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
 runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUILDS.md` explains it.
 
 ## People walking and working
@@ -133,6 +133,9 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
 
 ## Duels between the two players
 
+- **After a duel the red fight mark under the compass stays** on both screens (and the fight music can go on): the game
+  still has each of you in combat after the end. The HUD comes back by itself since 0.66.5. Press `.` and say "after the duel"
+  if the mark stays long.
 New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout or a yield; nobody dies.
 
 - **The two of you do not push each other around.** Each player stands where his own game has him, so in a clinch your partner
@@ -193,6 +196,12 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 
 ## Scenes the story plays
 
+- **Stuck where the mod put you** (walking on the spot after a scene): type `mp_unstuck`, it frees you. Every place the mod
+  puts you is checked for room since 0.66.5, but the exact wedge of the 0.66.3 session after the prison scene could not be
+  made to happen on our bench (the spot itself is free there), so we could not show that this case is gone. Press `.` and say
+  "stuck" if it happens.
+- **The debug text fix was watched through the wedding's other-character cutscene once with a picture every 5 seconds** (and
+  four more times with one picture): no debug text. We aimed for three full series.
 - **Stretches where the host walks and fights as another character** (the kind the game plays with Godwin) are not shared: the
   joiner does not see or play them. 0.66.3 covers such a stretch's cutscenes and conversations only.
 - **While the host plays another character**, the joiner sees that character's body with **his partner's face** (the figure is
@@ -210,6 +219,8 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 
 ## Conversations
 
+- **The blur after the pause menu in a conversation you listened to** is fixed in 0.66.5 from the 0.66.3 session's logs, but
+  we could not stage it on our bench. If the picture stays blurred after you close the menu, press `.` and say "blur".
 - **A talk may not start at the first try** (about one in twelve on our bench: the request timed out). Talk to them again.
 - **Some shopkeepers do not take every item** on the joiner's side that they take on the host's (two keepers on our bench never
   took an onion). Press `.` and say which shopkeeper and which item.
@@ -242,6 +253,8 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 
 ## Crashes
 
+- **Going back to your own save after a failed join** loaded four times of four on our bench without the crash of the 0.66.3
+  session (we aimed for five; the fifth was lost to the bench). If it closes, send the report at once.
 - **The joiner's game closing a moment after a villager's copy was frozen again** (twice on our bench, in several thousand of
   the same moments) has its cause found and fixed in 0.66.3 (`docs/WO-228-findings.md`, section 7.8). Two ways to the same
   fault are not closed. A copy that a feature wakes whole, **without** an order of the host's — a guard stopping the joiner,
@@ -258,7 +271,9 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 - **At the alchemy bench and the anvil** the figure shows the craftsman's work, not your partner's exact steps: it does not
   pick the herb he picks or strike when he strikes. At the anvil it starts forging where it stands, without the smith's
   step to the anvil (the game refuses that fragment on a figure).
-- **A dancing partner's name badge** can read "[in menu]" for the dance.
+- **At the feast's dance** the one your partner dances with stands up on your screen when the dance starts, but **her half of
+  the dance does not play** there: the game gives it up after 15 seconds on the copy of her in your game (0.66.5 made her leave
+  her seat; the dance itself needs a change in how such a copy takes the host's order).
 - **An animal the joiner kills** lies down a second or so after its death on his screen. The 0.65.6 session's wolf that
   stood dead could not be made to stand on our bench (there the game lays it down by itself), so the fix for it rests on
   that session's own numbers: tell us what you see. Whether the joiner can skin it was not checked either (no key for it
@@ -285,6 +300,25 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 - **Weapons may pop in** for a moment when a person draws on the joiner's screen.
 - **Playing far apart** (beyond the leash) is not supported: people near the far player may freeze or be missing.
 - **Flying is off** in co-op (`mp_allow_fly on` for testers).
+- **The game's combat debug keys** still work in a session when the game runs with developer mode (the Modding Tools build):
+  Ctrl+Shift with a number-pad key forces fighters into attacks, blocks or zones. Only the debug **text** is turned off
+  (`mp_w229_no_debug_draw`). Do not press them in co-op.
+
+## Fixed in 0.66.5
+
+- **The joiner stuck next to the host after the prison scene** — every place the mod puts a player is checked for room for the
+  body, looked at again a second later, and `mp_unstuck` frees such a wedge (`mp_w229_place_free`, on).
+- **The rescue after the host's load refused for "different money"** while the story had Henry in the prison's clothes
+  (`mp_w229_henry_story`, on); **a failed join throwing the joiner out of the session** — tried again, then F11/F12
+  (`mp_w229_join_keep`, on).
+- **The joiner's game closing on the way back to his own save** — nothing of the host's world is applied once that load
+  starts (`mp_w229_load_gap`, on).
+- **The game's combat debug text over the joiner's screen** (its own Shift+I keys) — turned off again in a session
+  (`mp_w229_no_debug_draw`, on).
+- **No HUD after a duel or a scene**, **"[in menu]" when the partner was not in a menu**, **the blur after the pause menu in a listened
+  conversation**, **horses flickering between walk and stand** (`mp_w229_duel_hud`,
+  `mp_w229_menu_badge`, `mp_w229_menu_dof`, `mp_w229_hud_back`, `mp_w229_gait_settle`, on). A person in a fighting stance can
+  still flicker.
 
 ## Fixed in 0.66.3
 
