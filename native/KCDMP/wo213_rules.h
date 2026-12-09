@@ -27,13 +27,17 @@ constexpr uint32_t kBitPostureHoldLate = 0x04; // E.2 posture_hold_late
 constexpr uint32_t kBitPostureNoPos = 0x08;    // E.3 posture_no_pos
 constexpr uint32_t kBitFigurePlayout = 0x10;   // E.5 figure_playout (the figures on the same play-out as NPCs)
 constexpr uint32_t kBitFigureBand = 0x20;      // D.4 figure_band (the local player's state read each frame, served to the pipe at once)
-constexpr uint32_t kBitsDefault = kBitNpcBands | kBitPlayoutAdaptive | kBitPostureHoldLate | kBitPostureNoPos | kBitFigurePlayout | kBitFigureBand;
+constexpr uint32_t kBitScanNearest = 0x40;     // scan_nearest (the NPC scan's byte budget filled nearest-first, not in the engine's walk order)
+constexpr uint32_t kBitFigureRoom = 0x80;      // figure_room (a player's figure is never refused a writer row for a full table)
+constexpr uint32_t kBitsDefault = kBitNpcBands | kBitPlayoutAdaptive | kBitPostureHoldLate | kBitPostureNoPos | kBitFigurePlayout | kBitFigureBand
+                                | kBitScanNearest | kBitFigureRoom;
 
 // The bench's twin names (KCDMP_TEST_W213_OFF=name,name -- the same variable the agent and the relay read).
 inline uint32_t twin_off_bits(const char* list) {
     struct N { const char* n; uint32_t b; };
     static const N k[] = {{"npc_bands", kBitNpcBands}, {"playout_adaptive", kBitPlayoutAdaptive}, {"posture_hold_late", kBitPostureHoldLate},
-                          {"posture_no_pos", kBitPostureNoPos}, {"figure_playout", kBitFigurePlayout}, {"figure_band", kBitFigureBand}};
+                          {"posture_no_pos", kBitPostureNoPos}, {"figure_playout", kBitFigurePlayout}, {"figure_band", kBitFigureBand},
+                          {"scan_nearest", kBitScanNearest}, {"figure_room", kBitFigureRoom}};
     uint32_t b = 0;
     if (!list) return 0;
     const char* p = list;
@@ -148,6 +152,36 @@ inline bool posture_hold_sitting(bool holds, bool havePos, float dx, float dy, d
     if (st->drifted) return false;
     if (havePos && !posture_in_place(dx, dy)) { st->drifted = true; return false; }
     return true;
+}
+
+// ---- scan_nearest: which in-radius bodies fit the scan reply's byte budget
+// The reply holds what fits its budget (8000 bytes, about 210 bodies). Filled in the engine's walk order (the twin) a city with a
+// thousand bodies in 300 m sent bodies 100-270 m away and left out ones beside the players; their copies went silent and back to
+// their own brains. Nearest-first, the budget always holds the nearest. `keep[i]` = body i is sent; returns how many are dropped.
+struct ScanCand { float d2; size_t bytes; };
+inline size_t scan_fill(const ScanCand* c, size_t n, size_t budget, bool nearest, bool* keep, size_t* order /* n slots */) {
+    for (size_t i = 0; i < n; ++i) { order[i] = i; keep[i] = false; }
+    if (nearest) std::stable_sort(order, order + n, [&](size_t a, size_t b) { return c[a].d2 < c[b].d2; });
+    size_t dropped = 0;
+    bool full = false;
+    for (size_t k = 0; k < n; ++k) {
+        const size_t i = order[k];
+        if (full || c[i].bytes > budget) { full = true; ++dropped; continue; }   // WO-103: every later match counted as dropped
+        budget -= c[i].bytes;
+        keep[i] = true;
+    }
+    return dropped;
+}
+
+// ---- figure_room: a player's figure (kcd2mp_<digits>) is never refused a writer row because the table is full of NPC copies
+inline bool figure_name(const char* n) {
+    if (!n || (n[0] != 'k' && n[0] != 'K') || std::strncmp(n + 1, "cd2mp_", 6) != 0 || !n[7]) return false;
+    for (const char* d = n + 7; *d; ++d) if (*d < '0' || *d > '9') return false;
+    return true;
+}
+inline bool table_refuses(size_t bound, size_t maxBound, bool alreadyBound, const char* name, bool figureRoom) {
+    if (alreadyBound || bound < maxBound) return false;
+    return !(figureRoom && figure_name(name));
 }
 
 } // namespace kcdmp::wo213rules
