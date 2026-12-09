@@ -22,7 +22,7 @@ Hour 0 = 2026-12-08 20:18; hour 10 = 12-09 06:18 (no new work after it); end 08:
 | P2 the rescue and the crash | –02:48 | done 01:40 (one bar, the abort path, 4 of 5: written) | `4f3284d` |
 | P3 the overlay | –04:18 | cause named 03:10; the bench's frame series and key test ran 04:02–04:41 (overran 30 min, taken from P4) | `5b0fc38` (04:48) |
 | P4 marks and re-checks | –06:18 | 04:48–06:15; the overrun cost the second scoreboard run and the wedding chain on the final build (section 6) | `5558dcf` (05:31) |
-| P5 build, docs, push | 06:18–08:18 | 06:28–: VERSION 0.66.5, the documents, the final gates, the installer (section 10) | the version commit, then the installer's name and hash |
+| P5 build, docs, push | 06:18–08:18 | 06:28–06:55: VERSION 0.66.5, the documents, the final gates, the installer (section 10) | `acd4f43`, then this line |
 
 ## 1. Conduct
 
@@ -309,5 +309,20 @@ crash on the way back to one's own save (section 3), and no session of people ha
 
 ## 10. The installer [bench]
 
-Built from a clean clone of this order's version commit after it was pushed; its name, size and hash are added in the
-next commit.
+- **`KingdomComeTogether-Setup-0.66.5-acd4f43-2612091436.exe`**, 108,559,487 bytes (103.5 MB), SHA-256
+  `f4f28d6962ac6bba223b7d7ccc975b4a7214ed310a6a13aeb1129836aa34f0ac`. Build id `acd4f43-2612091436`.
+- **Built** from a clean clone of commit `acd4f43` (the version and documents commit; the maintainer's uncommitted files and
+  untracked folders not in it; the three start saves copied in, their hashes the same in the source and in the clone) by
+  `tools/Build-Installer.ps1 -Version 0.66.5 -ReleaseCandidate`, with the project's signing key given to that one build process
+  only.
+- **Its own check reads:** the build signed its 13 files and read back **"Official build 0.66.5 (signed by the project's key;
+  every file as signed)"**; the build's last lines: `official : Official build 0.66.5`. (Its `signed : NO` line is about a
+  Windows code signature on the exe, which the project does not have; the official stamp is the project key's.)
+- **A release candidate, not soak-tested** (the build says so: "not for public release"); the soak was waived by the order.
+- **The build's own gates passed**: the setup cases 41 of 41, the relay's fault-mode gate (37 of 37), the no-input-tooling,
+  no-screenshot and no-input-capture gates over 1,039 files, and the **live save round trip** on one bench copy (a throwaway
+  save): PASS. The real saves' hash list was the same after it (MATCH; 1,143 files, 0 changed).
+- **The last no-input-capture run**, after the installer, over the final build, the installer's payload, the bench's binaries
+  and every script of the bench: `checked: 1027 binaries (7703 imports, 56 delay-load imports parsed), 2322 scripts … RESULT:
+  PASS -- nothing checked can read what a person types or clicks`.
+- **Kept local:** in the clone's own `release/` folder on the maintainer's PC. No tag, no GitHub release, nothing uploaded.
