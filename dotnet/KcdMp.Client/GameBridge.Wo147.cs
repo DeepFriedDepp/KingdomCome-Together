@@ -732,7 +732,7 @@ public partial class GameBridge
             await Task.Delay(waitMs);
             byte hid = _leashHostId != 0xFF ? _leashHostId : _hostModeFrom;
             if (hid == 0xFF || !_ghostLastPos.TryGetValue(hid, out var hp)) return;
-            var pr = await _combat.JoinPlaceAsync(hp.X, hp.Y, hp.Z, LeashPlaceDistM);
+            var pr = await W229PlaceAsync(hp.X, hp.Y, hp.Z, LeashPlaceDistM, $"the leash's pull #{seq} (settle)");   // WO-229: where the body fits
             Console.WriteLine(FormattableString.Invariant(
                 $"MP-LEASH joiner: pull #{seq}: the ground beside the host {(pr is { Ok: true } ? "has loaded -- placed there" : "is not loaded yet")} ({(pr is null ? "no answer" : $"residual {pr.Residual:F2} m")})"));
             if (pr is { Ok: true }) return;

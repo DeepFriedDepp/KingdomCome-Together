@@ -637,7 +637,7 @@ public partial class GameBridge
         byte pick = W137Joiner ? (byte)0 : _ghostLastPos.Keys.OrderBy(k => k).FirstOrDefault();
         if (!_ghostLastPos.TryGetValue(pick, out var gp) || (DateTime.UtcNow - gp.AtUtc).TotalSeconds > 10)
         { Console.WriteLine("WO164-UNSTUCK step=2 stood=- moved=no why=no-partner-position"); await W164NoticeAsync("No partner to bring you to."); return; }
-        var pr = await _combat.JoinPlaceAsync(gp.X, gp.Y, gp.Z, 2.0f);
+        var pr = await W229PlaceAsync(gp.X, gp.Y, gp.Z, 2.0f, "mp_unstuck beside the partner");   // WO-229: where the body fits
         bool ok = pr is { Ok: true } || pr is { Snapped: true };
         Console.WriteLine(FormattableString.Invariant($"WO164-UNSTUCK step=2 stood=- moved={(ok ? "yes" : "no")} to=({gp.X:F1},{gp.Y:F1},{gp.Z:F1}) partner={pick}"));
         if (ok) await W164NoticeAsync("You are beside your partner.");

@@ -641,6 +641,7 @@ public partial class GameBridge
                 if (f.Length >= 2 && uint.TryParse(f[0], NumberStyles.None, CultureInfo.InvariantCulture, out uint vid) && f[1] is "yes" or "no")
                 {
                     if (vid == Wo202Rules.RejoinPromptId) { _ = Wo202RejoinAnsweredAsync(f[1] == "yes"); return; }   // WO-202 III.3
+                    if (vid == Wo229Rules.KeepPromptId) { _ = Wo229KeepAnsweredAsync(f[1] == "yes"); return; }   // WO-229 Phase 2
                     _ = Wo140AnswerLocalAsync(vid, f[1], "this player's key");
                 }
                 return;
@@ -759,7 +760,7 @@ public partial class GameBridge
     /// <summary>A frame of the host's world while this joiner is in its own: dropped (counted). At the reader and the processor.</summary>
     private bool Wo140DropSeparate(int type)
     {
-        if (!_w140Separate || !Wo140Rules.DroppedWhenSeparate(type)) return false;
+        if (!W140Away || !Wo140Rules.DroppedWhenSeparate(type)) return false;   // WO-229 Phase 2: also from a leave's own load on
         Interlocked.Increment(ref _w140SepDropped);
         _w140SepDrops.AddOrUpdate(type, 1, (_, n) => n + 1);
         return true;
@@ -768,7 +769,7 @@ public partial class GameBridge
     /// <summary>This joiner's own world is not the host's: none of it goes to the host (hits, loot asks).</summary>
     private bool Wo140HoldOutbound(string what)
     {
-        if (!_w140Separate) return false;
+        if (!W140Away) return false;
         long n = Interlocked.Increment(ref _w140SepOutDropped);
         if (n == 1 || n % 50 == 0) Console.WriteLine($"MP-W140 {what} not sent to the host: this game is in its own world, not the host's ({n})");
         return true;

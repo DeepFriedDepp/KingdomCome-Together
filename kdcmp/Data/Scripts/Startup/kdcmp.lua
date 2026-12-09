@@ -28015,6 +28015,7 @@ do
         if KCD2MP_W172HudRestore then pcall(KCD2MP_W172HudRestore, "mp_unstuck") end   -- WO-172 UI1: step 1 brings the HUD back too
         local hard = tostring(arg or ""):find("hard", 1, true) ~= nil
         local did = {}
+        if KCD2MP_W229Unstuck and KCD2MP_W229Unstuck() then did[#did + 1] = "body-freed" end   -- WO-229: a body inside something solid is placed where it fits
         if KCD2MP_W164Unstuck then   -- WO-164 S3: a seat / bed / work station let go too; a second press within 10 s: beside the partner
             local ok, step = pcall(KCD2MP_W164Unstuck)
             if ok then did[#did + 1] = "seat-reset"; if step == 2 then did[#did + 1] = "beside-partner"; hard = true end end   -- WO-177 B4: step 2 also the hit reaction (what freed the guest)
@@ -33976,10 +33977,17 @@ end
         if not L or not L.dofWas then return end
         local w = L.dofWas
         L.dofWas = nil
-        pcall(System.SetPostProcessFxParam, W3C_DOF[1], (w[1] or 0) > 0.5 and 1 or 0)
+        -- WO-229 Phase 4: a listener runs no dialogue of his own, so his own depth of field is off. The value read when the listen
+        -- began can be the pause menu's blur (the field: the menu open at that moment; "back" put active=1 and the blur stayed), and
+        -- a menu still open now puts back on its close what it saw when it opened -- the starter's. So: off, and once more when this
+        -- player's menu closes (KCD2MP_W229MenuClosed).
+        local fix = KCD2MP_W229On and KCD2MP_W229On("w229_menu_dof")
+        local act = (w[1] or 0) > 0.5 and 1 or 0
+        if fix then act = 0; W3C.dofOffAfterMenu = os.clock() end
+        pcall(System.SetPostProcessFxParam, W3C_DOF[1], act)
         for i = 2, 5 do if w[i] then pcall(System.SetPostProcessFxParam, W3C_DOF[i], w[i]) end end
-        mp_log(string.format("W228-DOF back: this player's own depth of field again (active=%d); the starter's was set %d time(s) while he listened",
-            (w[1] or 0) > 0.5 and 1 or 0, L.dofSets or 0))
+        mp_log(string.format("W228-DOF back: this player's own depth of field again (active=%d, read %d at the listen's start%s); the starter's was set %d time(s) while he listened",
+            act, (w[1] or 0) > 0.5 and 1 or 0, fix and "; w229_menu_dof: off" or "", L.dofSets or 0))
     end
 
     -- WO-228 Phase 4 (mp_w228_cam_hide): the bystanders. The game's dialogue takes the people who stand around a conversation out
@@ -38510,6 +38518,233 @@ do
     end
 end
 
+-- ===== WO-229: the stuck joiner, the failed rescue and the text overlay (docs/WO-229-findings.md) =====
+-- Every switch ships on. The agent tells this file the states (KCD2MP_W229Cfg, with the bench's twins applied); a console switch here
+-- goes to the agent, which tells this file back. mp_w229_status lists them and the agent's numbers (MP-W229-STATS).
+-- Log tags: W229-CFG, W229-TOGGLE, W229-STATUS, W229-SPACE; the agent's W229-PLACE / W229-LOOK lines.
+do
+    W229 = W229 or {}
+    W229.on = W229.on or {}
+    W229.HELP = {
+        w229_place_free = "placing: the mod puts you only where your body fits (walls, carts, crates, people are looked for, not only the ground), and looks again a second later",
+        w229_henry_story = "the rejoin: your Henry that the host's story has changed (its items kept by the story) is no failed join",
+        w229_join_keep = "the rejoin: a join that fails after its load keeps the session -- asked again once, then you choose",
+        w229_menu_dof = "conversations: (listener) after a listen your own picture is sharp again, also when the pause menu was open during it",
+        w229_load_gap = "the rejoin: once you go back to your own save, nothing of the host's world is put into it (from that load on)",
+        w229_no_debug_draw = "screen: the game's own debug text is never drawn over your game",
+        w229_duel_hud = "duels: when a duel between the players ends, its notices, its fight mark, its music and the HUD go back to what they were",
+        w229_menu_badge = "figures: your partner's name badge says \"in menu\" only when he is in a menu, not in a dance, a minigame or a scene",
+    }
+    W229.OFF_BY_DEFAULT = {}
+    W229.APPLY = {}
+    function KCD2MP_W229On(name)
+        local v = W229.on[tostring(name)]
+        if v == nil then return not W229.OFF_BY_DEFAULT[tostring(name)] end
+        return v
+    end
+    local function apply(k, v)
+        W229.on[k] = v
+        local f = W229.APPLY[k]
+        if f then pcall(f, v) end
+    end
+    function KCD2MP_W229Cfg(list)
+        local n = 0
+        for kv in string.gmatch(tostring(list or ""), "[^,]+") do
+            local k, v = string.match(kv, "^%s*([%w_]+)=(%a+)%s*$")
+            if k and W229.HELP[k] then
+                local b = (v == "on")
+                if W229.on[k] ~= b then apply(k, b) end
+                n = n + 1
+            end
+        end
+        if n > 0 and not W229.told then
+            W229.told = true
+            local parts = {}
+            for k in pairs(W229.HELP) do parts[#parts + 1] = k .. "=" .. (KCD2MP_W229On(k) and "on" or "off") end
+            table.sort(parts)
+            mp_log("W229-CFG " .. table.concat(parts, " "))
+        end
+        return true
+    end
+    function KCD2MP_W229Set(name, arg)
+        local k = tostring(name)
+        if not W229.HELP[k] then mp_log("W229-TOGGLE unknown switch '" .. k .. "'"); return false end
+        local v = KCD2MP_Wo122ParseBool(arg)
+        if v == "bad" then mp_log("mp_" .. k .. ": expected on|off, got '" .. tostring(arg) .. "'"); return false end
+        if v == nil then mp_log("W229-TOGGLE mp_" .. k .. " is " .. (KCD2MP_W229On(k) and "on" or "off")); return true end
+        apply(k, v)
+        mp_log("W229-TOGGLE mp_" .. k .. " " .. (v and "on" or "off") .. " -- sent to the agent")
+        KCD2MP_EmitEvent("w229_cfg", k .. "=" .. (v and "on" or "off"))
+        return true
+    end
+    function KCD2MP_W229Status()
+        local parts = {}
+        for k in pairs(W229.HELP) do parts[#parts + 1] = "mp_" .. k .. "=" .. (KCD2MP_W229On(k) and "on" or "off") end
+        table.sort(parts)
+        local s = W229.space or {}
+        mp_log("W229-STATUS " .. table.concat(parts, " ") .. string.format(" | space_tests=%d inside=%d faults=%d", s.tests or 0, s.inside or 0, s.faults or 0) ..
+            " (the agent's numbers follow in its log: MP-W229-STATS)")
+        KCD2MP_EmitEvent("w229_status", "")
+        return true
+    end
+    System.AddCCommand("mp_w229_status", "KCD2MP_W229Status()", "WO-229: every WO-229 switch and the agent's numbers")
+    for k in pairs(W229.HELP) do
+        local fname = "KCD2MP_W229Set_" .. k
+        _G[fname] = function(arg) return KCD2MP_W229Set(k, arg) end
+        System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-229 " .. W229.HELP[k] .. " (default " .. (W229.OFF_BY_DEFAULT[k] and "off" or "on") .. "): mp_" .. k .. " on|off")
+    end
+
+    -- ---- Phase 1 (mp_w229_place_free): does a player's body fit at a spot ----
+    -- The field (0.66.3, 19:55): the joiner was nudged 1 m off a scene's tag point onto ground the navmesh called walkable; 69 s later
+    -- the host's quest switched on the outer courtyard's coal cart there and he could only turn and jitter until the host reloaded.
+    -- The engine's own test: Physics.SamplePhysEnvironment(point, radius, types) -- every physical entity whose collision geometry
+    -- meets the sphere (the game's own Lua bind; the physics world's box query and each part's own intersection). A body is three
+    -- spheres up its height; static geometry, sleeping and moving rigid bodies and living bodies (people, animals) count; the
+    -- player himself and the terrain do not.
+    W229.space = W229.space or { tests = 0, inside = 0, faults = 0 }
+    W229.R = 0.30
+    W229.UP = { 0.55, 1.00, 1.45 }
+    W229.TYPES = 1 + 2 + 4 + 8   -- ent_static, ent_sleeping_rigid, ent_rigid, ent_living
+    local function hitName(v, me)
+        if type(v) == "table" then
+            if me and v.id ~= nil and v.id == me then return nil end
+            if v.GetName then
+                local ok, n = pcall(function() return v:GetName() end)
+                return (ok and n and tostring(n) ~= "") and tostring(n):gsub("[%s=+;]", "_") or "entity"
+            end
+            return nil
+        end
+        return nil
+    end
+    -- what is solid where a body would stand at (x, y, z): a list of names ("geometry" for parts with no entity), empty = it fits
+    function KCD2MP_W229Solid(x, y, z)
+        local S = W229.space
+        S.tests = S.tests + 1
+        local me = player and player.id
+        local seen, out = {}, {}
+        for _, up in ipairs(W229.UP) do
+            local ok, t = pcall(Physics.SamplePhysEnvironment, { x = x, y = y, z = z + up }, W229.R, W229.TYPES)
+            if not ok then S.faults = S.faults + 1; return nil end
+            if type(t) == "table" then
+                -- the engine's answer is a flat list of triples (entity's script table or nil, part id, physics id); a part of the
+                -- level's own static geometry has no entity: its first slot is nil (probed on the bench, WO-229 Phase 1)
+                local n = 0
+                for k in pairs(t) do if type(k) == "number" and k > n then n = k end end
+                for i = 1, n, 3 do
+                    local v = t[i]
+                    if type(v) == "table" then
+                        local nm = hitName(v, me)
+                        if nm and not seen[nm] then seen[nm] = true; out[#out + 1] = nm end
+                    elseif v == nil and (t[i + 1] ~= nil or t[i + 2] ~= nil) or type(v) == "userdata" then
+                        if not seen.geometry then seen.geometry = true; out[#out + 1] = "geometry" end
+                    end
+                end
+            end
+        end
+        if #out > 0 then S.inside = S.inside + 1 end
+        return out
+    end
+    -- the agent's pick: "z;x,y;x,y;..." -> "1=free 2=cart_01+geometry ..." (each spot's ground taken as the given height)
+    function KCD2MP_W229Pick(tok, arg)
+        local parts = {}
+        for p in string.gmatch(tostring(arg or ""), "[^;]+") do parts[#parts + 1] = p end
+        local z = tonumber(parts[1] or "")
+        local res = {}
+        if z then
+            for i = 2, #parts do
+                local x, y = string.match(parts[i], "^([-%d.]+),([-%d.]+)$")
+                x, y = tonumber(x), tonumber(y)
+                if x and y then
+                    local l = KCD2MP_W229Solid(x, y, z)
+                    res[#res + 1] = (i - 1) .. "=" .. (l == nil and "fault" or (#l == 0 and "free" or table.concat(l, "+")))
+                end
+            end
+        end
+        KCD2MP_EmitEvent("wo124_reply", tostring(tok) .. " " .. table.concat(res, " "))
+        return true
+    end
+    -- is this player's body free where it stands: "free x y z" / "inside x y z what+what"
+    -- boxed in: something solid on (nearly) every side within a step -- the field's wedge (the body could move half a metre each
+    -- way and no further, nothing at its centre); 8 directions at 0.7 m, chest height; 7 or 8 blocked = boxed (a corridor leaves its two ends free)
+    W229.RING, W229.RING_R, W229.RING_MIN = 0.7, 0.25, 7
+    function KCD2MP_W229Boxed(x, y, z)
+        local me = player and player.id
+        local blocked, names = 0, {}
+        for k = 0, 7 do
+            local a = k * math.pi / 4
+            local ok, t = pcall(Physics.SamplePhysEnvironment, { x = x + W229.RING * math.cos(a), y = y + W229.RING * math.sin(a), z = z + 1.0 }, W229.RING_R, W229.TYPES)
+            if ok and type(t) == "table" then
+                local n = 0
+                for kk in pairs(t) do if type(kk) == "number" and kk > n then n = kk end end
+                local hit = false
+                for i = 1, n, 3 do
+                    local v = t[i]
+                    if type(v) == "table" then
+                        local nm = hitName(v, me)
+                        if nm then hit = true; names[nm] = true end
+                    elseif v == nil and (t[i + 1] ~= nil or t[i + 2] ~= nil) or type(v) == "userdata" then
+                        hit = true; names.geometry = true
+                    end
+                end
+                if hit then blocked = blocked + 1 end
+            end
+        end
+        local l = {}
+        for nm in pairs(names) do l[#l + 1] = nm end
+        return blocked, l
+    end
+    function KCD2MP_W229HereText()
+        local p = player and player:GetWorldPos()
+        if not p then return "none" end
+        local l = KCD2MP_W229Solid(p.x, p.y, p.z)
+        if l ~= nil and #l == 0 then
+            local b, bl = KCD2MP_W229Boxed(p.x, p.y, p.z)
+            if b >= W229.RING_MIN then l = { "boxed" .. b .. ":" .. table.concat(bl, "+") } end
+        end
+        local st = (l ~= nil and #l > 0) and "inside" or "free"
+        return string.format("%s %.2f %.2f %.2f%s", st, p.x, p.y, p.z, st == "inside" and (" " .. table.concat(l, "+")) or "")
+    end
+    function KCD2MP_W229Here(tok)
+        KCD2MP_EmitEvent("wo124_reply", tostring(tok) .. " " .. KCD2MP_W229HereText())
+        return true
+    end
+    -- a look a second from now (a listen's end: control comes back); inside something solid -> the agent places him again
+    function KCD2MP_W229LookSoon(why)
+        if not KCD2MP_W229On("w229_place_free") then return false end
+        Script.SetTimer(1000, function()
+            local h = KCD2MP_W229HereText()
+            if string.sub(h, 1, 6) == "inside" then
+                mp_log("W229-SPACE " .. tostring(why) .. ", 1 s later: " .. h .. " -- told the agent")
+                KCD2MP_EmitEvent("w229_inside", tostring(why) .. ", 1 s later")
+            end
+        end)
+        return true
+    end
+    -- mp_unstuck: a body inside something solid is freed at once (no second press)
+    -- Phase 4 (w229_menu_dof): this player's menu closed (the agent's edge). A listen that ended in the last two minutes leaves the
+    -- depth of field off: the menu's close put back what it saw when it opened, which can be the starter's.
+    function KCD2MP_W229MenuClosed()
+        local C = KCD2MP.W203 and KCD2MP.W203.cam
+        local at = C and C.dofOffAfterMenu
+        if not at or not KCD2MP_W229On("w229_menu_dof") then return false end
+        if C.listening then return false end   -- a listen runs: the starter's values come again within 0.2 s
+        if os.clock() - at > 120 then C.dofOffAfterMenu = nil; return false end
+        local was = nil
+        pcall(function() was = System.GetPostProcessFxParam("Dof_User_Active", 0) end)
+        pcall(System.SetPostProcessFxParam, "Dof_User_Active", 0)
+        mp_log(string.format("W229-DOF menu closed after a listen: the depth of field off (was %s)", tostring(was)))
+        return true
+    end
+
+    function KCD2MP_W229Unstuck()
+        if not KCD2MP_W229On("w229_place_free") then return false end
+        local h = KCD2MP_W229HereText()
+        mp_log("W229-SPACE mp_unstuck: " .. h)
+        if string.sub(h, 1, 6) == "inside" then KCD2MP_EmitEvent("w229_inside", "mp_unstuck"); return true end
+        return false
+    end
+end
+
 -- ===== WO-228: the fixes from the long 0.65.6 session -- scenes, the rejoin, conversations (docs/WO-228-findings.md) =====
 -- Every switch ships on but the camera probe. The agent tells this file the states (KCD2MP_W228Cfg, with the bench's twins applied); a
 -- console switch here goes to the agent, which tells the DLL and this file back. mp_w228_status lists them and the DLL's numbers.
@@ -38967,6 +39202,7 @@ do
                 T.closed = T.closed + 1
             end
             if on and KCD2MP_W172HudRestore then pcall(KCD2MP_W172HudRestore, "w228-listen-end") end
+            if KCD2MP_W229LookSoon then KCD2MP_W229LookSoon("the listen's end") end   -- WO-229: control is back -- does the body fit where it stands
             mp_log(string.format("W228-TALK listen over partner=%s cid=%s why=%s own_dialog=%s (at start %s) -> %s%s [ends=%d closed=%d]",
                 tostring(starter), tostring(cid), why, tostring(own), tostring(ownAtStart), closed, on and "" or " (mp_w228_talk_close off: nothing done)",
                 T.ends, T.closed))

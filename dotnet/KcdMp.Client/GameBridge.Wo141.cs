@@ -50,7 +50,7 @@ public partial class GameBridge
 
     private bool W141Host => _combatRoleApplied && _isDamageAuthority && _sharedWorld && Wo134Peers().Count > 0;
     private bool W141Joiner => W137Joiner && Wo134Peers().Count > 0;
-    private bool W141Active => Wo141Rules.Active(_w141On, W141Host, W141Joiner, Wo136Holding, _w140Separate);
+    private bool W141Active => Wo141Rules.Active(_w141On, W141Host, W141Joiner, Wo136Holding, W140Away);
 
     private void Wo141OnConnect(CancellationToken ct)
     {

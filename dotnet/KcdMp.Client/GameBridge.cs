@@ -1857,6 +1857,7 @@ public partial class GameBridge(ClientConfig config)
         Wo225OnConnect(cts.Token);           // WO-225: the switches
         Wo226OnConnect(cts.Token);           // WO-226: the switches
         Wo228OnConnect(cts.Token);           // WO-228: the switches
+        Wo229OnConnect(cts.Token);           // WO-229: the switches
         Wo147OnConnect(cts.Token);           // WO-147: the joiner fights hostile copies, destructive quest steps checked, the leash's stats
         Wo148OnConnect(cts.Token);           // WO-148: carrying on the other screen (the carrier owns the body; the host's world decides)
         Wo154MenuOnConnect(cts.Token);       // WO-154 7b: the mod menu (the saved choices, the host's levers, fast travel)
@@ -1893,6 +1894,7 @@ public partial class GameBridge(ClientConfig config)
             _ = _sendPauseIfChanged?.Invoke();
             // WO-13: the local tick is frozen for as long as this is true.
             if (paused) StartInterpPump(); else StopInterpPump();
+            if (!paused) _ = ExecLuaAsync("if KCD2MP_W229MenuClosed then KCD2MP_W229MenuClosed() end");   // WO-229 Phase 4 (w229_menu_dof)
         }
         // Time-skip sync (WO-38 Phase 1): log-tail only, like pause detection.
         _sendTimeSkip = (phase, kind, worldTime) => SendTimeSkipAsync(stream, phase, kind, worldTime, cts.Token);
@@ -4318,14 +4320,15 @@ public partial class GameBridge(ClientConfig config)
         cts.Dispose();
     }
 
-    private async Task ApplyPeerPauseAsync(byte sourceGhostId, bool paused, CancellationToken ct)
+    private async Task ApplyPeerPauseAsync(byte sourceGhostId, bool paused, CancellationToken ct, bool? badge = null)
     {
         try
         {
             Wo127NotePeerMenu(sourceGhostId, paused);   // WO-127
+            bool inMenu = badge ?? paused;   // WO-229 Phase 4: the nameplate's "[in menu]" says a menu, not any pause reason
             await ExecLuaAsync(
-                $"KCD2MP_SetGhostMenuState(\"{sourceGhostId}\", {(paused ? "true" : "false")})");
-            Console.WriteLine($"[menu] ghost {sourceGhostId} {(paused ? "entered" : "left")} a menu");
+                $"KCD2MP_SetGhostMenuState(\"{sourceGhostId}\", {(inMenu ? "true" : "false")})");
+            Console.WriteLine($"[menu] ghost {sourceGhostId} {(paused ? "paused" : "running")}, {(inMenu ? "in" : "not in")} a menu");
         }
         catch (Exception ex) { Console.WriteLine($"[menu] ghost {sourceGhostId} tag failed: {ex.Message}"); }
     }
@@ -4745,7 +4748,7 @@ public partial class GameBridge(ClientConfig config)
     {
         // WO-136: while a world loads nothing is bound or written natively either (the replay feeds it later).
         if (!replay && Wo136HeldType(type) && Wo136Holding) return;
-        if (_w140Separate && Wo140Rules.DroppedWhenSeparate(type)) return;   // WO-140: a joiner in its own world (counted by the processor)
+        if (W140Away && Wo140Rules.DroppedWhenSeparate(type)) return;   // WO-140: a joiner in its own world (counted by the processor); WO-229: or loading it
         if (type == Protocol.NpcStateDown
             && payload.Length >= 1 + 1 + 1 + Protocol.NpcStateFixedTail
             && payload.Length <= 1 + 1 + Protocol.MaxNpcNameLen + Protocol.NpcStateFixedTail)
@@ -5214,7 +5217,7 @@ public partial class GameBridge(ClientConfig config)
                         byte sourceId = payload[0];
                         bool paused = payload[1] != Protocol.PauseStateExited;
                         Wo138OnPeerPause(sourceId, payload[1]);
-                        await ApplyPeerPauseAsync(sourceId, paused, ct);
+                        await ApplyPeerPauseAsync(sourceId, paused, ct, Wo229BadgeMenu(payload[1]));   // WO-229 Phase 4: the badge only for a menu
                     }
                     else if (type == Protocol.PlayerStateDown && payloadLen == Protocol.PlayerStateDownPayloadLen)
                     {
@@ -6382,6 +6385,9 @@ public partial class GameBridge(ClientConfig config)
                 return;
             case string w228 when w228.StartsWith("w228_", StringComparison.Ordinal):   // WO-228: the switches, the status, the bench's verbs
                 Wo228OnEvent(name, arg);
+                return;
+            case string w229 when w229.StartsWith("w229_", StringComparison.Ordinal):   // WO-229: the switches, the status, a body inside something
+                Wo229OnEvent(name, arg);
                 return;
             case string w226 when w226.StartsWith("w226_", StringComparison.Ordinal):   // WO-226: the switches, the status
                 Wo226OnEvent(name, arg);

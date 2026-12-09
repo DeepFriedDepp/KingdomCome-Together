@@ -292,6 +292,7 @@ public partial class GameBridge
         };
         if (r == 1) { Interlocked.Increment(ref _w189ProfilesApplied); if (op == '-') _w189Mirrored.TryRemove(name, out _); else _w189Mirrored[name] = 1; }
         Console.WriteLine($"WO189-PROFILE host '{op}{name}' on the joiner: {res}");
+        if (r == 1 && op != '-') Wo229OnHostLayer(name);   // WO-229: its objects may stand where this player stands (the field's coal cart)
     }
 
     /// <summary>B3: the join's Ready -- the host's active quest profiles asked for (a few seconds after, the world settled).</summary>

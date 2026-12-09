@@ -811,7 +811,17 @@ public partial class GameBridge
                 if (pr is not { Ok: true }) continue;
                 // the snap may have moved him a little: the spot he stands on is checked too; a non-public one puts him back where he was
                 var after = await Wo183AreasAtAsync([(pr.After[0], pr.After[1], pr.After[2])]);
-                if (after.Count == 1 && Wo183Rules.IsPublicSpot(after[0])) return (pr, rm, "placed");
+                if (after.Count == 1 && Wo183Rules.IsPublicSpot(after[0]))
+                {
+                    // WO-229: and the body fits there (the engine's own physics); a spot inside something solid is passed over
+                    if (W229On("w229_place_free") && Wo229Rules.TryParseHere(await AskModAsync("KCD2MP_W229Here", 2000), out bool inside, out _, out _, out _, out string what) && inside)
+                    {
+                        Interlocked.Increment(ref _w229SnapRefused);
+                        Console.WriteLine(FormattableString.Invariant($"W229-PLACE the landing at ({pr.After[0]:F1}, {pr.After[1]:F1}, {pr.After[2]:F1}) is inside {what} -- next spot"));
+                        continue;
+                    }
+                    return (pr, rm, "placed");
+                }
                 Console.WriteLine($"WO179-LAND the snapped spot is {(after.Count == 1 ? after[0] : "unknown")}, not public -- he is put back where he was");
                 _w179OwnMoveMs = Environment.TickCount64;
                 await _combat.JoinPlaceAsync(pr.Before[0], pr.Before[1], pr.Before[2], 0f);

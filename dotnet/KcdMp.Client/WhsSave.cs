@@ -398,6 +398,29 @@ public static partial class WhsSave
         /// <summary>WO-144 1.4: the record carries an item list (0x1301/0x0007). An early (tutorial-era)
         /// Henry can have none (WO-132): its items are then not in the file to compare.</summary>
         public bool HasItemList;
+        /// <summary>WO-229 Phase 2: the story's outfit override the record names (inventory field 0x1301/0x0008, a quest element
+        /// "...playeroutfitoverride..."): while it is on, the game dresses Henry in its outfit and keeps his own items and money under
+        /// it -- the live inventory then shows only the outfit. Null = none named.</summary>
+        public string? OutfitOverride;
+    }
+
+    /// <summary>WO-229 Phase 2: the last quest element named "...playeroutfitoverride..." in an inventory's override field, or null.</summary>
+    public static string? OutfitOverrideName(ReadOnlySpan<byte> b)
+    {
+        string? last = null;
+        int i = 0;
+        while (i < b.Length)
+        {
+            int j = i;
+            while (j < b.Length && b[j] >= 0x20 && b[j] < 0x7F) j++;
+            if (j - i >= 8)
+            {
+                string t = Encoding.ASCII.GetString(b[i..j]);
+                if (t.Contains("playeroutfitoverride", StringComparison.OrdinalIgnoreCase)) last = t;
+            }
+            i = j + 1;
+        }
+        return last;
     }
 
     public static PlayerSoul DecodePlayerSoul(byte[] raw, Node rec)
@@ -470,6 +493,7 @@ public static partial class WhsSave
                     res.Inventory.Add(new InvItem(GuidStr(b), BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(16)), GuidStr(b.AsSpan(20)), string.Join(";", ps)));
                 }
             }
+            if (inv.TryGetValue(0x0008, out var ovr)) res.OutfitOverride = OutfitOverrideName(Payload(raw, ovr[0]));   // WO-229 Phase 2
             if (inv.TryGetValue(0x0006, out var eqn))
             {
                 var eq = KidsOf(raw, eqn[0]);

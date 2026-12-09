@@ -629,6 +629,7 @@ public partial class GameBridge
                 {
                     byte r = msg.Body.Length > 0 ? msg.Body[0] : (byte)0;
                     Console.WriteLine($"MP-JOIN host: join 0x{j.JoinId:x8}: {j.Partner} aborted while loading ({Protocol.JoinAbortName(r)})");
+                    _ = Wo229HostToldAbortAsync(j.Partner, r);   // WO-229 Phase 2: the host is told too
                     resumeReason = r == Protocol.JoinAbortJoinerCancel ? "cancel" : "failed";
                     return;
                 }
@@ -740,6 +741,7 @@ public partial class GameBridge
         {
             await WriteJoinAsync(WorldReceiver.BuildReady(_joinReceivedId, _joinReceivedSeq));
             Console.WriteLine($"MP-JOIN joiner: ready sent for join 0x{_joinReceivedId:x8} (worldsaved_seq={_joinReceivedSeq}, {why})");
+            Wo229JoinReady();   // WO-229 Phase 2: a join that came through ends the kept session's count
             _ = Wo210AfterSkipAsync("join");   // WO-210 A.4: the host's whole-body states afresh for this world
             SetJoinUi("ready", "In the world.");
             _joinReceivedId = 0;

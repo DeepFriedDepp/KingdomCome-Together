@@ -325,7 +325,7 @@ public partial class GameBridge
         }
         float x = _w179HavePos ? _w179X : _lastX, y = _w179HavePos ? _w179Y : _lastY, z = _w179HavePos ? _w179Z : _lastZ;
         _w179OwnMoveMs = Environment.TickCount64;
-        var pr = await _combat.JoinPlaceAsync(x, y, z, Wo194Rules.NudgeM);
+        var pr = await W229PlaceAsync(x, y, z, Wo194Rules.NudgeM, $"the nudge after '{o.Name}'");   // WO-229: where the body fits
         if (pr is not { Ok: true }) { Console.WriteLine($"WO194-NUDGE '{o.Name}' not moved (the placement refused)"); return; }
         bool ground = false;
         for (int i = 0; i < 6 && !ground; i++)

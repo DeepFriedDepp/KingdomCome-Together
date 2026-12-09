@@ -437,7 +437,7 @@ public partial class GameBridge
     {
         ushort f = 0;
         if (_joinedWorld) f |= Protocol.LeashFlagInWorld;
-        if (_w140Separate) f |= Protocol.LeashFlagSeparate;   // WO-140: in its own world -- the host does not leash it
+        if (W140Away) f |= Protocol.LeashFlagSeparate;   // WO-140: in its own world -- the host does not leash it
         if (_localDowned) f |= Protocol.LeashFlagDowned;
         if (_jj is not null || _rewinding || _where is GameWhere.Loading or GameWhere.Menu) f |= Protocol.LeashFlagLoading;
         if (_localCutsceneActive || W183CrimeProcess() != "") f |= Protocol.LeashFlagCutscene;   // WO-183 3d: an arrest / crime stop / punishment holds the pull like a scene
@@ -596,7 +596,7 @@ public partial class GameBridge
                 }
                 await Task.Delay(300);
             }
-            var pr = await _combat.JoinPlaceAsync(hx, hy, hz, LeashPlaceDistM);
+            var pr = await W229PlaceAsync(hx, hy, hz, LeashPlaceDistM, $"the leash's pull #{c.Seq}");   // WO-229: where the body fits
             if (pr is null)
             {
                 result = Protocol.LeashResultNoPlugin;

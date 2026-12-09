@@ -65,6 +65,7 @@ public partial class GameBridge
     {
         if (_joinedWorld == on) return;
         _joinedWorld = on;
+        if (on) Wo229HomeLoad(false, "joined the host's world");   // WO-229 Phase 2
         Wo122EnsureWatcher();
     }
 
@@ -471,6 +472,7 @@ public partial class GameBridge
         if (!JoinerSharedEffective) return Task.CompletedTask;
         var j = new JoinerJoin { JoinId = joinId, Host = host, WorldSavedSeq = seq, InWorld = _where == GameWhere.World, OfferMd5 = _joinReceivedMd5 };
         _jj = j;
+        Wo229HomeLoad(false, "a join starts");   // WO-229 Phase 2: the join's own frames are wanted
         // Never awaited by the frame loop: observed, awaiting it held every relay
         // frame (the host's positions, its aborts) for the whole ~50 s load.
         _ = Task.Run(() => RunJoinerJoinAsync(j, stagedPath));
@@ -739,8 +741,8 @@ public partial class GameBridge
         // 3. the Henry is the spliced one. WO-144 1.4: money decides; items that differ (or a
         // tutorial-era file that keeps no item list) are a warning, not an abort -- a tutorial join
         // was sent home ~1 s after its load over an item count the file could not state.
-        string henry = await AskModAsync("KCD2MP_Wo124Henry", 8000);
-        var (hv, hWhy) = JudgeHenry(j.Henry!, henry);
+        string henry = Wo229TestLoss(await AskModAsync("KCD2MP_Wo124Henry", 8000));   // WO-229: the bench's staged loss (test env only)
+        var (hv, hWhy) = JudgeHenry(j.Henry!, henry, W229On("w229_henry_story"));   // WO-229 Phase 2: the story's outfit known
         Console.WriteLine($"MP-JOIN joiner: join 0x{j.JoinId:x8} step 3 Henry check: {hv switch { HenryVerdict.Match => "MATCH", HenryVerdict.Warning => "WARNING (joined anyway)", _ => "MISMATCH" }} -- {hWhy}");
         if (hv == HenryVerdict.Mismatch)
         {
@@ -751,7 +753,7 @@ public partial class GameBridge
         // 4. beside the host, on the ground
         if (_ghostLastPos.TryGetValue(j.Host, out var hp) && (DateTime.UtcNow - hp.AtUtc).TotalSeconds < 10)
         {
-            var pr = await _combat.JoinPlaceAsync(hp.X, hp.Y, hp.Z, 3.0f);
+            var pr = await W229PlaceAsync(hp.X, hp.Y, hp.Z, 3.0f, $"join 0x{j.JoinId:x8} beside the host");   // WO-229: where the body fits
             Console.WriteLine(pr is null
                 ? $"MP-JOIN joiner: join 0x{j.JoinId:x8} step 4 beside the host: no answer from the plugin (the joiner keeps the spliced spot)"
                 : FormattableString.Invariant($"MP-JOIN joiner: join 0x{j.JoinId:x8} step 4 beside the host ({hp.X:F1}, {hp.Y:F1}, {hp.Z:F1}): {(pr.Ok ? "placed" : "NOT placed")} at ({pr.After[0]:F1}, {pr.After[1]:F1}, {pr.After[2]:F1}) snapped={On(pr.Snapped)} residual_m={pr.Residual:F2} moved_m={Dist(pr.Before, pr.After):F1}"));
@@ -780,11 +782,17 @@ public partial class GameBridge
     /// with the money matching, or a file with no item list to compare (a tutorial-era Henry,
     /// WO-132), is a warning: the join goes on.
     /// </summary>
-    public static (HenryVerdict Verdict, string Why) JudgeHenry(WhsSave.PlayerSoul file, string live)
+    public static (HenryVerdict Verdict, string Why) JudgeHenry(WhsSave.PlayerSoul file, string live, bool storyAware = false)
     {
         var (ok, why) = CompareHenry(file, live);
         if (ok) return (HenryVerdict.Match, why);
         if (why.StartsWith("the live read is incomplete", StringComparison.Ordinal)) return (HenryVerdict.Mismatch, why);
+        // WO-229 Phase 2 (w229_henry_story): the story dresses Henry in an outfit for now (after the prison: the record's outfit
+        // override) -- the game then shows only that outfit and no money, and keeps the file's own items and money under it (the
+        // record spliced in is the file read back). That is the world's story, not a loss: joined with a warning. Anything else
+        // that differs in money is still a mismatch.
+        if (storyAware && Wo229Rules.StoryOutfit(file, live) is string outfit)
+            return (HenryVerdict.Warning, why + "; " + outfit);
         // no item list at all: neither money nor items are in the file to compare
         if (!file.HasItemList) return (HenryVerdict.Warning, why + "; the file keeps no item list: money and items not compared");
         var m = Regex.Match(why, @"^money file=(-?\d+) live=(-?\d+)");
@@ -934,6 +942,7 @@ public partial class GameBridge
         _joinReceivedId = 0;
         if (ReferenceEquals(_jj, j)) _jj = null;
         if (!_w207LinkRejoin) _autoRequests = 99;   // no automatic retry into the same failure (a join the link cut is not one: WO-207 C.4)
+        if (await Wo229KeepSessionAsync(why, message)) return;   // WO-229 Phase 2 (w229_join_keep): asked again once, then the player chooses
         await LeaveSharedWorldAsync(why, message);
     }
 
@@ -960,6 +969,7 @@ public partial class GameBridge
         if (why == "relay-lost" && finalWhy == "" && src is not null && _joinedTag is string homeTag && W211Fix("drop_henry_home"))
             src = await Wo211SpliceHomeAsync(homeTag, src) ?? src;
         SetJoinedWorld(false);
+        if (src is not null) Wo229HomeLoad(true, why);   // WO-229 Phase 2: from this load on nothing of the host's world is applied here
         _jj = null;
         _rewinding = false;
         _rejoinPending = false;

@@ -1109,7 +1109,7 @@ public partial class GameBridge
                     if (waitMs > 0) await Task.Delay(waitMs);
                     if (!_ghostLastPos.TryGetValue(hid, out hp)) break;
                     _w179OwnMoveMs = Environment.TickCount64;
-                    var pr = await _combat.JoinPlaceAsync(hp.X, hp.Y, hp.Z, 1.5f);
+                    var pr = await W229PlaceAsync(hp.X, hp.Y, hp.Z, 1.5f, $"the scene follow ({why})");   // WO-229: where the body fits
                     if (pr is { Ok: true }) { placed = FormattableString.Invariant($"placed beside the host at ({pr.After[0]:F1}, {pr.After[1]:F1}, {pr.After[2]:F1})"); Interlocked.Increment(ref _w228Placed); break; }
                 }
                 Volatile.Write(ref _w228PlacedMs, Environment.TickCount64);
