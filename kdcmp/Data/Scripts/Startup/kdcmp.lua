@@ -35548,6 +35548,8 @@ do
             w.dbgMapOff = wantOff
             w.dbgMapAt = now
         end
+        -- WO-229 D (mp_w229_no_debug_draw): the game's combat debug text has its own keys outside that key map (see the function)
+        if KCD2MP_W229DebugDrawCheck then pcall(KCD2MP_W229DebugDrawCheck, inSession, w211_is_on("allow_fly"), now) end
         if not inSession or not (player and player.player and player.player.GetFlyMode) then return end
         local off = FlyMode_Off or 0
         local ok, mode = pcall(function() return player.player:GetFlyMode() end)
@@ -38547,7 +38549,7 @@ do
         w229_join_keep = "the rejoin: a join that fails after its load keeps the session -- asked again once, then you choose",
         w229_menu_dof = "conversations: (listener) after a listen your own picture is sharp again, also when the pause menu was open during it",
         w229_load_gap = "the rejoin: once you go back to your own save, nothing of the host's world is put into it (from that load on)",
-        w229_no_debug_draw = "screen: the game's own debug text is never drawn over your game",
+        w229_no_debug_draw = "screen: the game's own combat debug text (its Shift+I keys under -devmode) is turned off again in a session (mp_allow_fly keeps it)",
         w229_duel_hud = "duels: when a duel between the players ends, its notices, its fight mark, its music and the HUD go back to what they were",
         w229_menu_badge = "figures: your partner's name badge says \"in menu\" only when he is in a menu, not in a dance, a minigame or a scene",
         w229_hud_back = "screen: after a scene your game's own HUD is looked at, and shown again if the scene left it hidden",
@@ -38601,7 +38603,7 @@ do
         for k in pairs(W229.HELP) do parts[#parts + 1] = "mp_" .. k .. "=" .. (KCD2MP_W229On(k) and "on" or "off") end
         table.sort(parts)
         local s = W229.space or {}
-        mp_log("W229-STATUS " .. table.concat(parts, " ") .. string.format(" | space_tests=%d inside=%d faults=%d gait_held=%d hud_checks=%d hud_back=%d duel_cleans=%d duel_left=%d", s.tests or 0, s.inside or 0, s.faults or 0, W229.gaitHeld or 0, W229.hudChecks or 0, W229.hudBack or 0, W229.duelCleans or 0, W229.duelLeft or 0) ..
+        mp_log("W229-STATUS " .. table.concat(parts, " ") .. string.format(" | space_tests=%d inside=%d faults=%d gait_held=%d hud_checks=%d hud_back=%d duel_cleans=%d duel_left=%d debug_cleared=%d", s.tests or 0, s.inside or 0, s.faults or 0, W229.gaitHeld or 0, W229.hudChecks or 0, W229.hudBack or 0, W229.duelCleans or 0, W229.duelLeft or 0, W229.dbgCleared or 0) ..
             " (the agent's numbers follow in its log: MP-W229-STATS)")
         KCD2MP_EmitEvent("w229_status", "")
         return true
@@ -38778,6 +38780,48 @@ do
         end
         if W229.hudChecks <= 20 then mp_log(string.format("W229-HUD after a %s: the HUD is there (%d of %d shown)", tostring(why), vis, #W229.HUD_CLIPS)) end
         return "shown"
+    end
+
+    -- D (mp_w229_no_debug_draw): the field's text overlay (0.66.3: per-person combat state on the left, "Pending Action Queue" on the
+    -- right) is the game's own combat debug panel. It draws while the cvar wh_cs_DebugInfo is not empty. CombatModule sets it from its
+    -- own keyboard listener, which is live under -devmode and is NOT one of the game's key maps (so the mod's debug-map guard, WO-226,
+    -- never covered it): Shift+I = the person under the crosshair, Ctrl+Shift+I = everyone ("1"); Shift+P sets the AI automation
+    -- drawing (wh_cs_AutomationAction_DebugDrawTarget + _DebugDraw). ai_DebugDraw and ca_DebugText do not touch it (the field tried).
+    -- In a session (mp_allow_fly off) these cvars are put back to empty / 0 within half a second; one line a change. Only cvars are
+    -- read here, never a key.
+    W229.DEBUG_CVARS = {
+        { "wh_cs_DebugInfo", "" },
+        { "wh_cs_AutomationAction_DebugDrawTarget", "" },
+        { "wh_cs_AutomationAction_DebugDraw", "0" },
+    }
+    function KCD2MP_W229DebugDrawCheck(inSession, allowed, now)
+        if not (inSession and not allowed and KCD2MP_W229On("w229_no_debug_draw")) then return false end
+        now = now or os.clock()
+        if (now - (W229.dbgAt or -10)) < 0.5 then return false end
+        W229.dbgAt = now
+        local cleared = 0
+        for _, c in ipairs(W229.DEBUG_CVARS) do
+            local ok, v = pcall(System.GetCVar, c[1])
+            if ok and v ~= nil then
+                local s = tostring(v)
+                local isDefault = (s == c[2]) or (c[2] == "0" and tonumber(s) == 0)
+                if not isDefault then
+                    local okS = pcall(System.SetCVar, c[1], c[2])
+                    W229.dbgCleared = (W229.dbgCleared or 0) + 1
+                    cleared = cleared + 1
+                    mp_log(string.format("W229-DEBUG the game's own combat debug drawing was on (%s=\"%s\" -- its Shift+I / Ctrl+Shift+I / Shift+P keys under -devmode, outside its key maps) -- put back to \"%s\" in this session%s (mp_allow_fly on keeps it) [n=%d]",
+                        c[1], s:sub(1, 60), c[2], okS and "" or " -- the call FAILED", W229.dbgCleared))
+                end
+            end
+        end
+        if cleared > 0 then
+            KCD2MP_EmitEvent("w229_debug", tostring(cleared))
+            if (now - (W229.dbgToldAt or -100)) >= 30 then
+                W229.dbgToldAt = now
+                pcall(KCD2MP_ShowNativeToast, "The game's combat debug text (its Shift+I key) is turned off in co-op.")
+            end
+        end
+        return cleared > 0
     end
     function KCD2MP_W229HudSoon(why, switch)
         if not KCD2MP_W229On(switch or "w229_hud_back") then return false end

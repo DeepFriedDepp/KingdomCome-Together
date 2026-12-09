@@ -29,7 +29,7 @@ public partial class GameBridge
             : $"W229-HOME back with the host ({why}) -- the host's world is applied here again");
     }
 
-    private long _w229ReapplyCuts, _w229Forgets;
+    private long _w229ReapplyCuts, _w229Forgets, _w229DebugCleared;
 
     /// <summary>A re-apply loop (WO-141/143, after a load) stops at the row where this game left the host's world: the bench's twin
     /// crashed 6 s into its own load after one tick, started 40 ms before the leave, sent 80 activities and 24 hand/gait rows over
@@ -155,7 +155,7 @@ public partial class GameBridge
 
     private bool Wo229BadgeMenu(byte state) => W229On("w229_menu_badge") ? Wo229Rules.BadgeIsMenu(state) : state != 0;
 
-    private string Wo229MoreStats() => $" home_loads={Interlocked.Read(ref _w229HomeLoads)} home_now={On(_w229HomeLoad)} reapply_cuts={Interlocked.Read(ref _w229ReapplyCuts)} forgets={Interlocked.Read(ref _w229Forgets)} keep_retries={Interlocked.Read(ref _w229KeepRetries)} keep_prompts={Interlocked.Read(ref _w229KeepPrompts)} dance_stands={Interlocked.Read(ref _w229DanceStands)}";
+    private string Wo229MoreStats() => $" home_loads={Interlocked.Read(ref _w229HomeLoads)} home_now={On(_w229HomeLoad)} reapply_cuts={Interlocked.Read(ref _w229ReapplyCuts)} forgets={Interlocked.Read(ref _w229Forgets)} keep_retries={Interlocked.Read(ref _w229KeepRetries)} keep_prompts={Interlocked.Read(ref _w229KeepPrompts)} dance_stands={Interlocked.Read(ref _w229DanceStands)} debug_cleared={Interlocked.Read(ref _w229DebugCleared)}";
 
     // ---- Phase 4: the dancer out of her seat first (mp_w229_dance_stand)
     private long _w229DanceStands;

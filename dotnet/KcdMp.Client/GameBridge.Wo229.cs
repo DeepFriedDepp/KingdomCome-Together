@@ -55,6 +55,10 @@ public partial class GameBridge
             case "w229_status":
                 Console.WriteLine(Wo229StatsLine());
                 return;
+            case "w229_debug":    // D: the game's combat debug drawing was on in a session (its own Shift+I keys) and the script put it back
+                Interlocked.Increment(ref _w229DebugCleared);
+                Console.WriteLine($"MP-W229 the game's combat debug drawing was turned off again in this session ({arg} cvar(s); its own Shift+I / Ctrl+Shift+I / Shift+P keys)");
+                return;
             case "w229_inside":   // the script found this player's body inside something solid (mp_unstuck, a listen's end): freed here
                 _ = Wo229FreeHereAsync(arg ?? "script", false);
                 return;

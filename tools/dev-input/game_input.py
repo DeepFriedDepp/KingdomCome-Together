@@ -39,7 +39,8 @@ SCAN = {'1': 0x02, '2': 0x03, '3': 0x04, '4': 0x05, 'b': 0x30, 'r': 0x13, 'f': 0
         'm': 0x32, 'j': 0x24, 'f3': 0x3D,   # WO-211: the map, the journal (B's menu storm), the Modding Tools' flight key (E)
         'x': 0x2D,   # WO-217: the trade screen's close-the-deal key
         'lshift': 0x2A, 'c': 0x2E,   # WO-223: the approach's sprint (held) and the crouch toggle
-        'f10': 0x44, 'f11': 0x57, '7': 0x08, 'npmul': 0x37, 'np0': 0x52, 'npdiv': 0x35}   # WO-229: the game's own debug actionmap's keys
+        'f10': 0x44, 'f11': 0x57, '7': 0x08, 'npmul': 0x37, 'np0': 0x52, 'npdiv': 0x35,   # WO-229: the game's own debug actionmap's keys
+        'lctrl': 0x1D, 'p': 0x19}   # WO-229 D: the game's combat debug keys (Shift+I, Ctrl+Shift+I, Shift+P), sent to a bench window
 EXTENDED = {'home', 'delete', 'insert', 'end', 'pgup', 'pgdn', 'npdiv'}   # WO-178: the navigation keys are extended scan codes
 KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_SCANCODE, KEYEVENTF_KEYUP, INPUT_MOUSE, INPUT_KEYBOARD = 0x0008, 0x0002, 0, 1
