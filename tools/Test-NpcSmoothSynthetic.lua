@@ -143,10 +143,11 @@ do
     noErrs("(a)")
 
     -- ------------------------------------------ (b) hold at newest, no overshoot
-    -- Stream stops at t=2.0 (x=3.0). Tick on to 2.5 s.
+    -- Stream stops at t=2.0 (x=3.0). Tick on to 3.0 s (WO-229 mp_w229_gait_settle: a stop is taken once the idle has been asked
+    -- for 0.6 s, so the walk -> idle change lands after 2.5 s now).
     local logHold = #LOG
     local okHold, okNoOver, holdBad = true, true, nil
-    for i = 41, 50 do
+    for i = 41, 60 do
         NOW = i * 0.05
         tick()
         if e.px > 3.0 + 1e-9 then okNoOver = false end

@@ -99,6 +99,13 @@ public static class Wo229Rules
     /// <summary>Phase 1: how long a look-again waits for the script's answer (a busy queue after a load or a scene).</summary>
     public const int LookAnswerMs = 8000;
 
+    /// <summary>Phase 4 (mp_w229_dance_stand): a one-shot of the host's that is a dance (the feast's pair dance). The field: the dancer's
+    /// copy on the joiner still sat in her chair and her half "never played" (the DLL keeps a copy's seat through a one-shot).</summary>
+    public static bool DanceShot(string? fragment) => fragment is not null && fragment.StartsWith("Party_Dancing", StringComparison.Ordinal);
+
+    /// <summary>The wait between the copy's leave of its seat and the dance's start (the stand-up's first frames).</summary>
+    public const int DanceStandMs = 700;
+
     /// <summary>Phase 2 (w229_join_keep): a join that fails after its load is asked again this many times before the player chooses.</summary>
     public const int KeepRetries = 1;
     public const int KeepRetryDelayMs = 5000;

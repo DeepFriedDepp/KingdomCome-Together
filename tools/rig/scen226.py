@@ -1026,6 +1026,12 @@ def blows_of(att_rows, def_rows, blocks):
     return rows
 
 
+# WO-229 Phase 4: the player's own combat state after a duel (the field: a "pursuit" notice and the fight mark stayed)
+AFTER_Q = ('local s = player and player.soul; local m, d = "?", "?"; if s then pcall(function() m = tostring(s:IsInCombatMode()) end); '
+           'pcall(function() d = tostring(s:IsInCombatDanger()) end) end; local w = "?"; pcall(function() w = tostring(player.human:IsWeaponDrawn()) end); '
+           'System.LogAlways(string.format("[W229A] mode=%s danger=%s drawn=%s", m, d, w))')
+
+
 def one_duel(r, label, winner, weapon, challenger, mode='knockout', blocks=DUEL_BLOCKS, secs=DUEL_S, frames=(), stage=True, npc=None, late_draw=False):
     """One duel from the challenge to both players as before. mode: knockout (the winner strikes until the loser goes down), yield (the
     loser yields after a few blows), apart (the loser is taken 36 m off), npc (an NPC of the host's world is set on the joiner's figure),
@@ -1131,6 +1137,10 @@ def one_duel(r, label, winner, weapon, challenger, mode='knockout', blocks=DUEL_
         after = {'host': vit(r.a), 'joiner': vit(r.b)}
         if all(after[k] and before[k] and not after[k]['down'] and abs(after[k]['hp'] - before[k]['hp']) <= 2.0 and after[k]['phase'] == 'idle' for k in ('host', 'joiner')): break
     row['after'] = after; row['back_s'] = round(time.time() - t1, 1)
+    if os.environ.get('KCDMP_RIG_W226_AFTER_FRAMES') == '1':   # WO-229 Phase 4: what each screen shows once the duel is over
+        time.sleep(3.0)
+        row['frame_after'] = pair_frames(r, '%s-after' % label)
+        row['combat_after'] = {k: c.ask(AFTER_Q, 'W229A', 6) for c, k in ((r.a, 'host'), (r.b, 'joiner'))}
     for c in (r.a, r.b): c.stop_keep()
     row['health_as_before'] = bool(after) and all(after[k] and before[k] and abs(after[k]['hp'] - before[k]['hp']) <= 2.0 for k in ('host', 'joiner'))
     row['stamina_back'] = bool(after) and all(after[k] and before[k] and after[k]['st'] >= before[k]['st'] - 10.0 for k in ('host', 'joiner'))

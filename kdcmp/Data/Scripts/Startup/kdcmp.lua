@@ -10838,6 +10838,21 @@ function KCD2MP_NpcPuppetTick(arg, gen)
                 tag, anim = p.animTag, p.animClip or anim
                 W214.animHeld = (W214.animHeld or 0) + 1
             end
+            -- WO-229 (mp_w229_gait_settle): a copy whose stream comes in bursts (a step, then nothing: the bench's ttro_man_65 read
+            -- sprint 10 m/s and idle in turn, twice a second) flipped its clip on every burst, past the 0.4 s hold, and each flip queued
+            -- an animation: 2,404 "Animation-queue overflow" lines in one bench joiner, the field joiner's 3,027 on the horses. A STOP
+            -- (a moving gait to the idle) is taken only once the idle has been asked for 0.6 s without a break; a start or a change of
+            -- pace is taken at once (a copy that moves never slides in its idle); the combat idle is never held.
+            if KCD2MP_W229On and KCD2MP_W229On("w229_gait_settle") and p.animTag ~= nil and tag ~= p.animTag and tag == "idle"
+               and p.animTag ~= "combatidle" then
+                if p.w229Want ~= tag then p.w229Want, p.w229WantAt = tag, now end
+                if (now - (p.w229WantAt or now)) < 0.6 then
+                    tag, anim = p.animTag, p.animClip or anim
+                    W229.gaitHeld = (W229.gaitHeld or 0) + 1
+                end
+            else
+                p.w229Want = nil
+            end
             -- WO-225 (PR11 41b's rule, widened): a copy its own engine has in a seat or bed state gets no clip of ours on that layer -- a
             -- clip of ours there is what the park later stopped, the engine's seat clip with it (97 seat clips stopped in the first proof
             -- run, every one under a clip of ours started on the seated body). Looked at twice a second per copy.
@@ -25733,6 +25748,7 @@ function KCD2MP_W170Scene(n)
     n = tonumber(n) or 0
     if n ~= w.sceneRunning then
         mp_log(string.format("WO170-SCENE running=%d (was %d) held=%d", n, w.sceneRunning, (function() local c = 0; for _ in pairs(w.held) do c = c + 1 end; return c end)()))
+        if n == 0 and (tonumber(w.sceneRunning) or 0) > 0 and KCD2MP_W229HudSoon then pcall(KCD2MP_W229HudSoon, "scene", "w229_hud_back") end   -- WO-229
     end
     w.sceneRunning = n
     w.sceneAt = os.clock()
@@ -38534,6 +38550,9 @@ do
         w229_no_debug_draw = "screen: the game's own debug text is never drawn over your game",
         w229_duel_hud = "duels: when a duel between the players ends, its notices, its fight mark, its music and the HUD go back to what they were",
         w229_menu_badge = "figures: your partner's name badge says \"in menu\" only when he is in a menu, not in a dance, a minigame or a scene",
+        w229_hud_back = "screen: after a scene your game's own HUD is looked at, and shown again if the scene left it hidden",
+        w229_dance_stand = "people: (joiner) the one your partner dances with at a feast leaves her seat first, so her half of the dance plays",
+        w229_gait_settle = "people: (joiner) a person of the host's world changes walk, run or rest only once the change holds (no clip flicker, no animation queue overflow)",
     }
     W229.OFF_BY_DEFAULT = {}
     W229.APPLY = {}
@@ -38582,7 +38601,7 @@ do
         for k in pairs(W229.HELP) do parts[#parts + 1] = "mp_" .. k .. "=" .. (KCD2MP_W229On(k) and "on" or "off") end
         table.sort(parts)
         local s = W229.space or {}
-        mp_log("W229-STATUS " .. table.concat(parts, " ") .. string.format(" | space_tests=%d inside=%d faults=%d", s.tests or 0, s.inside or 0, s.faults or 0) ..
+        mp_log("W229-STATUS " .. table.concat(parts, " ") .. string.format(" | space_tests=%d inside=%d faults=%d gait_held=%d hud_checks=%d hud_back=%d duel_cleans=%d duel_left=%d", s.tests or 0, s.inside or 0, s.faults or 0, W229.gaitHeld or 0, W229.hudChecks or 0, W229.hudBack or 0, W229.duelCleans or 0, W229.duelLeft or 0) ..
             " (the agent's numbers follow in its log: MP-W229-STATS)")
         KCD2MP_EmitEvent("w229_status", "")
         return true
@@ -38733,6 +38752,67 @@ do
         pcall(function() was = System.GetPostProcessFxParam("Dof_User_Active", 0) end)
         pcall(System.SetPostProcessFxParam, "Dof_User_Active", 0)
         mp_log(string.format("W229-DOF menu closed after a listen: the depth of field off (was %s)", tostring(was)))
+        return true
+    end
+
+    -- Phase 4 (mp_w229_hud_back, mp_w229_duel_hud): the field's joiner had no HUD 34 s after a Text cutscene the game ran fast on his
+    -- screen, and a duel's notices stayed after its end. Two seconds after the last scene ends (or a duel), with no scene, listen or
+    -- conversation running, the game's own HUD is read; hidden, it is shown again (the WO-172 way) and said so.
+    W229.HUD_CLIPS = { "Compass", "Stats", "Hints" }
+    function KCD2MP_W229HudCheck(why)
+        local w170 = KCD2MP.w170
+        if w170 and (tonumber(w170.sceneRunning) or 0) > 0 then return "scene" end
+        local C = KCD2MP.W203 and KCD2MP.W203.cam
+        if C and C.listening then return "listen" end
+        local dlg = false
+        pcall(function() dlg = player.human:IsInDialog() == true end)
+        if dlg then return "dialog" end
+        local vis = 0
+        for _, c in ipairs(W229.HUD_CLIPS) do local ok, v = pcall(UIAction.IsVisible, "hud", 0, c); if ok and v then vis = vis + 1 end end
+        W229.hudChecks = (W229.hudChecks or 0) + 1
+        if vis == 0 then
+            W229.hudBack = (W229.hudBack or 0) + 1
+            mp_log(string.format("W229-HUD after a %s: the game's HUD was hidden (0 of %d shown) -- shown again [n=%d]", tostring(why), #W229.HUD_CLIPS, W229.hudBack))
+            if KCD2MP_W172HudRestore then KCD2MP_W172HudRestore("w229-" .. tostring(why)) end
+            return "restored"
+        end
+        if W229.hudChecks <= 20 then mp_log(string.format("W229-HUD after a %s: the HUD is there (%d of %d shown)", tostring(why), vis, #W229.HUD_CLIPS)) end
+        return "shown"
+    end
+    function KCD2MP_W229HudSoon(why, switch)
+        if not KCD2MP_W229On(switch or "w229_hud_back") then return false end
+        W229.hudSeq = (W229.hudSeq or 0) + 1
+        local seq = W229.hudSeq
+        Script.SetTimer(2000, function() if W229.hudSeq == seq then pcall(KCD2MP_W229HudCheck, why) end end)
+        return true
+    end
+    -- the duel's end: the player's own combat state read (the field: "pursuit" and the fight mark stayed on screen), then the HUD
+    function KCD2MP_W229DuelOver(reason)
+        if not KCD2MP_W229On("w229_duel_hud") then return false end
+        local m, d = "?", "?"
+        pcall(function() m = tostring(player.soul:IsInCombatMode()) end)
+        pcall(function() d = tostring(player.soul:IsInCombatDanger()) end)
+        mp_log(string.format("W229-DUEL over (%s): this player in combat=%s danger=%s", tostring(reason), m, d))
+        -- The field (0.66.3, 19:15-19:16 and 19:30): after a duel the "pursuit" notice and the fighting mark stayed, and once the HUD
+        -- did not come back. A duel is a fight between this Henry and the partner's figure: the game keeps its hostile pair and its
+        -- skirmish until someone ends them -- the duel's end never did. 1 s after the end (the knockout's own fall first), the WO-174
+        -- clean-up ends exactly that (the pairs between this Henry and the figures, and a fight with a figure); never when a real
+        -- fight called the duel off. 2 s later the state is read again and logged.
+        if tostring(reason) ~= "fight" then
+            Script.SetTimer(1000, function()
+                local n = 0
+                if KCD2MP_W174Clean then local ok, r = pcall(KCD2MP_W174Clean, "w229-duel"); if ok then n = tonumber(r) or 0 end end
+                W229.duelCleans = (W229.duelCleans or 0) + 1
+                Script.SetTimer(2000, function()
+                    local m2, d2 = "?", "?"
+                    pcall(function() m2 = tostring(player.soul:IsInCombatMode()) end)
+                    pcall(function() d2 = tostring(player.soul:IsInCombatDanger()) end)
+                    if m2 == "true" or d2 == "true" then W229.duelLeft = (W229.duelLeft or 0) + 1 end
+                    mp_log(string.format("W229-DUEL 3 s after (%s): pairs removed=%d; this player in combat=%s danger=%s", tostring(reason), n, m2, d2))
+                end)
+            end)
+        end
+        KCD2MP_W229HudSoon("duel", "w229_duel_hud")
         return true
     end
 
@@ -39427,6 +39507,7 @@ do
         d_idle()
         D.stats.ends = D.stats.ends + 1
         mp_log(string.format("W226-PDUEL over id=%.0f reason=%s outcome=%s", tonumber(id) or 0, reason, outcome))
+        if KCD2MP_W229DuelOver then pcall(KCD2MP_W229DuelOver, reason) end   -- WO-229 Phase 4: the screen as it was
         if outcome == "won" then d_note(reason == "yield" and "Your partner yields. You won the duel." or "You won the duel.")
         elseif outcome == "lost" then d_note(reason == "yield" and "You yielded the duel." or "You lost the duel.")
         elseif reason == "apart" then d_note("The duel is off: you are too far apart.")

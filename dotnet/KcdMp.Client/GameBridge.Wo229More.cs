@@ -23,10 +23,36 @@ public partial class GameBridge
     {
         if (_w229HomeLoad == on) return;
         _w229HomeLoad = on;
-        if (on) { Interlocked.Increment(ref _w229HomeLoads); if (W229On("w229_load_gap")) _npcLua.Clear(); }   // nothing already waiting either
+        if (on) { Interlocked.Increment(ref _w229HomeLoads); if (W229On("w229_load_gap")) { _npcLua.Clear(); _ = Wo229ForgetHostRowsAsync(why); } }   // nothing already waiting either
         Console.WriteLine(on
             ? $"W229-HOME this game loads its own save ({why}) -- from now nothing of the host's world is applied here{(W229On("w229_load_gap") ? "" : " [w229_load_gap OFF: the host's world is still applied until the own-world mode starts]")}"
             : $"W229-HOME back with the host ({why}) -- the host's world is applied here again");
+    }
+
+    private long _w229ReapplyCuts, _w229Forgets;
+
+    /// <summary>A re-apply loop (WO-141/143, after a load) stops at the row where this game left the host's world: the bench's twin
+    /// crashed 6 s into its own load after one tick, started 40 ms before the leave, sent 80 activities and 24 hand/gait rows over
+    /// the next 2.2 s -- the DLL bound and posed the host's people while the engine began to tear that world down.</summary>
+    private bool Wo229ReapplyCut()
+    {
+        if (!(_w229HomeLoad && W229On("w229_load_gap")) && !_w140Separate) return false;
+        Interlocked.Increment(ref _w229ReapplyCuts);
+        return true;
+    }
+
+    /// <summary>The leave's own load: the DLL puts aside every activity, hand, gait and one-shot of the host's people at once (the same
+    /// calls WO-136's load hold makes, run by the DLL on the engine's thread at its frame point), instead of when the load hold starts.</summary>
+    private async Task Wo229ForgetHostRowsAsync(string why)
+    {
+        try
+        {
+            int? a = await _combat.Wo141ForgetAsync();
+            int? g = await _combat.Wo143ForgetAsync();
+            Interlocked.Increment(ref _w229Forgets);
+            Console.WriteLine($"W229-HOME the DLL put aside {a ?? 0} activit(ies) and {g ?? 0} gait/one-shot record(s) of the host's people ({why})");
+        }
+        catch (Exception ex) { Console.WriteLine($"W229-HOME the DLL's put-aside failed: {ex.GetType().Name}"); }
     }
 
     // ---------------------------------------------------------------- Phase 2: a failed join keeps the session (w229_join_keep)
@@ -81,6 +107,8 @@ public partial class GameBridge
             return;
         }
         Console.WriteLine("W229-KEEP the player chose his own save -- leaving the host's world");
+        _rejoinPending = false;   // the in-world rejoin of the host's reload is over: he chose his own save
+        _w229KeepTries = 0;
         await LeaveSharedWorldAsync(_w229KeepWhy, _w229KeepMsg);
     }
 
@@ -88,7 +116,10 @@ public partial class GameBridge
     /// unit more money than the game has -- money decides the check (WO-144 1.4), so this is a loss the check must refuse.</summary>
     private static string Wo229TestLoss(string live)
     {
-        if (Environment.GetEnvironmentVariable("KCDMP_TEST_W229_LOSS") != "1") return live;
+        // "1": every live read; any other value names a file, and the loss is staged only while that file exists (the bench
+        // makes a normal join first, then stages the loss for one rescue at a time).
+        string? v = Environment.GetEnvironmentVariable("KCDMP_TEST_W229_LOSS");
+        if (string.IsNullOrEmpty(v) || (v != "1" && !File.Exists(v))) return live;
         var parts = live.Split(' ');
         for (int i = 0; i < parts.Length; i++)
             if (parts[i].StartsWith("money=", StringComparison.Ordinal)
@@ -124,7 +155,22 @@ public partial class GameBridge
 
     private bool Wo229BadgeMenu(byte state) => W229On("w229_menu_badge") ? Wo229Rules.BadgeIsMenu(state) : state != 0;
 
-    private string Wo229MoreStats() => $" home_loads={Interlocked.Read(ref _w229HomeLoads)} home_now={On(_w229HomeLoad)} keep_retries={Interlocked.Read(ref _w229KeepRetries)} keep_prompts={Interlocked.Read(ref _w229KeepPrompts)}";
+    private string Wo229MoreStats() => $" home_loads={Interlocked.Read(ref _w229HomeLoads)} home_now={On(_w229HomeLoad)} reapply_cuts={Interlocked.Read(ref _w229ReapplyCuts)} forgets={Interlocked.Read(ref _w229Forgets)} keep_retries={Interlocked.Read(ref _w229KeepRetries)} keep_prompts={Interlocked.Read(ref _w229KeepPrompts)} dance_stands={Interlocked.Read(ref _w229DanceStands)}";
+
+    // ---- Phase 4: the dancer out of her seat first (mp_w229_dance_stand)
+    private long _w229DanceStands;
+
+    /// <summary>A dance one-shot of the host's on a copy here: the copy leaves its activity first (WO-141's own leave: it stands up),
+    /// then the dance is asked. The DLL keeps a copy's seat through a one-shot -- right for a meal or a tool, wrong for a dance.</summary>
+    private async Task Wo229DanceStandAsync(string name, string fragment)
+    {
+        if (!W229On("w229_dance_stand") || !Wo229Rules.DanceShot(fragment)) return;
+        bool? left = null;
+        try { left = await _combat.Wo141LeaveAsync(name); } catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or ObjectDisposedException) { }
+        Interlocked.Increment(ref _w229DanceStands);
+        Console.WriteLine($"W229-DANCE {name}: out of its seat first for the host's '{fragment}' (leave {(left is null ? "no answer" : left.Value ? "taken" : "nothing to leave")})");
+        await Task.Delay(Wo229Rules.DanceStandMs);
+    }
 
     private void Wo229OnEventMore(string name, string? arg)
     {

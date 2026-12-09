@@ -366,6 +366,9 @@ public partial class GameBridge
         {
             // WO-125 Phase 6: the host reloaded this world -- rejoin from inside it (the host defers while it loads).
             if (!_rejoinPending || DateTime.UtcNow < _autoNextUtc) return;
+            // WO-229 (mp_w229_join_keep): while the player is asked (F11 try again / F12 his own save) nothing asks for the host's world
+            // by itself -- the bench's abort run: this rejoin went out 0.1 s after the prompt, and its late end asked him a second time
+            if (_w229KeepAsked && W229On("w229_join_keep")) return;
             if (W202("rejoin_recover"))
             {
                 // WO-202 III.3: a rejoin that failed is tried again by itself (3 times, the gaps growing); after that the player is

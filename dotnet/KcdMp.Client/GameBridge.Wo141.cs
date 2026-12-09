@@ -245,12 +245,20 @@ public partial class GameBridge
     private async Task Wo141ReapplyAllAsync(string why)
     {
         int n = 0;
+        bool cut = false;
         if (W141Joiner)
             foreach (var (name, a) in _w141HostRows)
+            {
+                if (Wo229ReapplyCut()) { cut = true; break; }
                 if (!a.IsNone && !_w141Blocked.ContainsKey(name)) { await W160ApplyAsync(name, a); n++; }
-        foreach (var (peer, a) in _w141PeerRows)
-            if (!a.IsNone && peer != _myGhostId) { await _combat.Wo141ApplyAsync(Wo141Rules.AvatarName(peer), Wo141Rules.ForAvatar(a)); n++; }
-        if (n > 0) Console.WriteLine($"MP-W141 {n} activit{(n == 1 ? "y" : "ies")} applied again ({why})");
+            }
+        if (!cut)
+            foreach (var (peer, a) in _w141PeerRows)
+            {
+                if (Wo229ReapplyCut()) { cut = true; break; }
+                if (!a.IsNone && peer != _myGhostId) { await _combat.Wo141ApplyAsync(Wo141Rules.AvatarName(peer), Wo141Rules.ForAvatar(a)); n++; }
+            }
+        if (n > 0 || cut) Console.WriteLine($"MP-W141 {n} activit{(n == 1 ? "y" : "ies")} applied again ({why}){(cut ? " -- the rest NOT: this game left the host's world meanwhile (WO-229)" : "")}");
     }
 
     // ---------------------------------------------------------------- leave first: fight, down, talk

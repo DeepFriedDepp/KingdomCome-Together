@@ -265,6 +265,7 @@ public partial class GameBridge
                     if (r.Name == Wo228Rules.PlayerShotName) { await Wo228OnPartnerShotAsync(src, r); break; }   // WO-228: the partner's own dance, on his figure
                     if (!W141Active || !_w143Shots) { W164IdleRefused(!W141Active ? "not-active" : "oneshots-off"); break; }
                     if (Wo143Rules.Quiet(_w141Blocked.GetValueOrDefault(r.Name))) { Interlocked.Increment(ref _w143ShotsSkipped); W164IdleRefused("blocked-" + (_w141Blocked.GetValueOrDefault(r.Name) ?? "?").Replace(' ', '_')); break; }
+                    await Wo229DanceStandAsync(r.Name, r.Fragment);   // WO-229: a dancer leaves her seat first
                     var id = await _combat.Wo143OneShotAsync(r.Name, r.Fragment, r.Tags, r.AlignGuid, r.Flags);
                     if (id is >= 0) Interlocked.Increment(ref _w143ShotsPlayed); else { Interlocked.Increment(ref _w143ShotsSkipped); W164IdleRefused(id is null ? "dll-no-answer" : "dll-refused"); }
                     break;
@@ -350,9 +351,18 @@ public partial class GameBridge
     {
         if (!W141Joiner) return;
         int n = 0;
-        if (_w143Hands) foreach (var r in _w143HostHands.Values) if (!r.HandsEmpty) { await _combat.Wo143HandsAsync(r.Name, r.Left, r.Right); n++; }
-        if (_w143Gaits) foreach (var (name, m) in _w143HostGaits) if (m != 0) { await _combat.Wo143GaitsAsync(name, m); n++; }
-        if (n > 0) Console.WriteLine($"MP-W143 {n} hand/gait row(s) applied again ({why})");
+        bool cut = false;
+        if (_w143Hands) foreach (var r in _w143HostHands.Values)
+        {
+            if (Wo229ReapplyCut()) { cut = true; break; }
+            if (!r.HandsEmpty) { await _combat.Wo143HandsAsync(r.Name, r.Left, r.Right); n++; }
+        }
+        if (_w143Gaits && !cut) foreach (var (name, m) in _w143HostGaits)
+        {
+            if (Wo229ReapplyCut()) { cut = true; break; }
+            if (m != 0) { await _combat.Wo143GaitsAsync(name, m); n++; }
+        }
+        if (n > 0 || cut) Console.WriteLine($"MP-W143 {n} hand/gait row(s) applied again ({why}){(cut ? " -- the rest NOT: this game left the host's world meanwhile (WO-229)" : "")}");
     }
 
     // ---------------------------------------------------------------- the avatars: the players' minigames
