@@ -38744,16 +38744,25 @@ do
     -- mp_unstuck: a body inside something solid is freed at once (no second press)
     -- Phase 4 (w229_menu_dof): this player's menu closed (the agent's edge). A listen that ended in the last two minutes leaves the
     -- depth of field off: the menu's close put back what it saw when it opened, which can be the starter's.
-    function KCD2MP_W229MenuClosed()
+    -- The edge: the agent's pause state ('sqc_ptag_menu', often never written on a close) and the menu's own close sound
+    -- (why = "sound"). Skipped in this player's own conversation (its depth of field is the game's own then). Set once more 0.6 s
+    -- later: the menu's put-back can land after its sound.
+    function KCD2MP_W229MenuClosed(why, again)
         local C = KCD2MP.W203 and KCD2MP.W203.cam
         local at = C and C.dofOffAfterMenu
         if not at or not KCD2MP_W229On("w229_menu_dof") then return false end
         if C.listening then return false end   -- a listen runs: the starter's values come again within 0.2 s
         if os.clock() - at > 120 then C.dofOffAfterMenu = nil; return false end
+        local dlg = false
+        pcall(function() dlg = player.human:IsInDialog() == true end)
+        if dlg then return false end
         local was = nil
         pcall(function() was = System.GetPostProcessFxParam("Dof_User_Active", 0) end)
         pcall(System.SetPostProcessFxParam, "Dof_User_Active", 0)
-        mp_log(string.format("W229-DOF menu closed after a listen: the depth of field off (was %s)", tostring(was)))
+        if not again or (tonumber(was) or 0) > 0.5 then
+            mp_log(string.format("W229-DOF menu closed after a listen (%s%s): the depth of field off (was %s)", tostring(why or "pause"), again and ", again" or "", tostring(was)))
+        end
+        if not again then pcall(Script.SetTimer, 600, function() pcall(KCD2MP_W229MenuClosed, why, true) end) end
         return true
     end
 

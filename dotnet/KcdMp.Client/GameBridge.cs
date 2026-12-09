@@ -1896,6 +1896,8 @@ public partial class GameBridge(ClientConfig config)
             if (paused) StartInterpPump(); else StopInterpPump();
             if (!paused) _ = ExecLuaAsync("if KCD2MP_W229MenuClosed then KCD2MP_W229MenuClosed() end");   // WO-229 Phase 4 (w229_menu_dof)
         }
+        // WO-229 Phase 4: the pause menu's own close sound -- the music tag above often never says the menu closed
+        void OnLocalMenuCloseSound() => _ = ExecLuaAsync("if KCD2MP_W229MenuClosed then KCD2MP_W229MenuClosed('sound') end");
         // Time-skip sync (WO-38 Phase 1): log-tail only, like pause detection.
         _sendTimeSkip = (phase, kind, worldTime) => SendTimeSkipAsync(stream, phase, kind, worldTime, cts.Token);
         void OnLocalSkipTime(bool active)
@@ -1934,6 +1936,7 @@ public partial class GameBridge(ClientConfig config)
         if (_transport is LogTailGameTransport tailForPause)
         {
             tailForPause.PauseStateChanged += OnLocalPauseDetected;
+            tailForPause.MenuCloseSound += OnLocalMenuCloseSound;   // WO-229 Phase 4 (w229_menu_dof)
             tailForPause.SkipTimeStateChanged += OnLocalSkipTime;
             tailForPause.StoryBeatDetected += OnLocalStoryBeat;
             tailForPause.SaveInitiated += Wo174OnSaveInitiated;      // WO-174
@@ -2355,6 +2358,7 @@ public partial class GameBridge(ClientConfig config)
             if (_transport is LogTailGameTransport tailForPause2)
             {
                 tailForPause2.PauseStateChanged -= OnLocalPauseDetected;
+                tailForPause2.MenuCloseSound -= OnLocalMenuCloseSound;
                 tailForPause2.SkipTimeStateChanged -= OnLocalSkipTime;
                 tailForPause2.StoryBeatDetected -= OnLocalStoryBeat;   // WO-90
                 tailForPause2.SaveInitiated -= Wo174OnSaveInitiated;    // WO-174

@@ -261,6 +261,14 @@ public sealed class LogTailGameTransport : IGameTransport
     public event Action<bool>? PauseStateChanged;
 
     /// <summary>
+    /// WO-229 Phase 4: the game's own close sound of its pause menu ("PlayAudio: ui_menu_close"). The menu's music tag
+    /// ('sqc_ptag_menu', the pause edge above) is written only when the music system re-evaluates: the field's joiner closed his menu
+    /// five times with no tag line at all, while the open/close sounds paired 5 of 5. Only the depth-of-field put-back listens to it;
+    /// the pause state is unchanged. Raised on the tail loop's thread -- subscribers must not block.
+    /// </summary>
+    public event Action? MenuCloseSound;
+
+    /// <summary>
     /// Raised on the skip-time marker edges specifically (WO-38 Phase 1):
     /// true when the AfterSkipTime readiness observer starts waiting, false
     /// when it reports ready. The aggregate <see cref="PauseStateChanged"/>
@@ -906,6 +914,12 @@ public sealed class LogTailGameTransport : IGameTransport
         {
             try { CutsceneStateChanged?.Invoke(_cutsceneActive); }   // WO-94
             catch (Exception ex) { Console.WriteLine($"[quest] cutscene handler threw: {ex.Message}"); }
+        }
+
+        if (MenuCloseSound is not null && line.StartsWith("PlayAudio: ui_menu_close", StringComparison.Ordinal))
+        {
+            try { MenuCloseSound.Invoke(); }   // WO-229 Phase 4
+            catch (Exception ex) { Console.WriteLine($"[pause] menu-close handler threw: {ex.Message}"); }
         }
 
         bool after = AggregatePaused;
