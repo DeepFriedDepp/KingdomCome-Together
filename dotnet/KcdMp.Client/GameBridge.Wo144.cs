@@ -343,6 +343,24 @@ public partial class GameBridge
         var http = _httpForMenu;
         if (http is null) return;
         string name = $"kcd2mp_{id}";
+        // mp_avatar_soul_body (the mod adds the body's entity id while it is on): the DLL answers with the soul that body holds
+        // (WO-147 op 3) in a few ms. The soul-list read below is the game's whole SoulsByGuid dictionary with every soul's
+        // attributes (38-148 MB), built on its main thread: the game stood still 2.5-9 s for each one.
+        if (Wo144Rules.TryBodyEid(f, out uint eid))
+        {
+            var body = await _combat.Wo147SoulGuidOfEidAsync(eid);
+            if (body is not Guid soul || Wo144Rules.SoulsWithEntityKey([soul], f[1]).Count != 1)
+            {
+                Console.WriteLine($"[appearance] ghost {id}: its body's soul ({body?.ToString() ?? "none"}) does not carry the avatar's entity key {f[1]} -- {name} stays addressed by name (tried again)");
+                return;
+            }
+            var byNameNow = await http.ReadGhostSoulGuidAsync(name);
+            http.LiveSouls[name] = soul;
+            Interlocked.Increment(ref _w144LiveSoulsMapped);
+            _ghostSoulGuidCache.TryRemove(id, out _);
+            Console.WriteLine($"[appearance] ghost {id}: the live avatar's soul {soul.ToString()[..8]} from its body{(byNameNow is Guid bn0 && bn0 != soul ? $" ({name} by name is another, saved soul)" : " (the one by name too)")}");
+            return;
+        }
         var keys = await http.ReadSoulKeysAsync();
         if (keys is null) { Console.WriteLine($"[appearance] ghost {id}: the soul list could not be read -- {name} stays addressed by name (tried again)"); return; }
         var live = Wo144Rules.SoulsWithEntityKey(keys, f[1]);
