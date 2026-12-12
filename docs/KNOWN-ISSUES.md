@@ -1,10 +1,10 @@
-# Known issues (0.66.5)
+# Known issues (0.66.6)
 
 Plain words, for players and testers. Each line says what you may see, what to do about it if anything, and whether a switch changes
-it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-229-findings.md`) have the measurements.
+it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-230-findings.md`) have the measurements.
 
 **Which build is this?** The launcher's status line, the in-game mod menu and a bug report's first lines say "Official build
-0.66.5" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
+0.66.6" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
 runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUILDS.md` explains it.
 
 ## People walking and working
@@ -196,6 +196,32 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 
 ## Scenes the story plays
 
+- **A cutscene your partner starts plays on your screen too since 0.66.6** (`mp_w230_scene_both`, on) — wherever you stand.
+  What is not right yet:
+  - **The joiner's copy of a scene starts one to three seconds after the host's** and catches up by playing a little faster
+    for its first seconds (never more than a third faster); after that the two are within a second of each other
+    (on our bench: within a second in every sample of the last five runs, a tenth of a second at the median).
+  - **After a cutscene the host started while the joiner stood far away** (85 m on our bench) the joiner's screen is let go
+    up to 7 seconds after the host's — the game waits for the world around the place he stood — and he is put next to the
+    host 5 to 9 seconds after the host's scene ended. The black is lifted after about three seconds. If a conversation
+    follows by itself, the joiner hears it from its first line, but **its picture can be empty for its first seconds** (the
+    people in it arrive late on his screen).
+  - **The black "some time later" screen a conversation ends with** is shown once on each screen, but not at one moment:
+    one and a half to two and a half seconds apart when the joiner talked; when the host talked, the joiner's came four
+    seconds after the host's and he could move seven seconds after the host could.
+  - **A text card that passes time** (the joiner buying a horse from a groom) played on both screens in each of our tries —
+    once on each, the host's two to three seconds before the joiner's; afterwards the two stood next to each other at the
+    same time of day. If a card shows on one screen only, or the two of you are at different times of day after it, press
+    `.` and say "card".
+  - **In a chain of scenes that follow each other** (the wedding's) the joiner's copy of the second scene starts four to six
+    seconds after the host's and catches up by playing a little faster, as in 0.66.5: his own story starts it, and the mod
+    leaves it to the story (see "Crashes" for why).
+  - **Checked with one cutscene** (the execution at Trosky and the conversation that follows it by itself), started from the
+    joiner's conversation and from the host's walk. Another cutscene may behave differently: press `.` and say "scene".
+- **A story place the joiner walks into first does not count as entered** — only the host's steps into a place start what the
+  story has waiting there (a conversation the joiner *starts* does count, since 0.66.3). The story stands still until the host
+  walks in too; it then goes on from there. This is how the 0.66.5 session came to the crash below. **What to do: let the host
+  go first into rooms and yards the quest sends you to**, or have the joiner talk to the person there.
 - **Stuck where the mod put you** (walking on the spot after a scene): type `mp_unstuck`, it frees you. Every place the mod
   puts you is checked for room since 0.66.5, but the exact wedge of the 0.66.3 session after the prison scene could not be
   made to happen on our bench (the spot itself is free there), so we could not show that this case is gone. Press `.` and say
@@ -253,6 +279,20 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 
 ## Crashes
 
+- **The host's game closing as he walks into a story place** (the 0.66.5 session, twice at the same door) is a fault of the
+  game's own that co-op makes likely: two quest steps finishing in the same stride. 0.66.6 keeps the second step back for
+  the instant the first needs (`mp_w230_step_thread`, on): the host walked in five times, the scene played on both screens
+  every time and no game closed, on our bench at that door, against a closed game in
+  five of seven tries without it. The story has about forty places of this shape; one was tried. If the game closes as you
+  walk into a place, send the report at once and say where.
+- **A scene started twice in one game closes that game at the next load of a world.** Our own checks of this build found it:
+  in the wedding's chain the mod started a scene on the joiner's game a twelfth of a second before the game's own story did,
+  and when the host loaded a save afterwards the joiner's game closed while it loaded the host's world — two times of two.
+  It was never in a build you had. Fixed before this build was made: a scene the joiner's own story starts is left to the
+  story (the mod starts it only if the story has not after half a minute); with the fix the same chain played twice with
+  one start of each scene, and the host's load after it passed three times of three on our bench. We checked the one chain
+  where we found it. **If your game closes right when the host loads a save after story scenes, send the report (`.`)** —
+  the cause would be this one again, in a place we have not tried.
 - **Going back to your own save after a failed join** loaded four times of four on our bench without the crash of the 0.66.3
   session (we aimed for five; the fifth was lost to the bench). If it closes, send the report at once.
 - **The joiner's game closing a moment after a villager's copy was frozen again** (twice on our bench, in several thousand of
@@ -303,6 +343,17 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 - **The game's combat debug keys** still work in a session when the game runs with developer mode (the Modding Tools build):
   Ctrl+Shift with a number-pad key forces fighters into attacks, blocks or zones. Only the debug **text** is turned off
   (`mp_w229_no_debug_draw`). Do not press them in co-op.
+
+## Fixed in 0.66.6
+
+- **A cutscene the joiner started played for him alone, with nobody in it, and the host saw nothing** — the host's world
+  now plays the scene the partner's step starts, the joiner's copy plays with it with its people, and afterwards both stand
+  in one place at one time of day (`mp_w230_scene_both`, on).
+- **The host's game closing when he walked into that scene's start** — see "Crashes" (`mp_w230_step_thread`, on).
+- **The joiner left where he stood after a cutscene the host walked into** (89 m away on our bench, through the conversation
+  that followed) — he is put with the host at the scene's end.
+- **The host's clock running on through a conversation he only listened to** (a quarter of an hour of game time ahead of the
+  joiner's after three minutes) — it stands, as in a conversation of his own.
 
 ## Fixed in 0.66.5
 

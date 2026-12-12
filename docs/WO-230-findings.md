@@ -19,8 +19,8 @@ Hour 0 = 2026-12-12 00:10; hour 12 = 12:10 (no new work after it); end 14:10.
 | P0 setup | 00:10–01:10 | the verified backup and the save list (1,171 files), the session's five bundles copied and read (every line the order quotes confirmed), the host's save of the second crash staged; crash B's first one-copy checks (00:20–00:32); the control scoreboard run on `main` (done 01:08) | — |
 | P1 a cutscene either starts | 01:10–06:40 | the twin first (01:16), then seven working builds, each fixing what the last one's run showed; the tool stood still 03:27–03:35 (a usage limit). The last two faults (the listening host's clock; the joiner left behind after a scene the host walked into) were fixed at 04:58 and 06:44. Gates and push at 06:52 — **12 minutes over the box** | `ef2ddc8` |
 | P2 the crash | –09:40 | its question was answered inside P1's hours, while the bench ran P1's scenes: the game alone (01:46), the two probes (03:06, 03:36); the fix was built at 04:16. Walk-ins 04:16–08:33, the twin 07:45 | `e8a031d` |
-| P3 the chain, the look ahead, the re-checks | –12:10 | the chain's own runs were made inside P1's and P2's hours (the walk-ins and `p1g-on3`, section 4). The re-checks from 09:17: the wedding's chain and the rescue (the joiner's game closed, 09:39), four rejoins (09:50–10:14), one scoreboard run (10:14–10:48), the chain and rescue again (the same closed game, 11:10); its cause read from the dump, the binary and the logs by 11:19; the fix built 11:20 and checked 11:22–11:55, built again with a wider bound and checked 11:56–12:26 (started before hour 12). Gates 12:27, push about 12:35 — **after the box's end and after hour 12**; nothing new was started after 12:10 | — |
-| P4 build, documents, push | 12:10–14:10 | to come | — |
+| P3 the chain, the look ahead, the re-checks | –12:10 | the chain's own runs were made inside P1's and P2's hours (the walk-ins and `p1g-on3`, section 4). The re-checks from 09:17: the wedding's chain and the rescue (the joiner's game closed, 09:39), four rejoins (09:50–10:14), one scoreboard run (10:14–10:48), the chain and rescue again (the same closed game, 11:10); its cause read from the dump, the binary and the logs by 11:19; the fix built 11:20 and checked 11:22–11:55, built again with a wider bound and checked 11:56–12:26 (started before hour 12). Gates 12:27, push 12:34 — **after the box's end and after hour 12**; nothing new was started after 12:10 | `34d0525` |
+| P4 build, documents, push | 12:10–14:10 | VERSION set to 0.66.6 and the documents written (12:35–), gates, push; the installer built from that commit by the release-candidate path and signed (section 10); this section's last lines and a last push | two (section 8) |
 
 **What was cut or fell short**, each written where it belongs: the card started by the joiner's step **2 of 3** (the third try not run); the field scene by the joiner's talk **2 runs clean of the 5 asked** on the last code (six more on earlier builds, each with a fault the next build fixed) and the host beside **1 of 3**; the second walked-into scene of Phase 2 **not reached**; the chain's last link, the chamberlain's tour, **not walked** (his place was read in both games, section 4); the look ahead: the ride and the siege **not played**, the probe at Nebakov's gate **not run** (section 5); of the re-checks: the duel, the second scoreboard run and the talk-and-trade check **not run** — their bench time went to the closed game the re-checks found (section 6.1); the control run and the twin run for that fault **not run** (its cause was read from the logs instead). Phase 1's push was 12 minutes over its box and Phase 3's push came after its box and after hour 12 (the fix of section 6.1 and its two checks)
 
@@ -381,15 +381,15 @@ The re-checks began on the bench's build `p1g` — the code pushed as `ef2ddc8`,
 - **Saves.** The real saves were only read. The order's hash list (1,171 files, written at hour 0 from the maintainer's saves
   folder and checked against a verified backup) against the folder after the last bench run (12:26): **1,171 files,
   0 changed, 0 gone, 0 added**. The same comparison was made after every bench run; none reported a difference.
-- **Gates.** `gates.ps1` with the bench free: **102 of 102 exit 0** before each push (06:44, 08:31, 12:27) —
+- **Gates.** `gates.ps1` with the bench free: **102 of 102 exit 0** before each push (06:44, 08:31, 12:27, and 12:35 with the version set) —
   native 10,704 unit tests, the agent 2,277 (2,278 from the third run on, with the test of section 6.1's rule), the relay, the setup, the log bundle, every synthetic suite and static
   check. The pak the gates rebuild was put back before every commit that did not change the script.
 - **The no-input-capture gate** (first and last of every gate run; the final run): `no-input-capture gate (first) exit=0 …
   RESULT: PASS -- nothing checked can read what a person types or clicks`, and the same line for the last. No gate run was made
   at hour 0 (section 0). The bench's key tools send keys to a bench window only and read none.
-- **Disk.** C: to come GB free at the end (313 GB at the start). The order's research folder
-  to come GB (cap 15).
-- **Pushes** (origin/main, which stood at `baee96e`): `ef2ddc8` (P1, 06:52), `e8a031d` (P2, 08:40), to come
+- **Disk.** C: 293 GB free at the end (313 GB at the start). The order's research folder (cap 15 GB):
+  **it stood at 16 GB at 12:05, over the cap**, with the last run already under way. After that run five probe runs' folders (2.9 GB) were moved to the research drive — copied, compared file for file, then removed here; nothing was deleted — and it is 14 GB at the end.
+- **Pushes** (origin/main, which stood at `baee96e`): `ef2ddc8` (P1, 06:52), `e8a031d` (P2, 08:40), `34d0525` (P3, 12:34: the fix of section 6.1 and sections 4 to 8), then Phase 4's two: the version with the documents, and the installer's name, size and hash in section 10. No tag, no release.
 
 ## 9. README status for 0.66.6 (for the maintainer to paste)
 
