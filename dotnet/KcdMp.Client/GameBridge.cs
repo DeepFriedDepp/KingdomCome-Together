@@ -1858,6 +1858,7 @@ public partial class GameBridge(ClientConfig config)
         Wo226OnConnect(cts.Token);           // WO-226: the switches
         Wo228OnConnect(cts.Token);           // WO-228: the switches
         Wo229OnConnect(cts.Token);           // WO-229: the switches
+        Wo230OnConnect(cts.Token);           // WO-230: the switches
         Wo147OnConnect(cts.Token);           // WO-147: the joiner fights hostile copies, destructive quest steps checked, the leash's stats
         Wo148OnConnect(cts.Token);           // WO-148: carrying on the other screen (the carrier owns the body; the host's world decides)
         Wo154MenuOnConnect(cts.Token);       // WO-154 7b: the mod menu (the saved choices, the host's levers, fast travel)
@@ -2299,7 +2300,7 @@ public partial class GameBridge(ClientConfig config)
                     {
                         bool moved = !_hasPushed || HasChanged(x, y, z, rotZ);
                         _hasPushed = true;
-                        _lastX = x; _lastY = y; _lastZ = z; _lastRotZ = rotZ; _lastRiding = riding;
+                        _lastX = x; _lastY = y; _lastZ = z; _lastRotZ = rotZ; _lastRiding = riding; Volatile.Write(ref _w230LastPosMs, Environment.TickCount64);
                         // WO-100.5 Phase 2: published at the position stream's
                         // own cadence, with no debouncing, smoothing or
                         // hold-and-confirm. WO-100 S10.2 settled that live: the
@@ -4681,6 +4682,8 @@ public partial class GameBridge(ClientConfig config)
         // WO-207 B.3: the activity frames' own lane (each row a native write through the pipe; in order, never in the frame processor's way)
         var actLane = Channel.CreateUnbounded<InFrame>(new UnboundedChannelOptions { SingleReader = true });
         _ = Wo207ActivityLaneAsync(actLane.Reader, ct);
+        var sceneLane = Channel.CreateUnbounded<InFrame>(new UnboundedChannelOptions { SingleReader = true });   // WO-230
+        _ = Wo230SceneLaneAsync(sceneLane.Reader, ct);
         // The coalescer's clock: a pending Lua push must go out once it is due
         // even when no further frame for that NPC arrives (a puppet that just
         // stopped). Through the channel, so the push state stays single-threaded.
@@ -4727,11 +4730,13 @@ public partial class GameBridge(ClientConfig config)
                 }
                 if (W202("ping_network") && Wo202TakeAtRead(type, payload)) continue;   // WO-202 III.2: the network's answers, never behind the queue
                 if (Wo206TakeAtRead(type, payload)) continue;   // WO-206 E: an epoch is known from the frame it arrives in, never behind the queue
+                bool sceneBus = Wo230SceneBusAtRead(type, payload);   // WO-230: "the host's copy runs" releases this joiner's held copy as it is read
                 uint stamp = Wo206StampAtRead(payload);         // WO-206 E: the world epoch this frame was sent under
                 if (Wo147IsLeashFrame(type)) { leashLane.Writer.TryWrite(new InFrame(type, payload, arrival, stamp)); continue; }
                 if (type == Protocol.ConvDown && W207("conv_lane")) { convLane.Writer.TryWrite(new InFrame(type, payload, arrival, stamp)); continue; }   // WO-207 A.1
                 if ((type == Protocol.ActivityHostDown || type == Protocol.ActivityExtraDown) && W207("queue_decouple"))   // WO-207 B.3
                 { actLane.Writer.TryWrite(new InFrame(type, payload, arrival, stamp)); continue; }
+                if (sceneBus) { sceneLane.Writer.TryWrite(new InFrame(type, payload, arrival, stamp)); continue; }   // WO-230: a scene's messages never wait behind the world's
                 FeedNativeAtRead(type, payload, arrival);
                 if (W202("net_game_queue") && Wo202Coalesce(frames.Writer, type, payload, arrival, stamp)) continue;   // WO-202 III.1: a waiting state is replaced
                 Wo207Queue(frames.Writer, new InFrame(type, payload, arrival, stamp), type);   // WO-207 B.1
@@ -4739,7 +4744,7 @@ public partial class GameBridge(ClientConfig config)
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is IOException or SocketException or EndOfStreamException) { }
-        finally { frames.Writer.TryComplete(); leashLane.Writer.TryComplete(); convLane.Writer.TryComplete(); actLane.Writer.TryComplete(); }
+        finally { frames.Writer.TryComplete(); leashLane.Writer.TryComplete(); convLane.Writer.TryComplete(); actLane.Writer.TryComplete(); sceneLane.Writer.TryComplete(); }
         await processor;
     }
 
@@ -6393,6 +6398,9 @@ public partial class GameBridge(ClientConfig config)
             case string w229 when w229.StartsWith("w229_", StringComparison.Ordinal):   // WO-229: the switches, the status, a body inside something
                 Wo229OnEvent(name, arg);
                 return;
+            case string w230 when w230.StartsWith("w230_", StringComparison.Ordinal):   // WO-230: the switches, the status
+                Wo230OnEvent(name, arg);
+                return;
             case string w226 when w226.StartsWith("w226_", StringComparison.Ordinal):   // WO-226: the switches, the status
                 Wo226OnEvent(name, arg);
                 return;
@@ -7285,6 +7293,7 @@ public partial class GameBridge(ClientConfig config)
                 string npc = p[0];
                 if (p[1] == "off")
                 {
+                    if (Wo230KeepBindAtSceneStart(npc, p.Length > 2 ? p[2] : "")) return;   // WO-230: a scene's start is not a load
                     _nativeBound.TryRemove(npc, out _);   // WO-118 follow-up: Lua writes it: full rate again
                     NativeBindInOrder(() => { Wo207Trace.CopyFirst(); return _combat.NpcBindAsync(false, 0, 0, 0, 0, 0, 0, npc); });   // PR11: before the polls
                     return;

@@ -12443,6 +12443,11 @@ function KCD2MP_LabelTick()
     if badges and KCD2MP_W228BadgesOff and KCD2MP_W228BadgesOff() then badges = false end   -- WO-228: no name over a conversation
     if W228 and W228.body and W228.body.off then pcall(KCD2MP_W228BodyTick) end   -- WO-228: never left unseen
     local w194hid = KCD2MP.w194 and KCD2MP.w194.hidden   -- WO-194: a figure hidden for a cutscene shows no name over the scene either
+    -- WO-230: no name badge and no ping line over an in-game cutscene that plays here, whoever hid the figure (half an hour at
+    -- most: a lost end). The frames of runs p1b-be1 / p1c-on1: the badge over the first shot, the ping line on the scene's black bar.
+    local w230scene = KCD2MP.w194 and KCD2MP.w194.sceneOn and os.clock() - KCD2MP.w194.sceneOn < 1800
+                      and KCD2MP_W230On and KCD2MP_W230On("w230_scene_both")
+    if w230scene then badges = false end
     for id, lbl in pairs(KCD2MP.labelCache) do
         if badges and lbl.size > 0 and not (w194hid and w194hid[id]) then
             pcall(function()
@@ -12456,7 +12461,7 @@ function KCD2MP_LabelTick()
     end
     if KCD2MP_W211FlyCheck then pcall(KCD2MP_W211FlyCheck) end   -- WO-211 E: the debug flight's state, 10 times a second in a session
     -- Draw ping in top-left corner using 2D screen-space DrawText(x, y, text, size).
-    if KCD2MP.pingText and not (mm and (mm.clean or mm.pingLine == false)) then
+    if KCD2MP.pingText and not w230scene and not (mm and (mm.clean or mm.pingLine == false)) then
         pcall(function()
             System.DrawText(10, 10, KCD2MP.pingText, 2)
         end)
@@ -30703,6 +30708,9 @@ end
 function KCD2MP_W194FigureHide(on)
     local w = KCD2MP.w194
     local n = 0
+    -- WO-230 (run p1b-be1): the game itself had hidden the partner's figure for the scene (it stood in the shot), so nothing was
+    -- hidden here, nothing was noted, and its name badge hung over the scene's first shot on both screens. The scene is noted.
+    w.sceneOn = on and os.clock() or nil
     if on then
         for id, g in pairs(KCD2MP.ghosts or {}) do
             local e = g and g.entity
@@ -38533,6 +38541,99 @@ do
         local fname = "KCD2MP_W226Set_" .. k
         _G[fname] = function(arg) return KCD2MP_W226Set(k, arg) end
         System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-226 " .. W226.HELP[k] .. " (default " .. (W226.OFF_BY_DEFAULT[k] and "off" or "on") .. "): mp_" .. k .. " on|off")
+    end
+end
+
+-- ===== WO-230: a cutscene either player starts is a cutscene both play (docs/WO-230-findings.md) =====
+-- Both switches ship on. The agent tells this file the states (KCD2MP_W230Cfg, with the bench's twins applied) and the DLL its bits;
+-- a console switch here goes to the agent, which tells both back. mp_w230_status lists them; the agent's numbers follow in its log
+-- (MP-W230-STATS) and the DLL's in mp_w221_status' "w230_scene" line. Log tags: W230-CFG, W230-TOGGLE, W230-STATUS, W230-ACTORS.
+do
+    W230 = W230 or {}
+    W230.on = W230.on or {}
+    W230.HELP = {
+        w230_scene_both = "scenes: a cutscene, fader, text card or skip of time that your partner's story step starts is started by the host's world and plays for both of you, with its people",
+        w230_step_thread = "story steps: when one step into a place finishes two objectives of a quest, the second waits for the first (the crash when the host walked into a scene's start)",
+    }
+    function KCD2MP_W230On(name)
+        local v = W230.on[tostring(name)]
+        if v == nil then return true end
+        return v
+    end
+    function KCD2MP_W230Cfg(list)
+        local n = 0
+        for kv in string.gmatch(tostring(list or ""), "[^,]+") do
+            local k, v = string.match(kv, "^%s*([%w_]+)=(%a+)%s*$")
+            if k and W230.HELP[k] then W230.on[k] = (v == "on"); n = n + 1 end
+        end
+        if n > 0 and not W230.told then
+            W230.told = true
+            local parts = {}
+            for k in pairs(W230.HELP) do parts[#parts + 1] = k .. "=" .. (KCD2MP_W230On(k) and "on" or "off") end
+            table.sort(parts)
+            mp_log("W230-CFG " .. table.concat(parts, " "))
+        end
+        return true
+    end
+    function KCD2MP_W230Set(name, arg)
+        local k = tostring(name)
+        if not W230.HELP[k] then mp_log("W230-TOGGLE unknown switch '" .. k .. "'"); return false end
+        local v = KCD2MP_Wo122ParseBool(arg)
+        if v == "bad" then mp_log("mp_" .. k .. ": expected on|off, got '" .. tostring(arg) .. "'"); return false end
+        if v == nil then mp_log("W230-TOGGLE mp_" .. k .. " is " .. (KCD2MP_W230On(k) and "on" or "off")); return true end
+        W230.on[k] = v
+        mp_log("W230-TOGGLE mp_" .. k .. " " .. (v and "on" or "off") .. " -- sent to the agent")
+        KCD2MP_EmitEvent("w230_cfg", k .. "=" .. (v and "on" or "off"))
+        return true
+    end
+    function KCD2MP_W230Status()
+        local parts = {}
+        for k in pairs(W230.HELP) do parts[#parts + 1] = "mp_" .. k .. "=" .. (KCD2MP_W230On(k) and "on" or "off") end
+        table.sort(parts)
+        mp_log("W230-STATUS " .. table.concat(parts, " ") .. " (the agent's numbers follow in its log: MP-W230-STATS)")
+        KCD2MP_EmitEvent("w230_status", "")
+        return true
+    end
+    -- Item 3's count (the agent asks 5 s into an in-game cutscene and at its end): the scene's own bodies ("cin_..." -- its cast, lights
+    -- and cameras, made by its sequence) and how many of them the mod's NPC machinery can reach at all (class NPC), has parked (the
+    -- copy guard: paused and hidden) or writes from the host's stream. Then the world's NPCs around: how many are hidden, how many of
+    -- those by the mod. One line; read only.
+    function KCD2MP_W230SceneCount(scene, at)
+        local pp = nil
+        pcall(function() pp = player:GetWorldPos() end)
+        if not pp then return false end
+        local parked = (KCD2MP.w131 and KCD2MP.w131.parked) or {}
+        local pup = KCD2MP.npcPuppets or {}
+        local own, ownChar, ownNpc, ownParked, ownPup, wn, wHid, wPark = 0, 0, 0, 0, 0, 0, 0, 0
+        local ents = {}
+        pcall(function() ents = System.GetEntitiesInSphere(pp, 600) or {} end)
+        for _, e in ipairs(ents) do
+            local nm, cls = "", tostring(e.class)
+            pcall(function() nm = e:GetName() or "" end)
+            local npc = cls == "NPC" or cls == "NPC_Female"
+            if string.sub(nm, 1, 4) == "cin_" then
+                own = own + 1
+                if cls == "AnimChar" then ownChar = ownChar + 1 end
+                if npc then ownNpc = ownNpc + 1 end
+                if parked[nm] then ownParked = ownParked + 1 end
+                if pup[nm] then ownPup = ownPup + 1 end
+            elseif npc then
+                wn = wn + 1
+                local h = false
+                pcall(function() h = e:IsHidden() == true end)
+                if h then wHid = wHid + 1 end
+                if parked[nm] then wPark = wPark + 1 end
+            end
+        end
+        mp_log(string.format("W230-ACTORS scene=%s at=%s own_bodies=%d characters=%d npc_class=%d parked_by_mod=%d stream_written=%d | world_npcs=%d hidden=%d of_them_parked_by_mod=%d",
+            tostring(scene), tostring(at), own, ownChar, ownNpc, ownParked, ownPup, wn, wHid, wPark))
+        return true
+    end
+    System.AddCCommand("mp_w230_status", "KCD2MP_W230Status()", "WO-230: every WO-230 switch and the agent's numbers")
+    for k in pairs(W230.HELP) do
+        local fname = "KCD2MP_W230Set_" .. k
+        _G[fname] = function(arg) return KCD2MP_W230Set(k, arg) end
+        System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-230 " .. W230.HELP[k] .. " (default on): mp_" .. k .. " on|off")
     end
 end
 

@@ -180,6 +180,12 @@ inline constexpr uint8_t kComboInput[15] = {
     0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0x8B, 0xFA,
 };
 
+// wo200.cpp (WO-230 Phase 2, mp_w230_step_thread): GUIModule C_UIQuestLog's objective listener (found by wo200_rules.h kQuestLogSig).
+// mov [rsp+8],rbx; mov [rsp+10h],rbp; mov [rsp+18h],rsi
+inline constexpr uint8_t kQuestLogListener[15] = {
+    0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18,
+};
+
 // wo226_sched.cpp (WO-226, field fix 5): XGenAIModule C_SchedulerSubbrain::Update (found by its own name string).
 // mov rax,rsp; push rbp; lea rbp,[rax-5Fh]; sub rsp,0A0h; mov [rax-10h],rbx
 inline constexpr uint8_t kSchedulerUpdate[19] = {
@@ -215,6 +221,7 @@ inline constexpr Entry kAll[] = {
     {"wo194 EnqueueCutscene", kEnqueueCutscene, sizeof kEnqueueCutscene},
     {"wo200 C_Node::Execute", kNodeExecute, sizeof kNodeExecute},
     {"wo201 per-soul save", kSaveSoul, sizeof kSaveSoul},
+    {"wo230 C_UIQuestLog objective listener (step_thread)", kQuestLogListener, sizeof kQuestLogListener},
     {"wo226 C_SchedulerSubbrain::Update (field fix 5)", kSchedulerUpdate, sizeof kSchedulerUpdate},
     {"wo228 C_BehaviorTreeSUBB::Update (tree_quiet)", kTreeSubbUpdate, sizeof kTreeSubbUpdate},
     {"wo201 C_DistanceTrigger::Evaluate", kDistEvaluate, sizeof kDistEvaluate},

@@ -30,6 +30,8 @@ public partial class GameBridge
         public int Seq; public string Name = "", Path = "";
         public long EnqueueMs, PlayMs, EndMs, PositionedMs;
         public bool Mod, Held, Sent, FirstAligned, HostPlayedIt, FigureHidden, ClockAlwaysSaid;
+        public bool Replayed;   // WO-230: queued here inside a replayed step of the partner's (the DLL's word), not by this player's own
+        public bool PartnerStep, PlaceAsked, ClockAsked;   // WO-230: queued here (the host) for the partner's step; this player is placed with him at its end
         public double LastT = -1; public long LastTAtMs;
         public byte Partner = 255;   // the partner it is shared with (a C we answered, or a G/A for our C)
         // WO-202 V.1 cutscene_clock_v2: the partner's last samples, how long this copy has been far behind, its speed now (-1 speeds: none here)
@@ -163,7 +165,11 @@ public partial class GameBridge
             case 1:   // this machine's quest enqueued it
             case 3:   // ... and the DLL held it (the joiner's own trigger first)
             {
-                var o = new W194Own { Name = e.Name, Path = e.Path, EnqueueMs = now - e.AgeMs, Held = e.Kind == 3, Seq = Interlocked.Increment(ref _w179Seq) };
+                // WO-230: queued inside the partner's replayed step (the DLL says so): his step's scene, whichever message came first (run
+                // p1d-on1: the replay's enqueue reached the host 0.4 s before the partner's message, and the host was not placed at its end)
+                bool byPartnersStep = W137Host && W230On("w230_scene_both") && e.Detail.Contains("replayed=1", StringComparison.Ordinal);
+                var o = new W194Own { Name = e.Name, Path = e.Path, EnqueueMs = now - e.AgeMs, Held = e.Kind == 3, Seq = Interlocked.Increment(ref _w179Seq), PartnerStep = byPartnersStep,
+                                       Replayed = e.Detail.Contains("replayed=1", StringComparison.Ordinal) };
                 lock (_w194Lock) _w194Own = o;
                 _w194Enqueued[o.Name] = o;   // WO-228: kept by name until its own play (the next enqueue replaces the one record)
                 if (o.Held) { Interlocked.Increment(ref _w194Held); _w194HeldNames[o.Name] = now; }
@@ -184,7 +190,8 @@ public partial class GameBridge
             case 2:   // the mod started it (B2): this copy follows the partner's
             {
                 W194Remote? rem = _w194Remote.Values.Where(r => r.Name == e.Name).OrderByDescending(r => r.AtMs).FirstOrDefault();
-                var o = new W194Own { Name = e.Name, Path = e.Path, EnqueueMs = now - e.AgeMs, Mod = true, Seq = Interlocked.Increment(ref _w179Seq), Partner = rem?.Src ?? 255, HostPlayedIt = rem is not null && !W137Host };
+                var o = new W194Own { Name = e.Name, Path = e.Path, EnqueueMs = now - e.AgeMs, Mod = true, Seq = Interlocked.Increment(ref _w179Seq), Partner = rem?.Src ?? 255, HostPlayedIt = rem is not null && !W137Host,
+                                      PartnerStep = rem is not null && W137Host && W230On("w230_scene_both") };
                 lock (_w194Lock) _w194Own = o;
                 Console.WriteLine($"WO194-SCENE the partner's scene started here through this quest's own handler {tail}");
                 break;
@@ -223,6 +230,8 @@ public partial class GameBridge
             case "PlayCutscene":
             {
                 o.PlayMs = now; o.Held = false;
+                if (o.PartnerStep) Wo230OnPartnerScenePlay(o);
+                Wo230CountActors(name, "5s", 5000);
                 Wo203CamOnScene(true);   // WO-203B: the cutscene owns the camera; a listening view yields
                 var rem = _w194Remote.Values.FirstOrDefault(r => r.Name == name && r.EndedMs == 0);
                 if (rem is not null) { o.Partner = rem.Src; if (!W137Host) o.HostPlayedIt = true; }
@@ -235,6 +244,7 @@ public partial class GameBridge
             }
             case "OnCutsceneEnd":
                 o.EndMs = now;
+                Wo230CountActors(name, "end", 0);
                 Wo203CamOnScene(false);   // WO-203B: the listening view comes back if the conversation still runs
                 if (o.FigureHidden) { o.FigureHidden = false; _ = ExecLuaAsync("if KCD2MP_W194FigureHide then KCD2MP_W194FigureHide(false) end"); }
                 if (o.Partner != 255 && _w194Shared) _ = Wo179SendAsync(Wo194Rules.Ended(o.Seq, name));
@@ -249,11 +259,14 @@ public partial class GameBridge
                 Interlocked.Increment(ref _w194Positioned);
                 Console.WriteLine(FormattableString.Invariant($"WO194-END '{name}' positioned {(o.EndMs > 0 ? (now - o.EndMs) / 1000.0 : 0):F2} s after its content (role={W194Role})"));
                 if (Wo194Rules.NudgeWanted(W137Joiner, _w194Nudge, o.HostPlayedIt)) _ = Wo194NudgeAsync(o);
+                Wo230OnPartnerSceneEnd(o);
                 break;
             }
             case "ReleaseScene":
             case "Interrupt":
                 if (o.PlayMs > 0) _w194Played[name] = now;
+                Wo230OnPartnerSceneEnd(o);
+                Wo230ClockAfterScene(o);
                 Wo203CamOnScene(false);   // WO-203B
                 if (o.FigureHidden) { o.FigureHidden = false; _ = ExecLuaAsync("if KCD2MP_W194FigureHide then KCD2MP_W194FigureHide(false) end"); }
                 lock (_w194Lock) if (ReferenceEquals(_w194Own, o)) _w194Own = null;
@@ -324,6 +337,26 @@ public partial class GameBridge
             return;
         }
         float x = _w179HavePos ? _w179X : _lastX, y = _w179HavePos ? _w179Y : _lastY, z = _w179HavePos ? _w179Z : _lastZ;
+        if (W230On("w230_scene_both"))
+        {
+            // WO-230 (run p1b-on1): the scene placed nobody; the conversation that started by itself at its end moved this Henry 41 m,
+            // and the nudge, reading his place from before that move, took him back. The nudge is for two Henrys on one spot: it is
+            // asked only when the host's Henry stands within 3 m of this one, by this game's newest reading of its own place.
+            (x, y, z) = Wo230OwnPos();
+            string why = "the host's place is not known here";
+            double d = -1;
+            if (_ghostLastPos.TryGetValue(Wo228HostId(), out var hp))
+            {
+                d = Math.Sqrt(Math.Pow(Wo179Rules.Dist2D(x, y, hp.X, hp.Y), 2) + (z - hp.Z) * (z - hp.Z));
+                why = FormattableString.Invariant($"the host's Henry stands {d:F1} m from this one");
+            }
+            if (!Wo230Rules.NudgeAsked(d))
+            {
+                Interlocked.Increment(ref _w230NudgesNotAsked);
+                Console.WriteLine($"WO194-NUDGE '{o.Name}' not moved: {why} -- the two are not on one spot, there is nothing to step off");
+                return;
+            }
+        }
         _w179OwnMoveMs = Environment.TickCount64;
         var pr = await W229PlaceAsync(x, y, z, Wo194Rules.NudgeM, $"the nudge after '{o.Name}'");   // WO-229: where the body fits
         if (pr is not { Ok: true }) { Console.WriteLine($"WO194-NUDGE '{o.Name}' not moved (the placement refused)"); return; }
@@ -367,6 +400,23 @@ public partial class GameBridge
                 if (_w194Paths.TryRemove((src, m.Seq), out var p)) r.Path = p;
                 _w194Remote[src] = r;
                 await _combat.Wo194PartnerPlayingAsync(m.Name, true);
+                if (W137Host && W230On("w230_scene_both") && !mine)
+                {
+                    // WO-230: the answer waits for the replay of the partner's step (it queues the scene through the step's own nodes)
+                    // -- off this lane: the replay arrives on it (run p1a-on1: a wait here kept the replay back for its whole 3 s)
+                    Interlocked.Increment(ref _w230Waits);
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            int late = await Wo194StartOwnCopyAsync(r, own);
+                            r.Answer = late;
+                            await Wo179SendAsync(Wo194Rules.Answer(m.Seq, late, m.Name), src);
+                        }
+                        catch (Exception ex) { Console.WriteLine($"MP-W230 the host's start of '{m.Name}' failed: {ex.GetType().Name}: {ex.Message}"); }
+                    });
+                    break;
+                }
                 int ans = await Wo194StartOwnCopyAsync(r, own);
                 r.Answer = ans;
                 await Wo179SendAsync(Wo194Rules.Answer(m.Seq, ans, m.Name), src);
@@ -456,6 +506,16 @@ public partial class GameBridge
             Console.WriteLine($"WO194-START '{r.Name}' not started here: {why}");
             return played ? Wo194Rules.AnsBystander : Wo194Rules.AnsRefused;
         }
+        // WO-230 (mp_w230_scene_both), the host: the partner's step is replayed here and its own nodes queue the scene -- the handler's
+        // cutscene may be chosen by one of them (the field's Select), so the replay's enqueue is waited for before the handler is pulsed
+        bool both = W137Host && W230On("w230_scene_both");
+        if (both && await Wo230OwnEnqueueAsync(r.Name, W230ReplayFirstMs) is { } first)
+        {
+            Interlocked.Increment(ref _w230ReplayFirst);
+            first.Partner = r.Src; first.PartnerStep = true;
+            Console.WriteLine($"W230-SCENE host: '{r.Name}' is queued here by the partner's replayed step ({Environment.TickCount64 - now} ms after his message) -- the host's world starts it");
+            return Wo194Rules.AnsOwnAlready;
+        }
         var paths = new List<string>();
         if (r.Path.Length > 0) paths.Add(r.Path);
         foreach (var h in Wo194Rules.HandlersOf(r.Name)) { string p = Wo194Rules.HandlerPath(h); if (!paths.Contains(p)) paths.Add(p); }
@@ -466,8 +526,22 @@ public partial class GameBridge
             var res = await _combat.Wo194StartAsync(p, r.Name);
             last = res?.Result ?? 3;
             Console.WriteLine($"WO194-START '{r.Name}' through {p}: {Wo194Rules.StartResultName(last)}{(res is { } x && x.State != 255 ? $" (handler state {x.State})" : "")}");
-            if (last == 1) { Interlocked.Increment(ref _w194Started); return Wo194Rules.AnsStarted; }
+            if (last == 1) { Interlocked.Increment(ref _w194Started); if (both) Interlocked.Increment(ref _w230PulseStarted); return Wo194Rules.AnsStarted; }
             if (last is 0 or 7) break;   // the handler exists and is not at that step: no other path is tried
+        }
+        if (both)
+        {
+            // the pulse queued nothing (the field: "fired, no enqueue followed" -- the handler's cutscene comes from the step's Select)
+            int left = (int)Math.Max(0, W230StartBoundMs - (Environment.TickCount64 - now));
+            if (await Wo230OwnEnqueueAsync(r.Name, left) is { } late)
+            {
+                Interlocked.Increment(ref _w230ReplayAfterPulse);
+                late.Partner = r.Src; late.PartnerStep = true;
+                Console.WriteLine($"W230-SCENE host: '{r.Name}' is queued here by the partner's replayed step ({Environment.TickCount64 - now} ms after his message; the handler's own input had queued nothing: {Wo194Rules.StartResultName(last)}) -- the host's world starts it");
+                return Wo194Rules.AnsOwnAlready;
+            }
+            Interlocked.Increment(ref _w230NoStart);
+            Console.WriteLine($"W230-SCENE host: '{r.Name}' did NOT start here within {W230StartBoundMs / 1000} s: the handler's own input: {Wo194Rules.StartResultName(last)}; no replayed step queued it ({(_jj is not null ? "a join is under way" : W179NotInWorld ? _where : "this quest is not at that step, or the step was not replayed")}) -- the partner's scene plays without this world");
         }
         int a = Wo194Rules.AnswerOfStart(last);
         if (a == Wo194Rules.AnsBystander) Interlocked.Increment(ref _w194Bystander);

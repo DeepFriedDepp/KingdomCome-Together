@@ -160,6 +160,41 @@ int wo200_tests(int* passed) {
     WCHECK(tap(kRoleHost, Kind::Waiter, true, true, true, false, false) == Tap::Pass, "a waiter no closure enqueued: passes");
     WCHECK(tap(kRoleJoiner, Kind::Behaviour, true, true, true, false, false) == Tap::Pass, "any other node's pulse passes");
 
+    // ---- WO-230 (mp_w230_scene_both): a scene the joiner's replayed step starts is the host's world's to start ----
+    {
+        Cfg both; both.joined = true; both.sceneBoth = true;
+        Cfg twin; twin.joined = true;
+        WCHECK(decide(kRoleHost, Kind::SceneStarter, Method::Other, Target::Unknown, true, false, false, false, both, Scene::Unknown) == Verdict::Run,
+               "the field's handler (no configuration yet: scene unknown) runs in the replay closure");
+        WCHECK(decide(kRoleHost, Kind::SceneStarter, Method::Other, Target::Unknown, true, false, false, false, both, Scene::Player) == Verdict::Run,
+               "a fader or an in-game scene runs in the replay closure");
+        WCHECK(decide(kRoleHost, Kind::SceneStarter, Method::Other, Target::Unknown, true, false, false, false, twin, Scene::Unknown) == Verdict::HostScene,
+               "the twin: the field's refusal");
+        WCHECK(scene_mark(5, Scene::Unknown, Verdict::Run) == SceneMark::Mark, "the scene the closure started carries it to its out-ports");
+        WCHECK(decide(kRoleHost, Kind::DialogueStarter, Method::Other, Target::Unknown, true, false, false, false, both) == Verdict::HostDialogue,
+               "the conversation the scene's end starts stays the talker's: the host listens");
+        WCHECK(decide(kRoleHost, Kind::RewardPlayer, Method::Other, Target::Unknown, true, false, false, false, both, Scene::Unknown, false, true) ==
+                   Verdict::TalkerOnlyHost, "a reward stays the talker's, in a scene's module too");
+        WCHECK(decide(kRoleHost, Kind::Function, Method::Items, Target::Unknown, true, false, false, true, both, Scene::Unknown, false, true) ==
+                   Verdict::TalkerOnlyHost, "money stays the talker's");
+        WCHECK(decide(kRoleHost, Kind::Function, Method::SetState, Target::Player, true, false, false, false, both, Scene::Unknown, false, true) == Verdict::Run,
+               "the scene's own step on the player's body (hunger filled at its start) reaches the host's Henry");
+        WCHECK(decide(kRoleHost, Kind::BodyEffect, Method::Other, Target::Player, true, false, false, false, both, Scene::Unknown, false, true) == Verdict::Run,
+               "the scene's buff or clothing on the player too");
+        WCHECK(decide(kRoleHost, Kind::Function, Method::SetState, Target::Player, true, false, false, false, both, Scene::Unknown, false, false) ==
+                   Verdict::TalkerOnlyHost, "a body step that is no scene's stays the talker's");
+        WCHECK(decide(kRoleHost, Kind::Function, Method::SetState, Target::Player, true, false, false, false, twin, Scene::Unknown, false, true) ==
+                   Verdict::TalkerOnlyHost, "the twin: every body step stays the talker's");
+        WCHECK(decide(kRoleHost, Kind::Function, Method::SetState, Target::Other, true, false, false, false, both, Scene::Unknown, false, true) == Verdict::Run,
+               "an NPC's state was never gated on the host");
+        WCHECK(decide(kRoleHost, Kind::SceneStarter, Method::Other, Target::Unknown, false, false, false, false, both, Scene::Player) == Verdict::Run,
+               "outside a closure the host's own scenes run as ever");
+        WCHECK(module_len("a.b.cin_x.cutscenehandler1") == 9 && module_len("node") == 0 && module_len(nullptr) == 0, "a node's module");
+        WCHECK(in_scene_module("a.b.cin_x.setstate3", "a.b.cin_x") && in_scene_module("a.b.cin_x.sub.heal", "a.b.cin_x"), "in the scene's module, or inside it");
+        WCHECK(!in_scene_module("a.b.cin_xy.setstate3", "a.b.cin_x") && !in_scene_module("a.b.reward51", "a.b.cin_x") && !in_scene_module("a.b.cin_x", "a.b.cin_x") &&
+               !in_scene_module("x", ""), "not another module, not the module itself, not an empty one");
+    }
+
     // ---- names, closure ids ----
     WCHECK(is_urge_parent("AfterSeeingPlayer_UrgeADialog_Advanced") && is_urge_parent("urgeadialog_pocestny"), "UrgeADialog instances");
     WCHECK(!is_urge_parent("tour_advanced") && !is_urge_parent(nullptr), "not urge");
@@ -174,6 +209,30 @@ int wo200_tests(int* passed) {
     // ---- the node gate's prologue (registry) ----
     WCHECK(sizeof hookpro::kNodeExecute == 17 && hookpro::kNodeExecute[0] == 0x40 && hookpro::kNodeExecute[16] == 0xF2,
            "C_Node::Execute's 17 bytes: push rbx/rsi/rdi, sub rsp,80h, mov rbx,rcx, mov rsi,rdx");
+
+    // ---- WO-230 Phase 2 (mp_w230_step_thread): a quest step inside the quest log's telling waits ----
+    WCHECK(step_waits(true, 1, 0) && step_waits(true, 2, kStepWaitMax - 1), "inside the quest log's telling a step waits");
+    WCHECK(!step_waits(false, 1, 0), "the twin: it runs at once, as the game runs it");
+    WCHECK(!step_waits(true, 0, 0), "outside the quest log's telling nothing waits");
+    WCHECK(!step_waits(true, 1, kStepWaitMax) && !step_waits(true, 1, -1), "no room: it runs at once");
+    WCHECK(steps_run_now(0, 0, 1), "nothing on the stack any more: the waiting steps run");
+    WCHECK(!steps_run_now(1, 0, 1) && !steps_run_now(0, 1, 1) && !steps_run_now(0, 0, 0), "not inside the telling, not inside a step, not without one waiting");
+    {
+        // the listener's first 61 bytes as this build's GUIModule has them (the two RIP-relative operands are open)
+        uint8_t live[61];
+        std::memcpy(live, kQuestLogSig, sizeof live);
+        const uint8_t lea[4] = {0x24, 0x7E, 0x5B, 0x00}, call[4] = {0x85, 0xAE, 0x39, 0x00};
+        std::memcpy(live + 29, lea, 4); std::memcpy(live + 39, call, 4);
+        WCHECK(quest_log_sig_at(live), "this build's bytes match");
+        live[30] ^= 0xFF; live[41] ^= 0xFF;
+        WCHECK(quest_log_sig_at(live), "another build's operands still match");
+        live[0] = 0x4C;
+        WCHECK(!quest_log_sig_at(live), "a different first byte does not");
+        live[0] = 0x48; live[60] = 0xD6;
+        WCHECK(!quest_log_sig_at(live), "a different last byte does not");
+        WCHECK(sizeof hookpro::kQuestLogListener == 15 && std::memcmp(hookpro::kQuestLogListener, kQuestLogSig, 15) == 0,
+               "the hook's prologue is the signature's first three instructions");
+    }
 
     *passed = g_pass;
     return g_fail;

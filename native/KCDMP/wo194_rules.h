@@ -53,6 +53,20 @@ inline Release release_due(uint64_t heldAtMs, uint64_t nowMs, uint64_t boundMs, 
     return Release::None;
 }
 
+/// WO-230 (mp_w230_scene_both): a scene whose quest plays it itself (AutoPlay off: its graph prepares the world on BeforePlay and then
+/// fires the handler's PlayCutscene input) has no AutoPlay to clear -- the joiner's copy is held at that input instead: the handler's
+/// Execute in state 2 (initialized, waiting for Play) is not run while the hold is open, and is fired again at the release. The 3 s
+/// bound counts from the quest's own Play request (the enqueue may come a whole conversation earlier); a hold whose request never
+/// came is dropped with the partner's scene record (kPartnerPlayingTtlMs). A save, the host's copy and the agent release as ever.
+inline Release graph_release_due(uint64_t heldAtMs, bool playWanted, uint64_t playAtMs, uint64_t nowMs, uint64_t boundMs, Release asked, bool savePending) {
+    if (savePending) return Release::Save;
+    if (asked != Release::None) return asked;
+    if (playWanted) return nowMs >= playAtMs + boundMs ? Release::Bound : Release::None;
+    return nowMs >= heldAtMs + kPartnerPlayingTtlMs ? Release::Agent : Release::None;
+}
+/// Is this Execute of a handler the quest's Play request of a held copy? (the handler holds the held configuration and waits for Play)
+inline bool graph_play_request(bool holdOpen, bool sameCfg, int handlerState) { return holdOpen && sameCfg && handlerState == 2; }
+
 enum class Act : uint8_t { Gone = 0, RestoreOnly = 1, Pulse = 2, AlreadyPlaying = 3 };
 
 /// How a release is done. Gone: the handler no longer holds this configuration (a load) -- nothing is written. The configuration

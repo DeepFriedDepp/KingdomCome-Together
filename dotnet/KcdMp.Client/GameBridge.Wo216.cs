@@ -120,6 +120,7 @@ public partial class GameBridge
         if (!again) Interlocked.Increment(ref _w216OutfitsIn);
         if (!W137Joiner || !W216On("outfits")) return;
         if (!again) Wo226NoteOutfit(r);   // WO-226 field fix 1: the host's set is kept -- a copy that appears later, or changes its own clothes, is checked again
+        if (Wo230SceneRests("the host's worn set", r.Name)) { Wo226OutfitNotHere(r.Name); return; }   // WO-230: looked at again after the scene
         var mine = await Wo216OutfitOfAsync(r.Name);
         if (mine is null) { Wo226OutfitNotHere(r.Name); return; }   // no such copy here (yet)
         var (add, rem) = Wo216Rules.OutfitDiff(r.Worn, mine);

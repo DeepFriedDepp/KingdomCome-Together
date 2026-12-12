@@ -30,6 +30,16 @@ int wo194_tests(int* passed) {
     WCHECK(release_due(1000, 1001, kHoldBoundMs, Release::Partner, false) == Release::Partner, "the host's copy runs: released at once");
     WCHECK(release_due(1000, 1001, kHoldBoundMs, Release::Partner, true) == Release::Save, "a save request wins (never held across a save)");
     WCHECK(release_due(1000, 9000, kHoldBoundMs, Release::None, true) == Release::Save, "a save request past the bound is still named a save");
+    // WO-230: a scene its quest plays itself -- held at the quest's own Play request
+    WCHECK(graph_release_due(1000, false, 0, 60000, kHoldBoundMs, Release::None, false) == Release::None, "no Play request yet: the enqueue's age does not release");
+    WCHECK(graph_release_due(1000, true, 60000, 62999, kHoldBoundMs, Release::None, false) == Release::None, "2.999 s after the request: still held");
+    WCHECK(graph_release_due(1000, true, 60000, 63000, kHoldBoundMs, Release::None, false) == Release::Bound, "3 s after the request: plays");
+    WCHECK(graph_release_due(1000, true, 60000, 60001, kHoldBoundMs, Release::Partner, false) == Release::Partner, "the host's copy runs: at once");
+    WCHECK(graph_release_due(1000, false, 0, 2000, kHoldBoundMs, Release::Partner, false) == Release::Partner, "the host's copy ran first: the request will pass");
+    WCHECK(graph_release_due(1000, true, 60000, 60001, kHoldBoundMs, Release::None, true) == Release::Save, "never held across a save");
+    WCHECK(graph_release_due(1000, false, 0, 1000 + kPartnerPlayingTtlMs, kHoldBoundMs, Release::None, false) == Release::Agent, "a request that never came: dropped");
+    WCHECK(graph_play_request(true, true, 2) && !graph_play_request(true, true, 1) && !graph_play_request(true, true, 3) && !graph_play_request(false, true, 2) &&
+           !graph_play_request(true, false, 2), "only the held copy's handler, waiting for Play, with the hold open");
     WCHECK(release_due(1000, 1001, kHoldBoundMs, Release::Agent, false) == Release::Agent, "a menu / load / the host not at that step");
     WCHECK(kHoldBoundMs == 3000, "the WO's 3 s");
     // how a release is done

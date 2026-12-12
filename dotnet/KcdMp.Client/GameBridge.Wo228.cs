@@ -34,7 +34,7 @@ public partial class GameBridge
         {
             var body = new byte[6];
             body[0] = Protocol.Wo228SubConfig;
-            BitConverter.GetBytes(W228Switch.NativeBits(W228On)).CopyTo(body, 1);
+            BitConverter.GetBytes(W228Switch.NativeBits(W228On) | W230Switch.NativeBits(W230On)).CopyTo(body, 1);   // WO-230's two bits ride here
             body[5] = Wo218Role();
             await _combat.Wo163Async(Protocol.Wo228Op, body);
         }
@@ -198,6 +198,7 @@ public partial class GameBridge
         {
             Interlocked.Increment(ref _w228Ends);
             Console.WriteLine(FormattableString.Invariant($"W228-CLOSE scene {type} '{name}' closed ({stage}) {(Environment.TickCount64 - at) / 1000.0:F1} s after its start -- its one end"));
+            if (type != "Ingame") _ = Wo230NudgeAfterCardAsync(type, name);   // WO-230: a fade or card that put both Henrys on one spot
             return true;
         }
         long k = Interlocked.Increment(ref _w228EndDupes);
@@ -400,6 +401,15 @@ public partial class GameBridge
             case -1:
                 await ExecLuaAsync(string.Format(CultureInfo.InvariantCulture, "if KCD2MP_ApplyTimeSkip then KCD2MP_ApplyTimeSkip(\"the host's scene\",{0},{1},true) end", Protocol.TimeSkipKindUnknown, c.Host));
                 Interlocked.Increment(ref _w228ClockForward);
+                // WO-230 (run p1c-on1): 4 s after this set the session's fall-safe (WO-140) pulled this clock back 46,584 s to the
+                // host's clock of BEFORE its scene's end -- its last report here was older than the jump -- and the conversation's
+                // first seconds had last evening's light. Both clocks were just read side by side: that reading is the host's
+                // clock, and the fall-safe rests until the host's newer reports are in.
+                if (W230On("w230_scene_both"))
+                {
+                    _w140HostClock = c.Host; _w140HostClockUtc = DateTime.UtcNow;
+                    _w140PullQuietUntilUtc = DateTime.UtcNow.AddSeconds(20);
+                }
                 return text + " -- set forward to the host's";
             case 1:
                 var pulled = await _combat.Wo140PullAsync(c.Host, c.Host);
@@ -713,6 +723,13 @@ public partial class GameBridge
             if (!W137Joiner)
             {
                 if (_w228Held) await Wo228HoldAsync(null, "this game is no joiner in a host's world");
+                if (W137Host && W230On("w230_scene_both"))
+                {
+                    // WO-230 (run p1b-on1): the host hears what his partner's scene leads into -- the listen is asked again while
+                    // the offer stands, and the script is told when a scene the partner's step started carries this player
+                    if (W228On("w228_listen")) await Wo228ListenTickAsync(now);
+                    await Wo228CarriedTickAsync(now);
+                }
                 return;
             }
             if (W228On("w228_scene_close")) await Wo228FinishTickAsync(now);
@@ -768,6 +785,20 @@ public partial class GameBridge
         long since = _w189Cut.SinceMs;
         if (since == 0 || nm.Length == 0 || _w228PlayTried == (nm, since)) return;
         bool runsNow = _w228Host.Get(nm, now) is { Stage: Wo228Rules.StagePlays }, held = _w194HeldNames.ContainsKey(nm);
+        // WO-230 (run p1c-on1, the fader after the joiner's conversation): this game's copy was ready BEFORE the host's game had the
+        // scene -- this player's own step queued it, and his own quest plays it. The mod played it 3.5 s after ready and the quest's
+        // own Play followed 0.5 s later: two plays and two ends on the joiner. Its own quest is given its time.
+        if (W230On("w230_scene_both") && _w228Host.Get(nm, now) is { ReadyMs: > 0 } hr0 && Wo230Rules.OwnQuestPlaysIt(since, hr0.ReadyMs, now))
+        {
+            if (_w230OwnPlaySaid != (nm, since))
+            {
+                _w230OwnPlaySaid = (nm, since);
+                Interlocked.Increment(ref _w230OwnPlayLeft);
+                Console.WriteLine(FormattableString.Invariant(
+                    $"W228-FOLLOW '{nm}' was ready here {(hr0.ReadyMs - since) / 1000.0:F1} s before the host's game had it: this player's own step queued it and his own quest plays it -- not played by the mod (for {Wo230Rules.OwnPlayOwedAfterMs / 1000} s)"));
+            }
+            return;
+        }
         if (now - since < (runsNow && !held ? Wo228Rules.PlayWithHostAfterMs : Wo228Rules.PlayOwedAfterMs)) return;
         if (!_w228Host.Played(nm, now)) return;
         if (await Wo228SceneReadAsync() is not { } v) return;
@@ -842,7 +873,7 @@ public partial class GameBridge
     private async Task Wo228CarriedTickAsync(long now)
     {
         bool carried = Wo228Rules.Carried(W228On("w228_clear_view"), _w228Stretch, _w228StretchEndMs > 0 ? now - _w228StretchEndMs : -1,
-            _w228Host.Lately(now, k => k is 'I' or 'R', Wo228Rules.CarriedAfterSceneMs));
+            _w228Host.Lately(now, k => k is 'I' or 'R', Wo228Rules.CarriedAfterSceneMs) || Wo230Carried(now));   // WO-230: or the partner's step's scene, on the host
         bool other = _w228Stretch;   // mp_w228_own_body: the host plays another character right now
         if (carried == _w228CarriedTold && other == _w228OtherTold && (!(carried || other) || now - _w228CarriedToldMs < 60_000)) return;
         _w228CarriedTold = carried; _w228OtherTold = other; _w228CarriedToldMs = now;
@@ -1082,9 +1113,30 @@ public partial class GameBridge
         await Task.Delay(1500);   // this game's own copy ends and places its Henry first
         if (!W137Joiner || _w228Stretch || !_ghostLastPos.TryGetValue(Wo228HostId(), out var hp)) return;
         float moved = Wo179Rules.Dist2D(hostAtPlay.X, hostAtPlay.Y, hp.X, hp.Y);
-        if (moved <= 10f) return;
+        // WO-230 (runs p1e-walk1, p1f-walk2: the host walked into the scene's start, this player 85 m away): the host's "over" came 6 s
+        // before his scene's own positioning moved him, so "moved 0 m" was read and this player was left where he stood -- 88 m from
+        // the host through the conversation that followed. The host's place is watched for 8 s more; and after a cutscene this player
+        // is put with the host whenever he stands elsewhere, whether or not the scene moved the host (one scene: both are where it
+        // leaves the player).
+        bool both = W230On("w230_scene_both") && kind == 'I';
+        for (int i = 0; both && i < 16 && moved <= 10f; i++)
+        {
+            await Task.Delay(500);
+            if (!W137Joiner || _w228Stretch || !_ghostLastPos.TryGetValue(Wo228HostId(), out hp)) return;
+            moved = Wo179Rules.Dist2D(hostAtPlay.X, hostAtPlay.Y, hp.X, hp.Y);
+        }
+        if (moved <= 10f && !both) return;
+        if (W230On("w230_scene_both") && _w194Own is { Mod: false, PlayMs: > 0, Replayed: false } mine && mine.Name == name)
+        {
+            // WO-230 (run p1b-on1): the scene was this player's own step's and the host played it from where he stood; what moved the host
+            // after it was the mod bringing him to this player. This player is not taken out of what his story started next.
+            Interlocked.Increment(ref _w230FollowNotAsked);
+            Console.WriteLine(FormattableString.Invariant($"W228-FOLLOW the host's {Wo228Rules.KindName(kind)} scene '{name}' was started by this player's own step: the host is brought to this player ({moved:F0} m), this player is not moved"));
+            return;
+        }
         for (int i = 0; i < 20 && _w228Mine.Content(Environment.TickCount64) is not null; i++) await Task.Delay(500);   // this game's copy still plays
-        await Wo228PlaceAtHostAsync(FormattableString.Invariant($"the host's {Wo228Rules.KindName(kind)} scene '{name}' moved the host {moved:F0} m"));
+        await Wo228PlaceAtHostAsync(moved > 10f ? FormattableString.Invariant($"the host's {Wo228Rules.KindName(kind)} scene '{name}' moved the host {moved:F0} m")
+                                                : $"the host's {Wo228Rules.KindName(kind)} scene '{name}' is over");
     }
 
     private int _w228Placing;

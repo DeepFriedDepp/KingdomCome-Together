@@ -238,6 +238,7 @@ public partial class GameBridge
                 // joiner's own samples run behind (the field's pull timed out behind a 20 s backlog).
                 logic.PullTimeoutMs = Math.Max(LeashLogic.TimeoutForRtt(_clockRttMedianMs), Wo147PeerLagTimeoutMs(id));
                 logic.CapMs = _w147LeashCapMs;   // WO-147: mp_leash_cap_s
+                logic.CutsceneUncapped = W230On("w230_scene_both");   // WO-230: no countdown against a player in a cutscene
                 acts = logic.Tick(now, d, hold);
             }
             foreach (var a in acts)

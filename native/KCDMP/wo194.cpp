@@ -15,6 +15,8 @@
 #include "wo137.h"
 #include "wo178.h"
 #include "wo189.h"
+#include "wo200.h"
+#include "wo200_rules.h"
 #include "wo228.h"
 
 #include <windows.h>
@@ -66,6 +68,7 @@ constexpr uint8_t kStopPro[16] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83
 std::atomic<uint8_t> g_role{0};
 std::atomic<bool> g_hold{true}, g_ffStop{true}, g_timeGate{true};
 std::atomic<uint32_t> g_holdMs{static_cast<uint32_t>(kHoldBoundMs)};
+std::atomic<uint32_t> c_graphHeld{0};   // WO-230: Play requests of a quest-played scene kept back for the host's copy
 std::atomic<uint32_t> c_events{0}, c_own{0}, c_mod{0}, c_held{0}, c_released{0}, c_pulses{0}, c_directs{0}, c_starts{0}, c_ffStops{0},
                       c_timeOff{0}, c_timeBack{0}, c_seqSets{0}, c_seqStops{0}, c_seqSpeeds{0};   // c_seqSpeeds: WO-202 V.1
 std::atomic<bool> g_armed{false};
@@ -210,6 +213,8 @@ struct Held {
     uint64_t atMs = 0, doneAtMs = 0;
     Release asked = Release::None;
     bool done = false; int rechecks = 0;
+    bool graphPlay = false, playWanted = false;   // WO-230: held at the quest's own Play request (AutoPlay off), and that request came
+    uint64_t playAtMs = 0;
 };
 struct Partner { std::string name; uint64_t atMs; };
 struct TimeGate { void* cs = nullptr; void* cfg = nullptr; uint8_t orig = 1; std::string name; uint64_t atMs = 0; };
@@ -246,16 +251,26 @@ void note_enqueue(void* player, void* spRef) {
     rd(cfg, kCfgAutoPlay, &autoPlay);
     rd(cs, kCsHasTime, &hasTime);
     const uint8_t role = g_role.load();
-    bool mod = t_modPulse, held = false, timeOff = false, partner = false;
+    bool mod = t_modPulse, held = false, timeOff = false, partner = false, graph = false, replayedStep = false;
     {
         std::lock_guard<std::mutex> lk(g_mx);
-        if (!mod && path[0] && g_modPath == path && now < g_modAtMs + kModStartWindowMs) mod = true;
+        // WO-230: an enqueue made inside a replayed step (the partner's step run on this host: its own Select chose the cutscene) is
+        // this quest's own even when our pulse of the same handler, which queued nothing, came less than 2 s before it
+        const uint32_t cl = wo200::closure_now();
+        const bool replayed = wo228::on(wo228::kBitW230SceneBoth) && wo200rules::in_replay_closure(cl);
+        if (!mod && !replayed && path[0] && g_modPath == path && now < g_modAtMs + kModStartWindowMs) mod = true;
+        replayedStep = replayed && !mod;
         if (path[0] && g_modPath == path) ++g_modSeen;
         partner = partner_playing_locked(name, now);
         if (handler && autoPlay && path[0] && hold_wanted(role, g_hold.load(), true, mod, partner) && wr<uint8_t>(cfg, kCfgAutoPlay, 0)) {
             Held h; h.cfg = cfg; h.autoPlay = autoPlay; h.name = name; h.path = path; h.atMs = now;
             g_holds.push_back(h);
             held = true;
+        } else if (handler && !autoPlay && path[0] && wo228::on(wo228::kBitW230SceneBoth) && hold_wanted(role, g_hold.load(), true, mod, partner)) {
+            // WO-230: the quest plays this scene itself -- held at its own Play request (graph_play_held), nothing written here
+            Held h; h.cfg = cfg; h.autoPlay = 0; h.graphPlay = true; h.name = name; h.path = path; h.atMs = now;
+            g_holds.push_back(h);
+            held = true; graph = true;
         }
         if (time_gate_wanted(role, g_timeGate.load(), true, hasTime != 0) && wr<uint8_t>(cs, kCsHasTime, 0)) {
             TimeGate g; g.cs = cs; g.cfg = cfg; g.orig = hasTime; g.name = name; g.atMs = now;
@@ -264,14 +279,17 @@ void note_enqueue(void* player, void* spRef) {
         }
     }
     char det[160];
-    std::snprintf(det, sizeof det, "autoplay=%u handler=%d partner_playing=%d own_time=%u tid=%lu", autoPlay, handler ? 1 : 0, partner ? 1 : 0, hasTime,
-                  GetCurrentThreadId());
+    // WO-230: "replayed=1" = queued inside the partner's replayed step (the agent places this player with him at the scene's end,
+    // whichever of the two -- this enqueue or the partner's message about his scene -- reaches it first)
+    std::snprintf(det, sizeof det, "autoplay=%u handler=%d partner_playing=%d own_time=%u tid=%lu%s", autoPlay, handler ? 1 : 0, partner ? 1 : 0, hasTime,
+                  GetCurrentThreadId(), replayedStep ? " replayed=1" : "");
     const uint8_t kind = mod ? kEvMod : held ? kEvHeld : kEvOwn;
     (mod ? c_mod : c_own).fetch_add(1);
     if (held) c_held.fetch_add(1);
     push(kind, name, path, det);
     logf("WO194-ENQUEUE %s in-game cutscene '%s' handler=%s %s%s", mod ? "the mod's" : "this quest's", name.c_str(), path[0] ? path : "-", det,
-         held ? " -- HELD at initialized (AutoPlay cleared; released by the host's copy, a save, the agent or 3 s)" : "");
+         graph ? " -- HELD at its quest's own Play request (WO-230: released by the host's copy, a save, the agent or 3 s after the request)"
+         : held ? " -- HELD at initialized (AutoPlay cleared; released by the host's copy, a save, the agent or 3 s)" : "");
     if (timeOff) {
         c_timeOff.fetch_add(1);
         push(kEvTimeOff, name, path, "the scene's own time of day is off here until its Play ran");
@@ -337,6 +355,17 @@ std::string play_initialized(const Held& h) {
 
 void release(Held& h, Release why) {
     h.done = true; h.doneAtMs = now_ms();
+    if (h.graphPlay) {   // WO-230: the quest's own Play request, kept back, is fired now; one that has not come yet passes when it does
+        h.rechecks = 2;
+        const std::string how = h.playWanted ? play_initialized(h) : std::string("the quest has not asked for its Play yet: it passes when it does");
+        c_released.fetch_add(1);
+        char det[200];
+        std::snprintf(det, sizeof det, "why=%s play_request=%s held_ms=%llu", release_name(why), h.playWanted ? "kept back" : "not yet",
+                      static_cast<unsigned long long>(h.playWanted ? h.doneAtMs - h.playAtMs : 0));
+        push(kEvReleased, h.name, h.path, std::string(det) + " how=" + how);
+        logf("WO194-HOLD released '%s' (a scene its quest plays itself): %s -- %s", h.name.c_str(), det, how.c_str());
+        return;
+    }
     NodeRead r; r.cfg = h.cfg;
     const bool found = wo137::visit_node(h.path.c_str(), &read_node, &r);
     bool active = false, prog = false;
@@ -435,7 +464,8 @@ void tick() {
     if (anyOpen) { const wo178::SaveState s = wo178::save_state(); save = s.armed && (s.pending || s.saving); }
     for (auto& h : holds) {
         if (!h.done) {
-            const Release r = release_due(h.atMs, now, g_holdMs.load(), h.asked, save);
+            const Release r = h.graphPlay ? graph_release_due(h.atMs, h.playWanted, h.playAtMs, now, g_holdMs.load(), h.asked, save)
+                                          : release_due(h.atMs, now, g_holdMs.load(), h.asked, save);
             if (r != Release::None) release(h, r);
         } else if (h.rechecks < 2 && now >= h.doneAtMs + kRecheckMs[h.rechecks]) recheck(h);
     }
@@ -460,14 +490,35 @@ void tick() {
     g_gates.swap(gates);
 }
 
+// WO-230: the node gate asks (any thread the graph runs on). Only memory of ours and two guarded reads of the node.
+bool graph_play_held(const void* handlerNode) {
+    if (!g_armed.load(std::memory_order_relaxed) || g_role.load(std::memory_order_relaxed) != kRoleJoiner) return false;
+    void* cfg = nullptr; int st = -1;
+    if (!rd(handlerNode, kHandlerCfg, &cfg) || !cfg || !rd(handlerNode, kHandlerState, &st)) return false;
+    std::string name;
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        Held* hit = nullptr;
+        for (auto& h : g_holds)
+            if (h.graphPlay && graph_play_request(!h.done, h.cfg == cfg, st)) { hit = &h; break; }
+        if (!hit) return false;
+        if (hit->playWanted) return true;   // asked again while held: still kept back
+        hit->playWanted = true; hit->playAtMs = now_ms();
+        name = hit->name;
+    }
+    c_graphHeld.fetch_add(1);
+    logf("WO194-HOLD '%s': its quest asks for its Play -- kept back until the host's copy runs (3 s at most) thread=%lu", name.c_str(), GetCurrentThreadId());
+    return true;
+}
+
 int status_text(char* out, int n) {
     size_t holds = 0, gates = 0, partner = 0;
     { std::lock_guard<std::mutex> lk(g_mx); holds = g_holds.size(); gates = g_gates.size(); partner = g_partner.size(); }
     return std::snprintf(out, n, "hook=%s role=%u hold=%d ff_stop=%d time_gate=%d hold_ms=%u own=%u mod=%u held=%u released=%u pulses=%u directs=%u starts=%u "
-                         "ff_stops=%u time_off=%u time_back=%u seq_sets=%u seq_stops=%u seq_speeds=%u speed_slots=%d open_holds=%zu time_gates=%zu partner_scenes=%zu seq=%s",
+                         "ff_stops=%u time_off=%u time_back=%u seq_sets=%u seq_stops=%u seq_speeds=%u speed_slots=%d open_holds=%zu time_gates=%zu partner_scenes=%zu graph_play_held=%u seq=%s",
                          g_why, g_role.load(), g_hold.load() ? 1 : 0, g_ffStop.load() ? 1 : 0, g_timeGate.load() ? 1 : 0, g_holdMs.load(), c_own.load(),
                          c_mod.load(), c_held.load(), c_released.load(), c_pulses.load(), c_directs.load(), c_starts.load(), c_ffStops.load(), c_timeOff.load(),
-                         c_timeBack.load(), c_seqSets.load(), c_seqStops.load(), c_seqSpeeds.load(), g_speedOk ? 1 : 0, holds, gates, partner, g_movieWhy);
+                         c_timeBack.load(), c_seqSets.load(), c_seqStops.load(), c_seqSpeeds.load(), g_speedOk ? 1 : 0, holds, gates, partner, c_graphHeld.load(), g_movieWhy);
 }
 
 uint8_t handle(uint8_t op, const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t* outLen) {

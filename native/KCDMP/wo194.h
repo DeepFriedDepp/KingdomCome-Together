@@ -53,5 +53,8 @@ void install();   // off the main thread: the EnqueueCutscene detour (fails clos
 void tick();      // main thread, every frame
 uint8_t handle(uint8_t op, const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t* outLen);
 int status_text(char* out, int n);
+// WO-230: (the node gate, any thread the graph runs on) is this Execute of a scene handler the quest's own Play request of a copy the
+// joiner holds for the host's? Then it is not run now: the hold's release fires the handler's PlayCutscene input again (main thread).
+bool graph_play_held(const void* handlerNode);
 
 } // namespace kcdmp::wo194

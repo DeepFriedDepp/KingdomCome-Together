@@ -7,6 +7,7 @@
 #include "wo202.h"
 #include "wo202_rules.h"
 #include "wo200_rules.h"
+#include "wo194.h"
 #include "wo221.h"
 #include "wo228.h"
 
@@ -488,7 +489,7 @@ void read_handler(const void* node, bool wantClass, HandlerRead* h) {
 // ---------------------------------------------------------------------------
 // Gate 1: the tap.
 // ---------------------------------------------------------------------------
-void hooked_out_trigger(void* port) {
+void out_trigger_body(void* port) {
     // The engine's own pulse always runs unguarded (a fault deep in the graph is the game's, never ours to swallow).
     if (!g_tapOn.load(std::memory_order_relaxed) && !g_researchDrop.load(std::memory_order_relaxed)) {
         if (wo202::on(wo202rules::kBitQuestFail)) {   // WO-202 II.4: the pulse's port is the source of what it changes (the owner, below, only when asked)
@@ -635,6 +636,123 @@ void hooked_out_trigger(void* port) {
 }
 
 // ---------------------------------------------------------------------------
+// WO-230 Phase 2 (mp_w230_step_thread): a quest step that arrives inside the quest log's telling of an objective's change waits.
+//
+// What the bench showed (the WO's notes): the host walks into an area two of his quest's triggers watch, each with an objective to
+// finish -- a state only co-op makes, because the joiner's own entries are not entries of the host's world. The first trigger's step
+// finishes its objective; C_UIQuestLog's listener walks the quest's compass marks; taking a mark off the compass (C_UICompass::RemoveMark)
+// makes the game look at the areas again, ON THE SAME THREAD, and the second trigger's whole step runs inside the first walk: its own
+// walk takes entries out of the tree the first is standing in, and the first then reads a freed entry. The game alone faults the same
+// way from that save. Here the second step is kept back until the first telling and its step are done, then run as the tap would have
+// run it -- the order the two steps have when the player enters twice.
+//
+// Threads: everything is the calling thread's own (thread_local); the step is run on the thread it arrived on, by the tap's own code.
+// The waiting port's node is held by its own reference (C_Port::GetNode's) until its step has run.
+// ---------------------------------------------------------------------------
+using QlogFn = void (*)(void* self, int kind, void* objective, void* quest);
+QlogFn g_origQlog = nullptr;
+std::atomic<int> g_qlogHook{0};   // 0 = not tried yet, 1 = on, 2 = refused (the reason is in the log)
+thread_local int t_qlogDepth = 0;    // the quest log's listener calls on this thread's stack
+thread_local int t_pulseDepth = 0;   // trigger-port pulses on this thread's stack
+struct WaitingStep { void* port; void* owner; uint64_t at; };
+thread_local WaitingStep t_waiting[wo200rules::kStepWaitMax];
+thread_local int t_waitingN = 0;
+std::atomic<uint32_t> c_stepWaited{0}, c_stepRan{0}, c_stepInsideOff{0}, c_stepNoRoom{0}, c_qlogCalls{0};
+
+void run_waiting_steps() {
+    // in the order they came; a step run here may make the quest log tell a change of its own and add to the row: the loop takes it too
+    for (int i = 0; i < t_waitingN; ++i) {
+        const WaitingStep w = t_waiting[i];
+        const uint32_t n = c_stepRan.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (n <= 40 || n % 100 == 0) {
+            char path[480] = "?", pn[96] = "?";
+            wo137::path_of(w.owner, path, sizeof path); port_name(w.port, pn, sizeof pn);
+            logf("W230-STEP %s :: %s runs now: the quest log's telling it arrived in is done (%llu ms kept back, thread %lu) [n=%u]", path, pn,
+                 static_cast<unsigned long long>(now_ms() - w.at), GetCurrentThreadId(), n);
+        }
+        ++t_pulseDepth;
+        out_trigger_body(w.port);
+        --t_pulseDepth;
+        call_release(w.owner);
+    }
+    t_waitingN = 0;
+}
+
+void hooked_qlog_listener(void* self, int kind, void* objective, void* quest) {
+    c_qlogCalls.fetch_add(1, std::memory_order_relaxed);
+    ++t_qlogDepth;
+    g_origQlog(self, kind, objective, quest);   // the game's own, unguarded
+    --t_qlogDepth;
+    if (steps_run_now(t_qlogDepth, t_pulseDepth, t_waitingN)) run_waiting_steps();   // a change told outside any quest step (a console order)
+}
+
+void hooked_out_trigger(void* port) {
+    if (t_qlogDepth > 0) {
+        const bool on = wo228::on(wo228::kBitW230StepThread);
+        void* owner = step_waits(on, t_qlogDepth, t_waitingN) ? port_owner(port) : nullptr;
+        if (owner) {
+            t_waiting[t_waitingN++] = WaitingStep{port, owner, now_ms()};
+            const uint32_t n = c_stepWaited.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (n <= 40 || n % 100 == 0) {
+                char path[480] = "?", pn[96] = "?";
+                wo137::path_of(owner, path, sizeof path); port_name(port, pn, sizeof pn);
+                logf("W230-STEP %s :: %s arrived inside the quest log's telling of an objective's change (thread %lu): it waits until that is done "
+                     "[n=%u]", path, pn, GetCurrentThreadId(), n);
+            }
+            return;
+        }
+        const uint32_t n = (on ? c_stepNoRoom : c_stepInsideOff).fetch_add(1, std::memory_order_relaxed) + 1;
+        if (n <= 20 || n % 100 == 0)
+            logf("W230-STEP a quest step arrived inside the quest log's telling of an objective's change (thread %lu) and runs at once, as the game "
+                 "runs it: %s [n=%u]", GetCurrentThreadId(), on ? "no room to keep it back, or its node could not be held" : "mp_w230_step_thread is off", n);
+    }
+    ++t_pulseDepth;
+    out_trigger_body(port);
+    --t_pulseDepth;
+    if (steps_run_now(t_qlogDepth, t_pulseDepth, t_waitingN)) run_waiting_steps();
+}
+
+// The listener's hook: GUIModule may load after this DLL, so it is tried at install() and then once a second from tick() until the module
+// is there.
+void qlog_hook_try() {
+    if (g_qlogHook.load() != 0) return;
+    HMODULE gm = GetModuleHandleA("GUIModule.dll");
+    if (!gm) return;
+    int want = 0;
+    if (!g_qlogHook.compare_exchange_strong(want, 2)) return;
+    anchor::Range text{};
+    if (!anchor::section(gm, ".text", &text) || text.size() < sizeof kQuestLogSig) { logf("W230-STEP GUIModule's code not found -- the hook is NOT on"); return; }
+    const uint8_t* found = nullptr; int hits = 0;
+    const uint8_t* b = reinterpret_cast<const uint8_t*>(text.begin);
+    const size_t n = text.size() - sizeof kQuestLogSig;
+    for (size_t i = 0; i <= n; ++i) {
+        if (b[i] != kQuestLogSig[0] || b[i + 1] != kQuestLogSig[1]) continue;
+        if (quest_log_sig_at(b + i)) { if (!found) found = b + i; ++hits; }
+    }
+    if (hits != 1) { logf("W230-STEP the quest log's listener was found %d times in GUIModule (1 wanted) -- the hook is NOT on", hits); return; }
+    // the way to the original is written before the patch goes in (inline_hook.cpp): straight into the pointer the detour calls
+    const char* why = nullptr;
+    if (!inlinehook::install_detour(const_cast<uint8_t*>(found), hookpro::kQuestLogListener, sizeof hookpro::kQuestLogListener,
+                                    reinterpret_cast<void*>(&hooked_qlog_listener), reinterpret_cast<void**>(&g_origQlog), &why)) {
+        logf("W230-STEP the quest log's listener at GUIModule+0x%zx was not hooked (%s) -- the hook is NOT on", static_cast<size_t>(found - reinterpret_cast<const uint8_t*>(gm)),
+             why ? why : "?");
+        return;
+    }
+    g_qlogHook.store(1);
+    logf("W230-STEP hook on: C_UIQuestLog's objective listener at GUIModule+0x%zx (found by its own bytes, once); mp_w230_step_thread=%d",
+         static_cast<size_t>(found - reinterpret_cast<const uint8_t*>(gm)), wo228::on(wo228::kBitW230StepThread) ? 1 : 0);
+}
+
+int w230_step_status(char* out, int n) {
+    return std::snprintf(out, static_cast<size_t>(n), "step_thread=%d listener_hook=%d listener_calls=%u steps_kept_back=%u steps_run_after=%u "
+                         "inside_run_at_once_off=%u inside_run_at_once_no_room=%u",
+                         wo228::on(wo228::kBitW230StepThread) ? 1 : 0, g_qlogHook.load(), c_qlogCalls.load(), c_stepWaited.load(), c_stepRan.load(),
+                         c_stepInsideOff.load(), c_stepNoRoom.load());
+}
+const bool kW230StepReg = wo221::add_status("w230_step", &w230_step_status);
+
+
+// ---------------------------------------------------------------------------
 // Gate 2: the node gate (C_Node::Execute's entry; any thread the graph runs on).
 // ---------------------------------------------------------------------------
 void note_closure_class(const void* node, const void* vt, Kind k, uint32_t cid, bool carried) {
@@ -682,6 +800,86 @@ void scene_note(const void* node, uint32_t cid, const HandlerRead& h, Verdict v)
          sm == SceneMark::Mark ? " -- its out-ports continue this closure for the node gate" : "");
     push_event(kEvClosureClass, cid, kind_name(Kind::SceneStarter), kRttiHandler);
 }
+
+// ---------------------------------------------------------------------------
+// WO-230 (mp_w230_scene_both): the scenes a host replay closure started, by their module -- what such a scene does to the player's body
+// is the scene's own (decide()'s sceneEffect). A body step of that module that ran BEFORE its handler in the same closure was judged
+// without knowing a scene follows: it is counted and said when the handler comes (the graph's own order; none seen in the field's step).
+// ---------------------------------------------------------------------------
+struct SceneModule { uint32_t cid; uint64_t until; std::string module; };
+struct BodyEarly { uint32_t cid; uint64_t at; std::string path; };
+std::vector<SceneModule> g_sceneModules;   // under g_markMx
+std::vector<BodyEarly> g_bodyEarly;        // under g_markMx: body steps on the host's Henry a replay closure left out (talker-only)
+std::atomic<uint32_t> c_w230Starts{0}, c_w230Twin{0}, c_w230BodyRun{0}, c_w230BodyKept{0}, c_w230BodyEarly{0};
+
+bool scene_module_of(uint32_t cid, const char* nodePath) {
+    std::lock_guard<std::mutex> lk(g_markMx);
+    for (const SceneModule& sm : g_sceneModules)
+        if (sm.cid == cid && in_scene_module(nodePath, sm.module.c_str())) return true;
+    return false;
+}
+
+void w230_scene_start_note(const void* node, uint32_t cid, const HandlerRead& h, bool on) {
+    char path[480] = "?";
+    ++t_inGate;
+    const bool pok = wo137::path_of(node, path, sizeof path);
+    --t_inGate;
+    if (!on) {
+        const uint32_t n = c_w230Twin.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (n <= 20 || n % 50 == 0)
+            logf("W230-SCENE host: %s in closure %08X is left out (mp_w230_scene_both off: the joiner's scene plays without the host's world) [n=%u]",
+                 path, cid, n);
+        return;
+    }
+    const uint32_t n = c_w230Starts.fetch_add(1, std::memory_order_relaxed) + 1;
+    uint32_t early = 0;
+    if (pok) {
+        const size_t ml = module_len(path);
+        const std::string module(path, ml);
+        const uint64_t now = now_ms();
+        std::lock_guard<std::mutex> lk(g_markMx);
+        for (auto it = g_sceneModules.begin(); it != g_sceneModules.end();) it = now > it->until ? g_sceneModules.erase(it) : std::next(it);
+        if (g_sceneModules.size() > 64) g_sceneModules.erase(g_sceneModules.begin());
+        bool have = false;
+        for (const SceneModule& sm : g_sceneModules) have |= sm.cid == cid && sm.module == module;
+        if (!have && ml) g_sceneModules.push_back(SceneModule{cid, now + kClosureTtlMs, module});
+        for (auto it = g_bodyEarly.begin(); it != g_bodyEarly.end();) {
+            if (now - it->at > 5000) { it = g_bodyEarly.erase(it); continue; }
+            if (it->cid == cid && in_scene_module(it->path.c_str(), module.c_str())) { ++early; it = g_bodyEarly.erase(it); continue; }
+            ++it;
+        }
+    }
+    if (early) c_w230BodyEarly.fetch_add(early, std::memory_order_relaxed);
+    logf("W230-SCENE host: %s runs in closure %08X -- the partner's step starts this scene in the host's world (scene %s%s%s, handler state %d; "
+         "its own handler, its own queue, this thread %lu)%s [n=%u]",
+         path, cid, scene_name(h.scene), h.name[0] ? " " : "", h.name, h.state, GetCurrentThreadId(),
+         early ? " -- NOTE: a step on the player's body in this module ran before the handler and was left out for the host's Henry" : "", n);
+}
+
+void w230_body_note(const void* /*node*/, uint32_t cid, const char* path, bool ran, bool carried) {
+    if (ran) {
+        const uint32_t n = c_w230BodyRun.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (n <= 40 || n % 50 == 0)
+            logf("W230-SCENE host: %s runs for the host's Henry in closure %08X -- the scene's own step on the player's body (%s) [n=%u]", path, cid,
+                 carried ? "from the scene's out-port" : "in the scene's module", n);
+        return;
+    }
+    c_w230BodyKept.fetch_add(1, std::memory_order_relaxed);
+    if (!path[0]) return;
+    std::lock_guard<std::mutex> lk(g_markMx);
+    if (g_bodyEarly.size() > 64) g_bodyEarly.erase(g_bodyEarly.begin());
+    g_bodyEarly.push_back(BodyEarly{cid, now_ms(), path});
+}
+
+int w230_status(char* out, int n) {
+    size_t mods = 0;
+    { std::lock_guard<std::mutex> lk(g_markMx); mods = g_sceneModules.size(); }
+    return std::snprintf(out, static_cast<size_t>(n), "scene_both=%d host_scene_starts=%u left_out_twin=%u body_steps_run=%u body_steps_talker_only=%u "
+                         "body_steps_before_handler=%u scene_modules=%zu",
+                         wo228::on(wo228::kBitW230SceneBoth) ? 1 : 0, c_w230Starts.load(), c_w230Twin.load(), c_w230BodyRun.load(), c_w230BodyKept.load(),
+                         c_w230BodyEarly.load(), mods);
+}
+const bool kW230Reg = wo221::add_status("w230_scene", &w230_status);
 
 // WO-221 D.1: the horse rule's pass-through (wo200_rules.h horse_pass). The node is not run; its OnExec is pulsed here, inside the
 // engine's own Execute of that node, on its thread, by a plain call of the port's own trigger -- what the node itself would do next;
@@ -767,6 +965,8 @@ bool gate(void* node, void* /*ctx*/) {
     if (k == Kind::None) return false;
     c_gateClassified.fetch_add(1, std::memory_order_relaxed);
     const uint8_t role = g_role.load();
+    // WO-230: the joiner's copy of a scene its quest plays itself waits for the host's -- the quest's Play request is kept back (wo194)
+    if (k == Kind::SceneStarter && role == kRoleJoiner && wo194::graph_play_held(node)) return true;
     const uint8_t gb = g_gateBits.load();
     Cfg c;
     c.joined = g_joined.load();
@@ -822,7 +1022,24 @@ bool gate(void* node, void* /*ctx*/) {
     const bool wrapper = k == Kind::Dialogue && class_row(vt) == kRowWrapper;
     c.talkOpen = wo228::on(wo228::kBitTalkOpen);
     c.keepHenry = wo228::on(wo228::kBitKeepHenry);
-    Verdict v = decide(role, k, m, t, inClosure, mirror, urge, money, c, hr.scene, wrapper);
+    c.sceneBoth = wo228::on(wo228::kBitW230SceneBoth);
+    // WO-230: a step on the player's body that is a scene's own -- from a scene's out-port (the carried closure), or in the module of a
+    // scene this closure started -- reaches the host's Henry too (he is in that scene). Only read when the verdict hangs on it.
+    bool sceneEffect = false;
+    char bodyPath[480] = "";
+    const bool bodyOfPlayer = role == kRoleHost && inClosure && c.route && t == Target::Player &&
+                              (k == Kind::BodyEffect || k == Kind::Interrupt ||
+                               (k == Kind::Function && (m == Method::AddBuff || m == Method::SetState || m == Method::Damage)));
+    if (bodyOfPlayer && c.sceneBoth) {
+        ++t_inGate;
+        const bool pok = wo137::path_of(node, bodyPath, sizeof bodyPath);
+        --t_inGate;
+        sceneEffect = carried || (pok && scene_module_of(cid, bodyPath));
+    }
+    Verdict v = decide(role, k, m, t, inClosure, mirror, urge, money, c, hr.scene, wrapper, sceneEffect);
+    if (bodyOfPlayer && c.sceneBoth) w230_body_note(node, cid, bodyPath, v == Verdict::Run, carried);
+    if (k == Kind::SceneStarter && role == kRoleHost && inClosure && c.hostClosure && hr.scene != Scene::NoStart)
+        w230_scene_start_note(node, cid, hr, c.sceneBoth);
     if (wrapper && role == kRoleHost && inClosure && c.hostClosure && c.talkOpen && v == Verdict::Run) {
         const uint32_t n = c_wrapperOpened.fetch_add(1, std::memory_order_relaxed) + 1;
         if (n <= 40 || n % 50 == 0) {
@@ -1055,6 +1272,7 @@ bool copy_neutral_always() { return g_role.load() == kRoleJoiner && g_joined.loa
 void set_mirror_talker(bool on) { t_mirrorTalker = on; }
 
 void install() {
+    qlog_hook_try();   // WO-230 Phase 2 (its own module; tried again from tick() while GUIModule is not loaded)
     A.cm = GetModuleHandleA("ConceptModule.dll");
     A.cs = GetModuleHandleA("CrySystem.dll");
     if (!A.cm || !A.cs) { logf("WO200-BUILD ConceptModule/CrySystem missing -- the gates are NOT armed"); return; }
@@ -1191,6 +1409,7 @@ void tick() {
     const uint64_t t = now_ms();
     if (t - last < 1000) return;
     last = t;
+    qlog_hook_try();   // WO-230 Phase 2: until GUIModule is there
     void* soul = (g_tapOn.load() || g_gateOn.load()) ? rttr::read_player_soul() : nullptr;
     g_playerFull = soul ? full_object(soul) : nullptr;
     std::lock_guard<std::mutex> lk(g_markMx);

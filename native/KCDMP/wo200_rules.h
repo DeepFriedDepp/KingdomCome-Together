@@ -112,6 +112,7 @@ struct Cfg {
     bool storyBarks = true;    // WO-201 B7 joiner_no_story_barks (gate bit 8)
     bool talkOpen = false;     // WO-228 mp_w228_talk_open: inside a replay closure the host lets a conversation's wrapper open
     bool keepHenry = false;    // WO-228 mp_w228_keep_henry: a joiner's own quest switches its player to no other character
+    bool sceneBoth = false;    // WO-230 mp_w230_scene_both: a scene a joiner's replayed step starts is started in the host's world (both play it)
 };
 
 // Does the decision for this node need its soul inputs read? (Only then does the caller read them: a read runs the node's data inputs.)
@@ -137,8 +138,18 @@ inline bool needs_target(uint8_t role, Kind k, Method m, bool inClosure, bool mi
 // a scene's out-port -- never from Awake: 0 of 494 in the game's quest data). The 0.65.6 field: the joiner's step set a State, the
 // host's replay refused the wrapper it wakes, and the host could not talk to that NPC at all while every later step of the joiner's
 // was "not loaded" there. With talkOpen the wrapper runs; the dialogue nodes inside it stay refused in the closure as before.
+//
+// WO-230 (`sceneBoth`, `sceneEffect`): there is one scene and it is the host's world's. The 0.66.5 field: the joiner's step queued an
+// in-game cutscene; the host's replay of that step left the scene's handler out (HostScene), so the host's world never placed or dressed
+// the scene's people and the joiner's cutscene had nobody in it. With sceneBoth the handler runs in the closure -- the host's own
+// handler, in its own queue, on the engine's main thread (the replay's) -- whatever kind of scene it is (the configuration of a handler
+// that never queued anything is not built yet: "unknown" is the usual read of a first start, no reason to refuse). The follow-on
+// conversation its out-ports start stays the talker's (HostDialogue, as before: the host listens), rewards and money stay the talker's;
+// what the scene does to the player's body (`sceneEffect`: a body effect on the player from a scene's own out-port, or in the module
+// of a scene this closure started -- hunger and tiredness filled at its start, the wash and the healing at its end) reaches the host's
+// Henry too: he is in that scene.
 inline Verdict decide(uint8_t role, Kind k, Method m, Target t, bool inClosure, bool mirrorTalker, bool urgeParent, bool moneyParent,
-                      const Cfg& c, Scene scene = Scene::Unknown, bool wrapper = false) {
+                      const Cfg& c, Scene scene = Scene::Unknown, bool wrapper = false, bool sceneEffect = false) {
     if (k == Kind::None) return Verdict::Run;
     const bool playerBody = (k == Kind::BodyEffect || k == Kind::Interrupt ||
                              (k == Kind::Function && (m == Method::AddBuff || m == Method::SetState || m == Method::Damage))) && t == Target::Player;
@@ -174,9 +185,11 @@ inline Verdict decide(uint8_t role, Kind k, Method m, Target t, bool inClosure, 
                 return Verdict::HostDialogue;
             // WO-203 I.5 (session C's hijack): a fader or in-game scene the replay would start for the host's Henry; a scene not read is
             // refused too (fail closed). A rendered video stays WO-179's; a busy handler's input is the host's own scene's.
-            if (k == Kind::SceneStarter && (scene == Scene::Player || scene == Scene::Unknown)) return Verdict::HostScene;
+            // WO-230: with sceneBoth the scene is the host's world's to start -- it runs (see above).
+            if (k == Kind::SceneStarter && (scene == Scene::Player || scene == Scene::Unknown) && !c.sceneBoth) return Verdict::HostScene;
             if (k == Kind::View) return Verdict::HostView;
         }
+        if (c.route && playerBody && !alwaysPlayer && c.sceneBoth && sceneEffect) return Verdict::Run;   // WO-230: the scene's own effect
         if (c.route && (alwaysPlayer || playerBody)) return Verdict::TalkerOnlyHost;
     }
     return Verdict::Run;
@@ -226,6 +239,30 @@ inline uint32_t gate_closure(uint32_t closure, uint32_t sceneCarry) { return clo
 inline bool own_chain(uint32_t cid) { return cid != 0 && closure_is_local(cid); }            // WO-201 B7: his own conversation's chain
 inline bool in_replay_closure(uint32_t cid) { return cid != 0 && !closure_is_local(cid); }   // the host's I.2 rules apply
 
+// WO-230 Phase 2 (mp_w230_step_thread): a quest step that arrives while the quest log is telling an objective's change. The quest log
+// walks the quest's compass marks for that change; taking a mark off the compass makes the game look at the areas again, and a second
+// trigger of the same area then runs its whole step INSIDE the first one's walk -- its own walk takes entries out of the tree the first
+// is standing in (the crash at GUIModule's quest log). The second step waits until the first telling is done: `on` the switch,
+// `logDepth` the quest log's listener calls on this thread's stack, `queued` the steps already waiting on this thread.
+constexpr int kStepWaitMax = 16;
+inline bool step_waits(bool on, int logDepth, int queued) { return on && logDepth > 0 && queued >= 0 && queued < kStepWaitMax; }
+// The waiting steps run when nothing of the quest log's telling and no quest step is on this thread's stack any more.
+inline bool steps_run_now(int logDepth, int pulseDepth, int queued) { return logDepth == 0 && pulseDepth == 0 && queued > 0; }
+// C_UIQuestLog's objective listener has no export and no vftable slot (it is handed to each objective as a callback): it is found by
+// its own first 61 bytes, the two RIP-relative operands left open, and only when exactly one function of GUIModule's code matches.
+inline constexpr uint8_t kQuestLogSig[61] = {
+    0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20,
+    0x48, 0x8B, 0xF1, 0x49, 0x8B, 0xF9, 0x48, 0x8D, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x8B, 0xE8, 0x8B, 0xDA, 0xE8, 0x00,
+    0x00, 0x00, 0x00, 0x83, 0xFB, 0x02, 0x74, 0x27, 0x83, 0xFB, 0xFF, 0x7E, 0x1D, 0x83, 0xFB, 0x05, 0x7D, 0x18, 0x48, 0x8B,
+    0xD7,
+};
+inline bool quest_log_sig_open(size_t i) { return (i >= 29 && i <= 32) || (i >= 39 && i <= 42); }
+inline bool quest_log_sig_at(const uint8_t* p) {
+    for (size_t i = 0; i < sizeof kQuestLogSig; ++i)
+        if (!quest_log_sig_open(i) && p[i] != kQuestLogSig[i]) return false;
+    return true;
+}
+
 // WO-203 I.5: a C_CutsceneHandler's closure mark after the gate's decision. A scene started inside a closure carries it to the scene's
 // out-ports; a start outside any closure, or a refused one, leaves none (the handler's next scene is not that closure's); a busy handler's
 // input keeps the mark of the scene it belongs to.
@@ -234,6 +271,19 @@ inline SceneMark scene_mark(uint32_t cid, Scene s, Verdict v) {
     if (s == Scene::NoStart) return SceneMark::Keep;
     if (v != Verdict::Run || cid == 0) return SceneMark::Forget;
     return SceneMark::Mark;
+}
+
+// WO-230: the module a node's path lies in ("a.b.c.node" -> "a.b.c"), and whether a node lies in a scene's module (the same module
+// or one inside it).
+inline size_t module_len(const char* path) {
+    if (!path) return 0;
+    const char* last = std::strrchr(path, '.');
+    return last ? static_cast<size_t>(last - path) : 0;
+}
+inline bool in_scene_module(const char* nodePath, const char* sceneModule) {
+    if (!nodePath || !sceneModule || !*sceneModule) return false;
+    const size_t n = std::strlen(sceneModule);
+    return std::strncmp(nodePath, sceneModule, n) == 0 && nodePath[n] == '.';
 }
 
 // WO-203 I.5: the refusals logged past the 4,096-entry cap (it hid session C's five): a conversation or a scene kept from starting on this

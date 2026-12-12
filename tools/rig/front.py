@@ -53,6 +53,15 @@ def front(rec, matches, log=print, settle_s=1.5):
         except Exception as ex: log('front: the fresh process failed: %s' % ex)
         time.sleep(0.6)
         if in_front(rec['pid']): log('front: copy pid %d brought to the front by a fresh process' % rec['pid'])
+    if not in_front(rec['pid']):
+        # WO-230 (run p1a-on1): another program's window had the front and every request above was refused for minutes (a conversation
+        # stood at its first decision). The rig's OWN window minimised and restored comes back in front; nothing is sent to, read
+        # from or done to the other program's window.
+        U.ShowWindow(h, 6)   # SW_MINIMIZE
+        time.sleep(0.5)
+        U.ShowWindow(h, 9)   # SW_RESTORE
+        time.sleep(0.8)
+        if in_front(rec['pid']): log('front: copy pid %d brought to the front by minimising and restoring its own window' % rec['pid'])
     ok = in_front(rec['pid'])
     log('front: copy pid %d %s' % (rec['pid'], 'in front' if ok else 'NOT in front (refused by the window manager)'))
     time.sleep(settle_s)

@@ -64,6 +64,9 @@ public partial class GameBridge
         }
         if (drift < -Wo202Rules.SeekOverS) { o.V2BackRefused++; Interlocked.Increment(ref _w202ClockBackRefused); }   // ahead: slowed, never pulled back
         double want = Wo202Rules.SpeedFor(drift);
+        // WO-230: behind at its start, the copy catches up faster. "Its start" is this copy's own play, not the sequence's time: the
+        // shorter execution scene begins 11 s into its sequence (run p1f-on2: the first reading at "15.2 s", 3.8 s after the play).
+        if (W230On("w230_scene_both")) want = Wo230Rules.EarlySpeedFor(drift, o.PlayMs > 0 ? (now - o.PlayMs) / 1000.0 : own.T, want);
         if (o.V2Speeds < 0 || Math.Abs(want - o.V2Speed) < 0.01) return;
         var sp = await _combat.Wo194SeqSpeedAsync(o.Name, (float)want);
         if (sp is { Res: 1 })

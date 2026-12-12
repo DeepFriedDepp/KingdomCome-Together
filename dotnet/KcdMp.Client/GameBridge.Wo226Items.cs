@@ -93,6 +93,7 @@ public partial class GameBridge
     private void Wo226OutfitTick(long n)
     {
         if (!W137Joiner || !W216On("outfits") || !W226On("w226_order_dress") || _w226Outfit.IsEmpty) return;
+        if (Wo230SceneRests("the dress check", null)) return;   // WO-230: nothing of the mod's dresses a body while a scene plays here
         if (Interlocked.CompareExchange(ref _w226OutfitBusy, 1, 0) != 0) return;
         long now = Environment.TickCount64;
         string? pick = null; bool late = false;

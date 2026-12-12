@@ -160,6 +160,11 @@ public sealed class LeashLogic
     /// <summary>WO-147: the hold cap in use (mp_leash_cap_s on the host); 0 = a hold is never capped.</summary>
     public int CapMs { get; set; } = HoldCapMs;
 
+    /// <summary>WO-230 (mp_w230_scene_both): a joiner in a cutscene is held however long the scene runs -- the cap never ends that
+    /// hold (the 0.66.5 field: 60 s into a six-minute cutscene the hold was "over", the countdown ran and its pull was forced).</summary>
+    public bool CutsceneUncapped { get; set; }
+    private Hold UncappedNow => CutsceneUncapped ? Uncapped | Hold.JoinerCutscene : Uncapped;
+
     /// <summary>WO-147: 12 s, or three round trips plus 2 s when the link is slower than that (capped at 90 s).</summary>
     public static int TimeoutForRtt(double? rttMs) =>
         rttMs is double r && double.IsFinite(r) && r > 0 ? (int)Math.Clamp(3 * r + 2000, DefaultPullTimeoutMs, 90_000) : DefaultPullTimeoutMs;
@@ -212,12 +217,12 @@ public sealed class LeashLogic
         else
         {
             if (_heldSinceMs < 0) _heldSinceMs = nowMs;
-            if (!_capped && CapMs > 0 && (hold & Uncapped) == Hold.None && nowMs - _heldSinceMs >= CapMs)
+            if (!_capped && CapMs > 0 && (hold & UncappedNow) == Hold.None && nowMs - _heldSinceMs >= CapMs)
             {
                 _capped = true;
                 acts.Add(new Action(Act.HoldCapped, (int)((nowMs - _heldSinceMs) / 1000), Note: HoldText(hold)));
             }
-            if (_capped && (hold & Uncapped) != Hold.None) _capped = false;   // a load began meanwhile: it holds
+            if (_capped && (hold & UncappedNow) != Hold.None) _capped = false;   // a load began meanwhile: it holds
         }
 
         double d = distM ?? 0;

@@ -41,7 +41,11 @@ constexpr uint32_t kBitFreezeHold = 1u << 8;  // a frozen copy keeps its guards 
 constexpr uint32_t kBitTreeQuiet = 1u << 9;   // none of a woken copy's behaviour-tree subbrains is updated in its running state: its trees are never resumed, so never torn down (wo226_sched.cpp)
 constexpr uint32_t kBitTalkKeep = 1u << 10;  // a copy in a conversation here is the conversation's: not frozen again by the census, given no order, its order's guards taken off (wo216.cpp, carry_out.cpp)
 constexpr uint32_t kBitsAll = (1u << 11) - 1;
-constexpr uint32_t kBitsDefault = kBitsAll;
+// WO-230's switches ride in this word's upper half (the agent sends them with WO-228's: one op, one word; its own twin is the agent's,
+// KCDMP_TEST_W230_OFF). They are no part of kBitsAll: KCDMP_TEST_W228_OFF=all leaves them alone.
+constexpr uint32_t kBitW230SceneBoth = 1u << 16;    // a scene a joiner's replayed step starts is started in the host's world (wo200.cpp gate)
+constexpr uint32_t kBitW230StepThread = 1u << 17;   // a quest step that arrives inside the quest log's telling of an objective's change waits for it (wo200.cpp)
+constexpr uint32_t kBitsDefault = kBitsAll | kBitW230SceneBoth | kBitW230StepThread;
 
 uint8_t role();
 bool on(uint32_t bit);     // the agent's word, less the bench twin's (KCDMP_TEST_W228_OFF=<names>|all)
