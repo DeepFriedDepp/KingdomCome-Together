@@ -76,6 +76,18 @@ public class Wo230Tests
         Assert.False(Wo230Rules.OwnQuestPlaysIt(1000, 0, 4500));       // the host's "ready" is not known: as before
     }
     [Fact]
+    public void ACopyThisGamesOwnQuestQueuedIsTheQuestsToPlay()
+    {
+        // runs rc-res, rc-res2 (the wedding's intermezzo): the host's copy ready first and running, this copy ready 4.0 s / 2.8 s --
+        // the mod's play came 80 ms before the quest's own: two plays, a dead cleanup area, the next load closed the joiner's game
+        Assert.True(Wo230Rules.OwnQuestQueuedIt(true, 1000, 5000));
+        Assert.True(Wo230Rules.OwnQuestQueuedIt(true, 1000, 3800));
+        Assert.True(Wo230Rules.OwnQuestQueuedIt(true, 1000, 8600));      // run fx-res1: the quest's own play 7.6 s after ready
+        Assert.False(Wo230Rules.OwnQuestQueuedIt(true, 1000, 31000));    // the quest's own play never came: the mod's play is owed again
+        Assert.False(Wo230Rules.OwnQuestQueuedIt(false, 1000, 5000));    // the mod or a replayed step queued it: as before
+        Assert.False(Wo230Rules.OwnQuestQueuedIt(true, 0, 5000));        // not ready here
+    }
+    [Fact]
     public void AFollowersCopyBehindAtItsStartCatchesUpFaster()
     {
         Assert.Equal(1.35, Wo230Rules.EarlySpeedFor(2.3, 3.0, 1.1), 3);          // far behind: the early ceiling

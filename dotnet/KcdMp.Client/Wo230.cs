@@ -31,6 +31,16 @@ public static class Wo230Rules
     public static bool OwnQuestPlaysIt(long readyHereMs, long hostReadyMs, long now) =>
         readyHereMs > 0 && hostReadyMs > 0 && readyHereMs <= hostReadyMs && now - readyHereMs < OwnPlayOwedAfterMs;
 
+    /// <summary>A copy this game's own quest queued (not the mod, not a replayed step of the partner's) is the quest's to play, whichever
+    /// game was ready first: the wedding's intermezzo is played by the joiner's own quest 4 s after it is ready, the host's copy
+    /// already running. A second play call for a playing scene leaves the game's cleanup manager with a dead cleanup area, and the
+    /// next load of a world closes that game. The mod plays it only when the quest's own play has not come for this long: the
+    /// quest's own play came 2.9 s, 4.1 s and 7.6 s after ready in the bench's three runs, so the bound is wide -- a late play by
+    /// the mod costs seconds of a scene, a second play costs the game at the next load.</summary>
+    public const long OwnQueuedPlayOwedAfterMs = 30_000;
+    public static bool OwnQuestQueuedIt(bool queuedByOwnQuest, long readyHereMs, long now) =>
+        queuedByOwnQuest && readyHereMs > 0 && now - readyHereMs < OwnQueuedPlayOwedAfterMs;
+
     /// <summary>Is a "load" the mod's timers saw the stall of a cutscene's start? From the scene's enqueue to 10 s after its Play
     /// (half a minute at most without a Play): the game stands still while it loads the scene and destroys no body.</summary>
     public static bool SceneStartStall(long sinceEnqueueMs, long sincePlayMs) =>

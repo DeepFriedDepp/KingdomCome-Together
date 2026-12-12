@@ -799,6 +799,22 @@ public partial class GameBridge
             }
             return;
         }
+        // WO-230 (runs rc-res, rc-res2: the wedding's intermezzo): the host's copy was ready first, so the rule above did not hold, and
+        // with the host's "runs" read at once (this order) the rule below played the joiner's copy 80 ms before his own quest did:
+        // two PlayCutscene calls for one scene. The scene ended once; the game's cleanup manager kept the scene's cleanup area
+        // ("Missing cleanup area proxy", every frame), and the joiner's next load of a world closed his game in that manager's
+        // spawn sink (EntityModule+0x3e6142, 2 of 2). A copy this game's own quest queued is the quest's to play for 30 s after ready.
+        if (W230On("w230_scene_both") && Wo230Rules.OwnQuestQueuedIt(_w194Enqueued.TryGetValue(nm, out var mineQ) && mineQ is { Mod: false, Replayed: false }, since, now))
+        {
+            if (_w230OwnPlaySaid != (nm, since))
+            {
+                _w230OwnPlaySaid = (nm, since);
+                Interlocked.Increment(ref _w230OwnPlayLeft);
+                Console.WriteLine(FormattableString.Invariant(
+                    $"W228-FOLLOW '{nm}' is ready here and this game's own quest queued it: his own quest plays it -- not played by the mod (for {Wo230Rules.OwnQueuedPlayOwedAfterMs / 1000} s after ready; the host's game {(runsNow ? "runs it" : "does not run it yet")})"));
+            }
+            return;
+        }
         if (now - since < (runsNow && !held ? Wo228Rules.PlayWithHostAfterMs : Wo228Rules.PlayOwedAfterMs)) return;
         if (!_w228Host.Played(nm, now)) return;
         if (await Wo228SceneReadAsync() is not { } v) return;
