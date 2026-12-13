@@ -62,7 +62,8 @@ public static class Wo200Rules
         return true;
     }
 
-    public static readonly string[] AckVerdicts = { "ran", "refused-notloaded", "refused-notdialogue", "refused-noport", "fault", "off", "queued", "unarmed" };
+    public static readonly string[] AckVerdicts = { "ran", "refused-notloaded", "refused-notdialogue", "refused-noport", "fault", "off", "queued", "unarmed",
+                                                         "refused-minigame", "refused-step-once" };   // WO-231: P4 item 1, P3.A
 
     /// <summary>The DLL's op 73 result -> the ack's verdict word.</summary>
     public static string VerdictOf(byte dllResult) => dllResult switch

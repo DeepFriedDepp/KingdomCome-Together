@@ -49,6 +49,7 @@
   <ItemGroup>
     <EmbeddedResource Include="mainquest-objectives.json" LogicalName="KcdMp.Client.mainquest-objectives.json" />
     <EmbeddedResource Include="quest-profiles.txt" LogicalName="KcdMp.Client.quest-profiles.txt" />
+    <EmbeddedResource Include="w231-story-places.txt" LogicalName="KcdMp.Client.w231-story-places.txt" />
   </ItemGroup>
 
   <!-- WO-148: our dice-key lines only (the game's two Libs/Config files are built on the player's

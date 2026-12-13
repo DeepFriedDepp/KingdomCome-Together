@@ -434,6 +434,7 @@ public partial class GameBridge
         l.ViewOn = false;
         if (luaReason is not null) await ExecLuaAsync($"if KCD2MP_W203End then KCD2MP_W203End({starter}, {cid}, \"{EscapeLua(luaReason)}\") end");
         Console.WriteLine($"WO203B-LISTEN {starter}:{cid} over ({why}){(tellStarter ? " -- Leave sent" : "")}");
+        _ = ExecLuaAsync($"if KCD2MP_W231HudBack then KCD2MP_W231HudBack(\"listen-over:{EscapeLua(why)}\") end");   // WO-231 mp_w231_hud_back
         Wo228ListenOver(l, why);
         if (tellStarter && l.Listening)
         {

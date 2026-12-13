@@ -27,6 +27,8 @@ namespace kcdmp::wo228 {
 constexpr uint8_t kOp = 252;
 constexpr uint8_t kSubConfig = 1, kSubStatus = 2, kSubScene = 3, kSubFinish = 4;
 constexpr uint8_t kSubEnqueued = 5;   // [len][name] -> "known=0|1 age_ms=<n>": this game's newest enqueue of a scene of that name
+constexpr uint8_t kSubW231Talk = 6;   // [mode] 0 = the partner is not beside this player, 1 = he is (or there is none), 2 = run every waiting start now -> status text
+constexpr uint8_t kSubW231Entry = 7;  // [kind][pathLen u16][path][portLen][port] (kind 0 = reset, nothing after it) -> status text
 
 // the native word's bits (the agent's W228Switch.NativeNames, in order)
 constexpr uint32_t kBitSceneClose = 1u << 0;   // Phase 1: a joiner's ended scene whose finish signal never came is finished the engine's own way
@@ -45,7 +47,13 @@ constexpr uint32_t kBitsAll = (1u << 11) - 1;
 // KCDMP_TEST_W230_OFF). They are no part of kBitsAll: KCDMP_TEST_W228_OFF=all leaves them alone.
 constexpr uint32_t kBitW230SceneBoth = 1u << 16;    // a scene a joiner's replayed step starts is started in the host's world (wo200.cpp gate)
 constexpr uint32_t kBitW230StepThread = 1u << 17;   // a quest step that arrives inside the quest log's telling of an objective's change waits for it (wo200.cpp)
-constexpr uint32_t kBitsDefault = kBitsAll | kBitW230SceneBoth | kBitW230StepThread;
+// WO-231's switches ride here too (bits 18-21; the agent's W231Switch.NativeBits; its twin is KCDMP_TEST_W231_OFF).
+constexpr uint32_t kBitW231StoryTalk = 1u << 18;    // the talker's story conversation waits for the partner beside him (wo200.cpp gate, w231_tick)
+constexpr uint32_t kBitW231EntryCounts = 1u << 19;  // a joiner's entry into a story place is sent and run in the host's world (wo200.cpp)
+constexpr uint32_t kBitW231StepOnce = 1u << 20;     // the host's world takes no finished step back because of a replay (wo137 / wo200 replay)
+constexpr uint32_t kBitW231DiceOwn = 1u << 21;      // a joiner's minigame start is not replayed into the host's world (wo200.cpp gate)
+constexpr uint32_t kBitsDefault = kBitsAll | kBitW230SceneBoth | kBitW230StepThread | kBitW231StoryTalk | kBitW231EntryCounts | kBitW231StepOnce |
+                                  kBitW231DiceOwn;
 
 uint8_t role();
 bool on(uint32_t bit);     // the agent's word, less the bench twin's (KCDMP_TEST_W228_OFF=<names>|all)

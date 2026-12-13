@@ -61,6 +61,7 @@ std::vector<Blow> g_blows;                       // pending (under g_mu)
 std::vector<Swing> g_swings;                     // the joiner's pending swings (under g_mu)
 struct LastAtk { double t = -9; int8_t type = -1, zone = -1, ic = -1; } g_lastAtk;
 std::unordered_map<uint32_t, float> g_stMax;     // main thread
+uint32_t c_defenceOut = 0;                      // WO-231 5.A, main thread
 uint32_t c_blows[3]{}, c_swings = 0, c_touched = 0, c_untouched = 0;   // main thread
 std::unordered_map<std::string, uint32_t> c_reason;   // main thread
 
@@ -186,6 +187,18 @@ void finish_swing(const Swing& s) {
          n ? n : "?", bestD, bestDeg, eng ? 1 : 0, cm ? 1 : 0, bb[best].held ? 1 : 0, bb[best].speedMps, opp, why);
 }
 
+// WO-231 5.A (w231_npc_defence, judged on the agent): the host's own player's blow a host NPC blocked (verdict 2) or perfectly blocked (3)
+// goes to the agent as an NpcHit frame whose flags say so (blow_ledger.h kDef*), so the joiner's copy of that NPC shows the block. The
+// engine's verdict is the only place the host learns it: an NPC's block is often a held stance, not an action the capture hook sees
+// (the field: 27 of 27 blocked / pb blows had next=none). Main thread (tick), one frame, no engine call beyond the name read above.
+void emit_defence(const Blow& b) {
+    if (b.byFigure || (b.verdict != 2 && b.verdict != 3) || b.name.empty() || b.name == "?") return;
+    const uint8_t zone = b.pZone >= 0 && b.pZone <= 6 ? static_cast<uint8_t>(b.pZone + 1) : 0;
+    const uint8_t flags = static_cast<uint8_t>((b.verdict == 3 ? kDefPerfect : kDefBlocked) | (zone << kDefZoneShift));
+    motion::push_body_action(kKindNpcHit, flags, b.veid, b.name.c_str(), nullptr);
+    ++c_defenceOut;
+}
+
 void tick() {
     const double now = now_s();
     std::vector<Blow> done;
@@ -209,6 +222,7 @@ void tick() {
     }
     for (auto& b : fresh) {
         read_now(b);
+        emit_defence(b);
         std::lock_guard<std::mutex> lk(g_mu);
         for (auto& p : g_blows) if (p.veid == b.veid && p.t0 == b.t0) { p.state = b.state; p.stPct = b.stPct; p.name = b.name; p.cm = b.cm; p.opp = b.opp; p.oppPlayer = b.oppPlayer; break; }
     }
@@ -218,6 +232,7 @@ void tick() {
 
 int status(char* out, int n) {
     std::string r;
+    r += " defence_out=" + std::to_string(c_defenceOut);
     for (const auto& kv : c_reason) { r += ' '; r += kv.first; r += '='; r += std::to_string(kv.second); }
     return std::snprintf(out, static_cast<size_t>(n), "blows host=%u joiner=%u swings=%u touched=%u untouched=%u by_reason:%s", c_blows[0], c_blows[1],
                          c_swings, c_touched, c_untouched, r.empty() ? " -" : r.c_str());

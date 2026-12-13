@@ -158,6 +158,7 @@ public partial class GameBridge
         Wo200OnEngineLine(line);              // WO-200: this player's own conversations (whose out-ports go to the host) -- never consumes
         Wo192OnEngineLine(line);              // WO-192 4c: the game's own save-lock lines (a station's lock never left behind) -- never consumes
         Wo183OnEngineLine(line);              // WO-183: a punishment dialogue (the crime process) -- never consumes
+        Wo231OnEngineLine(line);              // WO-231: the guard's arrest chat with a listener ends the listen -- never consumes
         if (line.StartsWith(Wo184Rules.ObserverPrefix, StringComparison.Ordinal) || line.Contains(Wo184Rules.RefusedMarker, StringComparison.Ordinal)
             || line.StartsWith(Wo184Rules.ExitDialogLine, StringComparison.Ordinal) || line.StartsWith("OnChatWithFocus: ", StringComparison.Ordinal)) return;
         Wo172OnEngineLine(line);              // WO-172 H1: the trade screen's own UI sounds -- never consumes

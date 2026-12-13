@@ -19,6 +19,11 @@
 
 namespace kcdmp::blow_ledger {
 
+// WO-231 5.A: the flags of the NpcHit frame that says "this NPC blocked the host's blow" (the agent's Wo231DefenceRules reads the same
+// bits; they ride the wire unchanged): bit 1 a block, bit 2 a perfect block, bits 3-5 the blow's zone + 1 (0 = not known).
+constexpr uint8_t kDefBlocked = 0x02, kDefPerfect = 0x04, kDefZoneShift = 3;
+constexpr uint8_t kKindNpcHit = 15;   // ActionKind.NpcHit (Protocol.cs)
+
 // any thread (the action capture hook): an NPC's action entered. cls: motion.cpp's classes (0 attack, 1 dodge, 2 perfect, 3 block,
 // 4 hit reaction, 5 paired attack); byPlayer: a hit reaction whose attacker is the local player's combat actor.
 void on_npc_action(uint32_t eid, uint8_t cls, bool byPlayer);

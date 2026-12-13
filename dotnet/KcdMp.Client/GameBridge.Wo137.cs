@@ -402,6 +402,9 @@ public partial class GameBridge
                 case Protocol.QuestAskOutPortReplay:   // WO-200 I.2: the joiner's conversation's out-port, run on this world's own node
                     Wo200OnReplayAsk(src, m.Tok, m.Text);
                     return;
+                case Wo231EntryRules.AskKind:   // WO-231 Phase 2: the joiner walked into (or out of) a story place
+                    Wo231OnEntryAsk(src, m.Text);
+                    return;
                 case Protocol.QuestAskRequest when Wo137Rules.TryParseRequestText(m.Text, out var req):
                 {
                     Interlocked.Increment(ref _w137AsksIn);

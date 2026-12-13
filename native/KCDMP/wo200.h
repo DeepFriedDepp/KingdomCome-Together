@@ -49,6 +49,9 @@ constexpr uint8_t kOpStatus = 70, kOpConfig = 71, kOpPoll = 72, kOpReplay = 73, 
 constexpr uint8_t kOpQuietNodes = 125;
 constexpr uint8_t kEvCapture = 1, kEvQuietDrop = 2, kEvRefused = 3, kEvClosureClass = 4, kEvReplay = 5;
 constexpr uint8_t kEvHorsePass = 6;   // WO-221 D.1: a = "replace" | "kill", b = the node's path
+constexpr uint8_t kEvStoryWait = 7;
+constexpr uint8_t kEvEntry = 8;       // WO-231 Phase 2: an area trigger's entry -- joiner: closure 0 (to send); host: 5 = his own pulse not run, 10+r = a joiner entry's result r
+   // WO-231 Phase 1: a story conversation's start waits for the partner: a = its input port, b = the node's path
 
 void install();   // off the main thread: the tap's slot and the node gate's inline hook (each fails closed on its own)
 void tick();      // main thread, every frame
@@ -58,6 +61,14 @@ int status_text(char* out, int n);
 // The closure the calling thread runs in (0 = none). wo137's detector marks a State change made inside one (flag 128) and sends its id.
 // A scene's carry (WO-203 I.5) is not one: what a scene's out-port changes goes out as it did before the carry.
 uint32_t closure_now();
+// WO-231 Phase 1 (mp_w231_story_talk): the agent's word on the partner -- 0 = not beside this player, 1 = beside (or none), 2 = run
+// every waiting story start now. Returns the status text's length (w231_status).
+int w231_set(uint8_t mode, char* out, int n);
+int w231_status(char* out, int n);
+// WO-231 Phase 2 (mp_w231_entry_counts), the host: kind 0 = reset (forget every place), 1 = the joiner's entry or leave of an area
+// trigger (path, port), queued for the next frame. Returns the status text's length.
+int w231_entry(uint8_t kind, const char* path, size_t pathLen, const char* port, size_t portLen, char* out, int n);
+int w231_entry_status(char* out, int n);
 // WO-206 C (main thread, read-only): a quest node's value for the cross-machine digest -- a clock's (C_Timer, C_TimeOfDayWatch) state
 // byte or a State's int (-1 = not readable as either); kind = the gate's Kind. False = no node at that path.
 bool read_value(const char* path, uint8_t* kind, int32_t* value);

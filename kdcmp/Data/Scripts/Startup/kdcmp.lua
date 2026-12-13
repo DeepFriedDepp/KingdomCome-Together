@@ -6934,6 +6934,7 @@ do
                 local e = w135_body(name)
                 if e and e.actor and not w135_dead(e) then
                     local want = p.ko == true
+                    if KCD2MP_W231KoHold and KCD2MP_W231KoHold(name, p, e) then want = false end   -- WO-231 5.B (also forgets a woken one)
                     local here = w135_down(e)
                     local last = w.ko[name]
                     if want ~= here then
@@ -10328,7 +10329,9 @@ function KCD2MP_NpcPuppetTick(arg, gen)
                 KCD2MP_NpcNativeSync(name, p, e, false, "carried")
                 return
             end
-            if p.dead or p.ko or locallyDead or locallyKo or remoteDead then
+            -- WO-231 5.B: an unconscious bit while a player's body holds this NPC (a choke) is kept back -- the copy stays the stream's
+            local koHeld = p.ko and KCD2MP_W231KoHold and KCD2MP_W231KoHold(name, p, e)
+            if p.dead or (p.ko and not koHeld) or locallyDead or locallyKo or remoteDead then
                 -- WO-118: dead, unconscious and carried bodies keep this Lua behaviour.
                 KCD2MP_NpcNativeSync(name, p, e, false, "down")
                 -- WO-148: a carried body is the carrier's -- no follow, no placement while it is held
@@ -24996,6 +24999,7 @@ end
 -- ---- T4 ---------------------------------------------------------------------------------------------------------------
 -- JOINER, the agent: a dialogue's scene was released (ended = the engine ended it; false = it did not, the black is lifted instead).
 function KCD2MP_W167SceneReleased(ended, why, partner)
+    if KCD2MP_W231HudBack then pcall(KCD2MP_W231HudBack, "scene-released:" .. tostring(why)) end   -- WO-231
     local W = KCD2MP.w167
     local S = W.scene
     S.stats.releases = S.stats.releases + 1
@@ -25754,6 +25758,7 @@ function KCD2MP_W170Scene(n)
     if n ~= w.sceneRunning then
         mp_log(string.format("WO170-SCENE running=%d (was %d) held=%d", n, w.sceneRunning, (function() local c = 0; for _ in pairs(w.held) do c = c + 1 end; return c end)()))
         if n == 0 and (tonumber(w.sceneRunning) or 0) > 0 and KCD2MP_W229HudSoon then pcall(KCD2MP_W229HudSoon, "scene", "w229_hud_back") end   -- WO-229
+        if n == 0 and (tonumber(w.sceneRunning) or 0) > 0 and KCD2MP_W231HudBack then pcall(KCD2MP_W231HudBack, "scene-closed") end   -- WO-231
     end
     w.sceneRunning = n
     w.sceneAt = os.clock()
@@ -28034,6 +28039,7 @@ do
     -- reaction as the interrupt, with no damage (TakeDamage 0 / 0, the DLL), and stands him up after it.
     function KCD2MP_W151Unstuck(arg)
         if KCD2MP_W172HudRestore then pcall(KCD2MP_W172HudRestore, "mp_unstuck") end   -- WO-172 UI1: step 1 brings the HUD back too
+        if KCD2MP_W231HudBack then pcall(KCD2MP_W231HudBack, "mp_unstuck") end   -- WO-231: read back a second later
         local hard = tostring(arg or ""):find("hard", 1, true) ~= nil
         local did = {}
         if KCD2MP_W229Unstuck and KCD2MP_W229Unstuck() then did[#did + 1] = "body-freed" end   -- WO-229: a body inside something solid is placed where it fits
@@ -30317,6 +30323,7 @@ function KCD2MP_W179ReleaseDialog(why, own)
     mp_log(string.format("WO179-RELEASE conversation why=%s in_dialog=%s interrupt=%s own=%s -- it could not start on this machine; no black screen held%s",
         tostring(why), tostring(was), ok and "ok" or "ERR", tostring(own), tell and "" or "; no toast (the player did not start it)"))
     if tell then pcall(KCD2MP_ShowNativeToast, "That conversation couldn't start here - try again in a moment.") end
+    if KCD2MP_W231HudBack then pcall(KCD2MP_W231HudBack, "conversation-released:" .. tostring(why)) end   -- WO-231
     return ok
 end
 
@@ -34338,6 +34345,7 @@ end
         if KCD2MP_W228BodyTick then pcall(KCD2MP_W228BodyTick) end   -- WO-228 (mp_w228_own_body): his own body is drawn again
         W3C.stats.leaves = W3C.stats.leaves + 1
         mp_log(string.format("WO203B-LISTEN off partner=%s cid=%s why=%s -- the dialog lock off, the HUD given back", L.starter, L.cid, tostring(reason)))
+        if KCD2MP_W231HudBack then pcall(KCD2MP_W231HudBack, "listen-over:" .. tostring(reason)) end   -- WO-231
         return true
 end
 
@@ -34349,6 +34357,25 @@ end
         KCD2MP_EmitEvent("w203_leave", L.starter .. " " .. L.cid .. " " .. why)
         KCD2MP_ShowNativeToast("You left the conversation.", true)
 end
+
+    -- WO-231 (mp_w231_story_talk): no fight against a listener. The field (0.66.6, the host, 23:44:25) and the bench (Trosky, from a
+    -- copy of the host's save): the host, wanted at Trosky in his own world, listened to the joiner's talk with Ptacek; the guard
+    -- opened the game's arrest chat on him in the middle of the listen. A listener cannot answer it (his keys are the listen's), the
+    -- guard took the silence as a refusal and escalated, and the listen ended in a fight. The arrest is the game's own and right --
+    -- the crime is his -- so when the agent reads that the guard's arrest chat with this player began, the listen ends at once (no
+    -- toast: the guard's question is on the screen) and he answers the guard himself; his partner's conversation goes on, and he can
+    -- join it again ("Join conversation") when the guard is done. (Tried first: the game's own "do not perceive" on the listener
+    -- from the partner's wait on -- the guard, who had already recognised him, arrested him all the same.)
+    function KCD2MP_W231ArrestEnd(what)
+        local L = W3C.listening
+        if not L or (KCD2MP_W231On and not KCD2MP_W231On("w231_story_talk")) then return false end
+        W3C.stats.arrest = (W3C.stats.arrest or 0) + 1
+        mp_log(string.format("W231-ARREST the game's guard stops this player (%s) while he listens to partner %s's conversation %s: the listen ends now -- he answers the guard himself [n=%d]",
+            tostring(what), L.starter, L.cid, W3C.stats.arrest))
+        w3c_restore("arrest")
+        KCD2MP_EmitEvent("w203_leave", L.starter .. " " .. L.cid .. " arrest")
+        return true
+    end
 
     local function w3c_watch(gen)
         if gen ~= W3C.gen or not W3C.listening then return end
@@ -38634,6 +38661,171 @@ do
         local fname = "KCD2MP_W230Set_" .. k
         _G[fname] = function(arg) return KCD2MP_W230Set(k, arg) end
         System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-230 " .. W230.HELP[k] .. " (default on): mp_" .. k .. " on|off")
+    end
+end
+
+-- ===== WO-231: the joiner's HUD, and the other WO-231 switches (docs/WO-231-findings.md) =====
+-- Same shape as WO-230: every switch ships on; the agent tells this file the states (KCD2MP_W231Cfg, with the bench's twins applied);
+-- a console switch here goes to the agent. mp_w231_status lists them. Log tags: W231-CFG, W231-TOGGLE, W231-STATUS, W231-HUD.
+do
+    W231 = W231 or {}
+    W231.on = W231.on or {}
+    W231.HELP = {
+        w231_hud_back = "screen: whenever a conversation, scene, listen or rejoin ends, or after mp_unstuck, the game's own HUD switch (wh_ui_ShowHud) and its HUD parts are read a second later and put back if they are still hidden",
+        w231_story_talk = "story conversations: whoever starts one leads it; the other player is brought beside him before its first line and nothing moves either of you while it runs",
+        w231_entry_counts = "story places: the joiner walking into a place the story watches counts in the host's world (its step runs once there)",
+        w231_step_once = "quest steps: a step one of you has already finished is never taken back when the other talks to the same person",
+        w231_dice_own = "minigames: a game of dice (or another minigame) you start is your own -- it never starts on your partner's screen",
+        w231_npc_defence = "fights: an NPC's blocks and perfect blocks against the host's blows are shown on the partner's screen",
+        w231_ko_body = "fights: (joiner) an NPC your partner chokes keeps its body on your screen until it falls there, not knocked out where it stood",
+    }
+    function KCD2MP_W231On(name)
+        local v = W231.on[tostring(name)]
+        if v == nil then return true end
+        return v
+    end
+    function KCD2MP_W231Cfg(list)
+        local n = 0
+        for kv in string.gmatch(tostring(list or ""), "[^,]+") do
+            local k, v = string.match(kv, "^%s*([%w_]+)=(%a+)%s*$")
+            if k and W231.HELP[k] then W231.on[k] = (v == "on"); n = n + 1 end
+        end
+        if n > 0 and not W231.told then
+            W231.told = true
+            local parts = {}
+            for k in pairs(W231.HELP) do parts[#parts + 1] = k .. "=" .. (KCD2MP_W231On(k) and "on" or "off") end
+            table.sort(parts)
+            mp_log("W231-CFG " .. table.concat(parts, " "))
+        end
+        return true
+    end
+    function KCD2MP_W231Set(name, arg)
+        local k = tostring(name)
+        if not W231.HELP[k] then mp_log("W231-TOGGLE unknown switch '" .. k .. "'"); return false end
+        local v = KCD2MP_Wo122ParseBool(arg)
+        if v == "bad" then mp_log("mp_" .. k .. ": expected on|off, got '" .. tostring(arg) .. "'"); return false end
+        if v == nil then mp_log("W231-TOGGLE mp_" .. k .. " is " .. (KCD2MP_W231On(k) and "on" or "off")); return true end
+        W231.on[k] = v
+        mp_log("W231-TOGGLE mp_" .. k .. " " .. (v and "on" or "off") .. " -- sent to the agent")
+        KCD2MP_EmitEvent("w231_cfg", k .. "=" .. (v and "on" or "off"))
+        return true
+    end
+    function KCD2MP_W231Status()
+        local parts = {}
+        for k in pairs(W231.HELP) do parts[#parts + 1] = "mp_" .. k .. "=" .. (KCD2MP_W231On(k) and "on" or "off") end
+        table.sort(parts)
+        mp_log("W231-STATUS " .. table.concat(parts, " ") .. " (the agent's numbers follow in its log: MP-W231-STATS)")
+        KCD2MP_EmitEvent("w231_status", "")
+        return true
+    end
+
+    -- mp_w231_hud_back. The field (0.66.6, the joiner, ~23:29:27 and ~23:32:06): a conversation the joiner's game started by itself
+    -- was ended by the mod (WO179-RELEASE, InterruptDialogs); 2.3 s later WO-229 read the HUD parts as hidden (0 of 3), called the
+    -- WO-172 restore (UIAction.ShowElement("hud", -1): "ok=true") and the HUD stayed gone until wh_ui_ShowHud = 1 was typed. The
+    -- element call shows the HUD's movie; the game's dialogue (and scenes) hide the HUD through the cvar wh_ui_ShowHud, which the
+    -- interrupted conversation never handed back, and nothing in the mod ever read that cvar. So here, at every exit, the cvar AND the
+    -- HUD parts are READ (not a flag of ours) one second later, and only what is really hidden is shown again, the game's own way
+    -- (the cvar, then the element); read again one second after; one retry; the last read is logged.
+    W231.HUD_CLIPS = { "Compass", "Stats", "Hints" }
+    function KCD2MP_W231HudRead()
+        local cv = nil
+        pcall(function() cv = tonumber(System.GetCVar("wh_ui_ShowHud")) end)
+        local vis, total = 0, 0
+        for _, c in ipairs(W231.HUD_CLIPS) do
+            local ok, v = pcall(UIAction.IsVisible, "hud", 0, c)
+            if ok then total = total + 1; if v then vis = vis + 1 end end
+        end
+        -- shown = the cvar is not 0 and, where the parts can be read, at least one is visible
+        local shown = (cv == nil or cv ~= 0) and (total == 0 or vis > 0)
+        return shown, cv, vis, total
+    end
+    function KCD2MP_W231HudBack(why)
+        if not KCD2MP_W231On("w231_hud_back") then return false end
+        why = tostring(why or "?")
+        W231.hudSeq = (W231.hudSeq or 0) + 1
+        W231.hudExits = (W231.hudExits or 0) + 1
+        local seq = W231.hudSeq
+        mp_log(string.format("W231-HUD exit=%s -- the HUD is read in 1 s [n=%d]", why, W231.hudExits))
+        local function step(try)
+            if W231.hudSeq ~= seq then return end   -- a later exit took over
+            local w170 = KCD2MP.w170
+            local C = KCD2MP.W203 and KCD2MP.W203.cam
+            local busy = nil
+            if w170 and (tonumber(w170.sceneRunning) or 0) > 0 then busy = "a scene runs"
+            elseif C and C.listening then busy = "a listen runs" end
+            if not busy then
+                local dlg = false
+                pcall(function() dlg = player.human:IsInDialog() == true end)
+                if dlg then busy = "a conversation is open" end
+            end
+            if busy then
+                -- the HUD is the game's own to hide now; that exit's own end calls this again. Look once more after 1 s on the first try only.
+                if try == 1 then Script.SetTimer(1000, function() pcall(step, 2) end) return end
+                mp_log(string.format("W231-HUD exit=%s: not touched (%s) -- its own end looks again", why, busy))
+                return
+            end
+            local shown, cv, vis, total = KCD2MP_W231HudRead()
+            if shown then
+                W231.hudOk = (W231.hudOk or 0) + 1
+                mp_log(string.format("W231-HUD exit=%s try=%d: the HUD is shown (wh_ui_ShowHud=%s, %d of %d parts)", why, try, tostring(cv), vis, total))
+                return
+            end
+            if try > 3 then
+                W231.hudFail = (W231.hudFail or 0) + 1
+                mp_log(string.format("W231-HUD exit=%s: STILL HIDDEN after the retry (wh_ui_ShowHud=%s, %d of %d parts) [fail=%d]", why, tostring(cv), vis, total, W231.hudFail))
+                return
+            end
+            local okC = true
+            if cv ~= nil and cv == 0 then okC = pcall(function() System.SetCVar("wh_ui_ShowHud", 1) end) end
+            local okE = KCD2MP_W172HudRestore and KCD2MP_W172HudRestore("w231-" .. why)
+            W231.hudBack = (W231.hudBack or 0) + 1
+            mp_log(string.format("W231-HUD exit=%s try=%d: the HUD was hidden (wh_ui_ShowHud=%s, %d of %d parts) -- cvar set=%s, element shown=%s; read again in 1 s [n=%d]",
+                why, try, tostring(cv), vis, total, tostring(okC), tostring(okE), W231.hudBack))
+            Script.SetTimer(1000, function() pcall(step, try + 1) end)
+        end
+        Script.SetTimer(1000, function() pcall(step, 1) end)
+        return true
+    end
+    -- mp_w231_ko_body. The field (0.66.6, ~21:24): the host's choke sets the NPC's unconscious bit at the grab, ~11 s before its body
+    -- goes limp; the joiner's copy was let go (NPC-SYNC "down") and knocked out where it stood, so the choke's clinch was refused 24
+    -- times and no body was where the host's lay. While the partner's figure is within 1.2 m of the copy (the choke holds it at 0.4 m), the
+    -- bit is kept back for at most 15 s from its first arrival: the copy stays bound to the host's stream (the clinch, the WO-210 fall
+    -- when the host body goes down), then the ordinary unconscious path runs. A copy the figure does not hold is knocked out at once.
+    W231.koFirst = W231.koFirst or {}
+    W231.koLog = W231.koLog or 0
+    function KCD2MP_W231KoHold(name, p, e)
+        if not (p and p.ko) or p.dead then if name then W231.koFirst[name] = nil end; return false end
+        if not KCD2MP_W231On("w231_ko_body") or not e then return false end
+        local now = os.clock()
+        local first = W231.koFirst[name]
+        if not first then first = { at = now, held = false, done = false }; W231.koFirst[name] = first end
+        if first.done then return false end
+        local near = false
+        local ok = pcall(function()
+            local ep = e:GetWorldPos()
+            local function close(q) local dx, dy, dz = q.x - ep.x, q.y - ep.y, q.z - ep.z; return dx * dx + dy * dy + dz * dz <= 1.44 end
+            for _, g in pairs(KCD2MP.ghosts or {}) do
+                if g and g.entity then local gp = g.entity:GetWorldPos(); if gp and close(gp) then near = true end end
+            end
+        end)
+        local waited = now - first.at
+        if ok and near and waited < 15 then
+            if not first.held then
+                first.held = true
+                W231.koLog = W231.koLog + 1
+                if W231.koLog <= 40 then mp_log(string.format("W231-KO npc=%s the host's unconscious bit is kept back: the partner's figure holds it (at most 15 s) [n=%d]", name, W231.koLog)) end
+            end
+            return true
+        end
+        first.done = true
+        if first.held then mp_log(string.format("W231-KO npc=%s unconscious now after %.1f s kept back (%s)", name, waited, waited >= 15 and "the cap" or "the figure let it go")) end
+        return false
+    end
+    System.AddCCommand("mp_w231_status", "KCD2MP_W231Status()", "WO-231: every WO-231 switch and the agent's numbers")
+    for k in pairs(W231.HELP) do
+        local fname = "KCD2MP_W231Set_" .. k
+        _G[fname] = function(arg) return KCD2MP_W231Set(k, arg) end
+        System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-231 " .. W231.HELP[k] .. " (default on): mp_" .. k .. " on|off")
     end
 end
 

@@ -305,5 +305,6 @@ public partial class GameBridge
         Wo165WriteStats();
         if (Interlocked.Read(ref _w176Kept) + Interlocked.Read(ref _w176StoryIn) + Interlocked.Read(ref _w176BlockRows) + Interlocked.Read(ref _w176BlockNone) > 0)
             Console.WriteLine(Wo176StatusLine());   // WO-176
+        if (Interlocked.Read(ref _w231DefOut) + Interlocked.Read(ref _w231DefIn) > 0) Console.WriteLine(Wo231DefenceStats());   // WO-231 5.A
     }
 }

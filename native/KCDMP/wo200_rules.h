@@ -248,6 +248,40 @@ constexpr int kStepWaitMax = 16;
 inline bool step_waits(bool on, int logDepth, int queued) { return on && logDepth > 0 && queued >= 0 && queued < kStepWaitMax; }
 // The waiting steps run when nothing of the quest log's telling and no quest step is on this thread's stack any more.
 inline bool steps_run_now(int logDepth, int pulseDepth, int queued) { return logDepth == 0 && pulseDepth == 0 && queued > 0; }
+
+// WO-231 Phase 2 (mp_w231_entry_counts): a story place counts as entered when either player walks in. An area trigger's four ports, as
+// two pairs (OnEnter/OnLeave = pair 0, OnAllEnter/OnAllLeave = pair 1); any other port is none of them.
+enum class Entry : uint8_t { None = 0, Enter, Leave };
+inline Entry entry_kind(const char* pn, int* pair) {
+    if (pair) *pair = 0;
+    if (!pn) return Entry::None;
+    auto eq = [](const char* a, const char* b) { for (; *a && *b; ++a, ++b) { char x = *a, y = *b; if (x >= 'A' && x <= 'Z') x = static_cast<char>(x + 32);
+        if (y >= 'A' && y <= 'Z') y = static_cast<char>(y + 32); if (x != y) return false; } return *a == *b; };
+    if (eq(pn, "OnEnter")) return Entry::Enter;
+    if (eq(pn, "OnLeave")) return Entry::Leave;
+    if (eq(pn, "OnAllEnter")) { if (pair) *pair = 1; return Entry::Enter; }
+    if (eq(pn, "OnAllLeave")) { if (pair) *pair = 1; return Entry::Leave; }
+    return Entry::None;
+}
+// The two players are one party. What one pulse does to the party's place (host = the host's own pulse in his world; else the joiner's
+// entry or leave, sent from his world): Run = the host's world runs the port now; Drop = it does not (the party's state is unchanged);
+// Dup = nothing changes (the joiner said the same twice).
+enum class PartyAct : uint8_t { Run = 0, Drop, Dup };
+inline PartyAct party_step(bool host, Entry e, bool* hostIn, bool* joinerIn) {
+    bool& mine = host ? *hostIn : *joinerIn;
+    const bool other = host ? *joinerIn : *hostIn;
+    if (e == Entry::Enter) {
+        if (!host && mine) return PartyAct::Dup;
+        mine = true;
+        return other ? PartyAct::Drop : PartyAct::Run;   // the partner already inside: the party entered once
+    }
+    if (e == Entry::Leave) {
+        if (!host && !mine) return PartyAct::Dup;
+        mine = false;
+        return other ? PartyAct::Drop : PartyAct::Run;   // the partner still inside: the party has not left
+    }
+    return PartyAct::Run;
+}
 // C_UIQuestLog's objective listener has no export and no vftable slot (it is handed to each objective as a callback): it is found by
 // its own first 61 bytes, the two RIP-relative operands left open, and only when exactly one function of GUIModule's code matches.
 inline constexpr uint8_t kQuestLogSig[61] = {

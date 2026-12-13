@@ -280,6 +280,7 @@ public partial class GameBridge
         {
             case 1:   // a dialogue node's out-port pulsed here (b = the node's path, a = the port)
                 Interlocked.Increment(ref _w200Captured);
+                Wo231NoteStep(b, a);   // WO-231 Phase 3.A: the host remembers a step his world took
                 await Wo200OnCaptureAsync(closure, b, a);
                 return;
             case 2:   // a clock's fire dropped (joiner)
@@ -302,6 +303,12 @@ public partial class GameBridge
             case 6:   // WO-221 D.1: the gate passed a ReplacePlayerHorse (or the Kill after it) through
                 Wo221OnHorsePass(closure, a, b);
                 return;
+            case 7:   // WO-231 Phase 1: a story conversation's start waits for the partner (a = its port, b = the node's path)
+                await Wo231OnStoryWaitAsync(a, b);
+                return;
+            case 8:   // WO-231 Phase 2: an area trigger's entry (a = its port, b = the node's path)
+                await Wo231OnEntryEventAsync(closure, a, b);
+                return;
         }
     }
 
@@ -312,6 +319,7 @@ public partial class GameBridge
         if (_w200Caps.TryGetValue(closure, out var first))
         {
             // a continuation of a conversation already captured (its waiter finished: the departure, 48 s on): the same replay goes on
+            if (W137Joiner && W231On("w231_dice_own") && Wo231Rules.IsMinigameStart(path, port)) { Wo231DiceNotSent(closure, path, port); return; }   // WO-231 H8: his minigame is his own
             if (first.Fate != "replayed" || (first.Ack.Length > 0 && Wo200Rules.FallsBack(first.Ack)) || !W137Joiner || !Wo137Text.IsPath(path) || !Wo137Text.IsPort(port)) return;
             uint seq = ++first.Seq;
             Interlocked.Increment(ref _w200ReplaysSent);
@@ -323,6 +331,7 @@ public partial class GameBridge
         var cap = new W200Capture { Closure = closure, Seq = closure & 0x7FFFFFFF, Path = path, Port = port, AtMs = W200Now() };
         bool own = Wo200IsOwnTalk(path);
         bool send = W137Joiner && W200("s1_replay") && own && Wo137Text.IsPath(path) && Wo137Text.IsPort(port);
+        if (send && W231On("w231_dice_own") && Wo231Rules.IsMinigameStart(path, port)) { send = false; Wo231DiceNotSent(closure, path, port); }   // WO-231 H8
         var g = Wo200Graph();
         if (g is not null)
         {
@@ -400,6 +409,13 @@ public partial class GameBridge
         cap.Ack = verdict; cap.AckMs = W200Now();
         List<QuestChange> held;
         lock (_w200Lock) { held = cap.Held.ToList(); if (Wo200Rules.FallsBack(verdict)) cap.Held.Clear(); }
+        if (verdict == Wo231Rules.StepOnceVerdict)   // WO-231 Phase 3.A: never asked again as requests -- the host's values come back instead
+        {
+            Interlocked.Increment(ref _w200AckRefused);
+            cap.Fate = "step-once";
+            await Wo231OnStepRefusedAsync(closure, path, held.Count);
+            return;
+        }
         if (verdict == "ran")
         {
             Interlocked.Increment(ref _w200AckRan);
@@ -424,6 +440,13 @@ public partial class GameBridge
         }
         Wo221NoteReplay(src, closure);   // WO-221 D.1: a horse node the gate passes in this closure is this joiner's
         Interlocked.Increment(ref _w200ReplaysIn);
+        if (W231On("w231_dice_own") && Wo231Rules.IsMinigameStart(path, port))   // WO-231 H8: the partner's minigame is his own
+        {
+            Wo231DiceRefused(closure, path, port);
+            _ = Wo137SendAsync(Protocol.QuestHostUp, src, Protocol.QuestHostReplayAck, tok, Wo200Rules.AckText(closure, "refused-minigame", -1, path));
+            return;
+        }
+        if (Wo231StepRefuse(src, tok, closure, path, port)) return;   // WO-231 Phase 3.A: a step is taken once
         if (!W200("s1_replay"))
         {
             _ = Wo137SendAsync(Protocol.QuestHostUp, src, Protocol.QuestHostReplayAck, tok, Wo200Rules.AckText(closure, "off", -1, path));
@@ -466,6 +489,7 @@ public partial class GameBridge
                 int rt = r is { Ok: true, Payload.Length: >= 2 } y ? y.Payload[1] : -1;
                 string verdict = Wo200Rules.VerdictOf(res);
                 if (verdict == "ran") Interlocked.Increment(ref _w200ReplaysRan); else Interlocked.Increment(ref _w200ReplaysRefused);
+                if (verdict == "ran") Wo231NoteStep(q.Path, q.Port);   // WO-231 Phase 3.A
                 Console.WriteLine(FormattableString.Invariant(
                     $"MP-W200 host: replay {q.Closure:X8} from ghost {q.Src} ({q.Path} :: {q.Port}) -> {verdict} (closure {hc:X8}{(verdict == "ran" ? "; its consequences run in this world and reach every joiner as changes" : "; the joiner falls back to its requests")})"));
                 await Wo137SendAsync(Protocol.QuestHostUp, q.Src, Protocol.QuestHostReplayAck, q.Tok, Wo200Rules.AckText(q.Closure, verdict, rt, q.Path));
@@ -480,6 +504,7 @@ public partial class GameBridge
 
     private void Wo200OnQuietDrop(string clock, string port)
     {
+        if (Wo231EntryAnswersQuiet(clock, port)) return;   // WO-231 Phase 2: its entry went to the host's world
         var q = new W200Quiet { Clock = clock, Port = port, AtMs = W200Now() };
         var g = Wo200Graph();
         if (g is not null) { try { q.States = g.Of(clock, port).States; } catch { } }

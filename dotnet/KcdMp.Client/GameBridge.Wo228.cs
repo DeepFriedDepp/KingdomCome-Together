@@ -34,7 +34,7 @@ public partial class GameBridge
         {
             var body = new byte[6];
             body[0] = Protocol.Wo228SubConfig;
-            BitConverter.GetBytes(W228Switch.NativeBits(W228On) | W230Switch.NativeBits(W230On)).CopyTo(body, 1);   // WO-230's two bits ride here
+            BitConverter.GetBytes(W228Switch.NativeBits(W228On) | W230Switch.NativeBits(W230On) | W231Switch.NativeBits(W231On)).CopyTo(body, 1);   // WO-230's and WO-231's bits ride here
             body[5] = Wo218Role();
             await _combat.Wo163Async(Protocol.Wo228Op, body);
         }
@@ -342,13 +342,16 @@ public partial class GameBridge
         Interlocked.Increment(ref _w228StagesIn);
         _w228HostSpeaks = true;
         _w228Host.On(stage, kind, name, now);
+        Wo231OnHostStage(stage, name, now);   // WO-231: when the host's scene content ended (the stale follow)
         Console.WriteLine($"W228-HOST scene {Wo228Rules.KindName(kind)} '{name}' {StageWord(stage)} in the host's game");
         if (stage == Wo228Rules.StagePlays && _ghostLastPos.TryGetValue(src, out var hp)) _w228HostAtPlay[name] = (hp.X, hp.Y, hp.Z);
         if (stage == Wo228Rules.StagePlays && kind == 'I' && W228On("w228_scene_follow")) _ = Wo228HostRunsAsync(src, name, now);
         if (stage == Wo228Rules.StageDone)
         {
             _w228FinishTried.TryRemove(name, out _);
-            if (W228On("w228_scene_follow") && _w228HostAtPlay.TryRemove(name, out var at0)) _ = Wo228AfterHostSceneAsync(name, kind, at0);
+            // WO-231: the "over" of a scene whose content ended long before (the field: a travel's positioning took 87 s on the host) is no
+            // follow -- it moved the joiner out of his own conversation 90 s after the travel
+            if (W228On("w228_scene_follow") && _w228HostAtPlay.TryRemove(name, out var at0) && !Wo231FollowStale(name, now)) _ = Wo228AfterHostSceneAsync(name, kind, at0);
         }
         if (stage is Wo228Rules.StagePlays or Wo228Rules.StageDone) _ = Wo228SceneTickAsync();   // a follow or a release is not left to the next second
     }
@@ -1010,6 +1013,7 @@ public partial class GameBridge
     /// <summary>The mod's own first try (WO-208, at the offer): held back while this player's own scene plays.</summary>
     private bool Wo228HoldsJoin(byte starter, int cid, bool auto)
     {
+        if (auto && Wo231ArrestPending(starter, cid)) return true;   // WO-231: the guard's arrest of this player first; asked again after it
         if (!auto || !W228On("w228_listen") || !Wo228OwnScenePlays()) return false;
         if (_w228AutoOffers.TryGetValue(starter, out var o) && o.Cid == cid && !o.SceneSaid)
         {
@@ -1160,6 +1164,7 @@ public partial class GameBridge
     /// <summary>Item 3: this player beside the host's Henry (within 5 m), his clock the host's; then what is true is logged.</summary>
     private async Task Wo228PlaceAtHostAsync(string why, bool force = false)
     {
+        if (Wo231KeepStill($"the scene follow ({why})")) return;   // WO-231 Phase 1 item 4
         if (Interlocked.CompareExchange(ref _w228Placing, 1, 0) != 0) return;
         try
         {

@@ -731,6 +731,7 @@ public partial class GameBridge
         _rewinding = false;
         _rejoinPending = false;
         Wo202RejoinReset("joined");   // WO-202 III.3
+        _ = ExecLuaAsync("if KCD2MP_W231HudBack then KCD2MP_W231HudBack(\"rejoin\") end");   // WO-231 mp_w231_hud_back
         _w207LinkRejoin = false;      // WO-207 C.4: back in
         if (_resetTag == tag) _resetTag = null;
         if (_newWorldLeavePending || (_peerSeedKnown && _peerTag != tag))

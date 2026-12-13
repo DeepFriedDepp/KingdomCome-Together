@@ -299,6 +299,7 @@ public partial class GameBridge
             // WO-151: and its hit reaction (NpcHit), so a copy shows the host's reaction, not its own.
             if ((ActionKind)f.Kind == ActionKind.NpcChain) { await Wo224ChainOutAsync(f, ms, s); return; }             // WO-224 B: an NPC's chain input, as it is made
             if ((ActionKind)f.Kind == ActionKind.AvatarClinch) { await Wo224FigureClinchOutAsync(f, ms, s); return; }   // WO-224 A: a partner's figure, clinched in the host's world
+            if ((ActionKind)f.Kind == ActionKind.NpcHit && Wo231DefenceRules.IsDefence(f.Flags)) { await Wo231DefenceOutAsync(f, ms, s); return; }   // WO-231 5.A: the host NPC's block, from the engine's verdict
             bool npcHit = (ActionKind)f.Kind == ActionKind.NpcHit;
             if (npcHit)
             {
@@ -456,6 +457,7 @@ public partial class GameBridge
                 return true;
             }
             case ActionKind.NpcHit:
+                if (Wo231DefenceRules.IsDefencePayload(a.Payload)) { await Wo231DefenceInAsync(a, catalog, ct); return true; }   // WO-231 5.A: the host NPC's block on its copy
                 await Wo151OnNpcHitInAsync(a, catalog, ct);   // WO-151 Phase 1.1: the host NPC's own reaction on its copy
                 return true;
             case ActionKind.AvatarHit:

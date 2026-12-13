@@ -7,6 +7,7 @@
 #define NOMINMAX
 #endif
 #include "wo228.h"
+#include "wo200.h"
 #include "wo228_blow.h"
 #include "wo137.h"
 #include "wo163.h"
@@ -241,6 +242,24 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
         if (!g_vftCfg || !g_vftHandler) { *outLen = put_text(t, std::snprintf(t, sizeof t, "active=0 name=- armed=0 why=%s", g_why), out, cap); return wo163::kROk; }
         const View v = view();
         *outLen = put_text(t, view_text(v, t, sizeof t), out, cap);
+        return wo163::kROk;
+    }
+    if (sub == kSubW231Talk) {   // WO-231 Phase 1: the agent's word on the partner (wo200.cpp w231_hold / w231_tick)
+        if (len != 3) return wo163::kRBadRequest;
+        *outLen = put_text(t, wo200::w231_set(body[2], t, sizeof t), out, cap);
+        return wo163::kROk;
+    }
+    if (sub == kSubW231Entry) {   // WO-231 Phase 2: the joiner's entry into a story place, for the host's world (wo200.cpp w231_entry)
+        if (len < 3) return wo163::kRBadRequest;
+        if (body[2] == 0) { *outLen = put_text(t, wo200::w231_entry(0, nullptr, 0, nullptr, 0, t, sizeof t), out, cap); return wo163::kROk; }
+        if (len < 6) return wo163::kRBadRequest;
+        uint16_t pl = 0;
+        std::memcpy(&pl, body + 3, 2);
+        if (pl == 0 || pl > 400 || len < static_cast<size_t>(5) + pl + 1) return wo163::kRBadRequest;
+        const uint8_t ql = body[5 + pl];
+        if (ql == 0 || ql > 60 || len != static_cast<size_t>(6) + pl + ql) return wo163::kRBadRequest;
+        *outLen = put_text(t, wo200::w231_entry(1, reinterpret_cast<const char*>(body + 5), pl, reinterpret_cast<const char*>(body + 6 + pl), ql, t, sizeof t),
+                           out, cap);
         return wo163::kROk;
     }
     if (sub == kSubEnqueued) {

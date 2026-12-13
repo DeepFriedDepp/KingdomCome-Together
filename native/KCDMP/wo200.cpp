@@ -487,6 +487,148 @@ void read_handler(const void* node, bool wantClass, HandlerRead* h) {
 }
 
 // ---------------------------------------------------------------------------
+// WO-231 Phase 2 (mp_w231_entry_counts): a story place counts as entered when either player walks in.
+//
+// The game's own area triggers watch the player of their own world: the joiner's entry into a story place (the race's finish, the
+// healer's room) happens only in his world, where WO-208 keeps the trigger quiet (the host's world decides), and the host's world never
+// sees it -- so the step waited for the host to walk in too (WO-230's field: 11 such entries reported as host-differs). Now:
+//   * the joiner: a quiet area trigger's OnEnter / OnLeave / OnAllEnter / OnAllLeave is told to the agent (kEvEntry); the agent sends it
+//     on only when that trigger is a story place (its list: the game's quest files sorted, own places -- trespass, crime, shops, the
+//     leash, tutorials, and the ones not sorted -- stay each player's own);
+//   * the host: the joiner's entry arrives over the pipe (op 252 sub 7), waits for the next frame and runs there, on the main thread: the
+//     trigger's own out-port pulsed once in the host's world, as if the host's player had walked in -- unless the party is already
+//     inside. The two players are one party: the host's own pulses of a trigger the joiner is inside are not run either (party_step).
+// The node is looked up by its path each time (no pointer is kept across frames but as a key that is never read).
+// ---------------------------------------------------------------------------
+struct W231Party { bool hostIn[2]; bool joinerIn[2]; };
+std::mutex g_w231PartyMx;
+std::unordered_map<const void*, W231Party> g_w231Party;   // key only: never read through
+SRWLOCK g_w231VtLock = SRWLOCK_INIT;
+std::unordered_map<const void*, uint8_t> g_w231AreaVt;    // a node class's vftable -> 1 = an area trigger, 0 = not
+struct W231EntryJob { std::string path, port; uint64_t at; };
+std::vector<W231EntryJob> g_w231Entries;                  // under g_w231PartyMx
+std::atomic<uint32_t> g_w231EntryN{0};
+thread_local bool t_w231EntryFire = false;                // the host's own run of a joiner's entry: not the host's own walk
+std::atomic<uint32_t> c_w231EntSent{0}, c_w231EntRan{0}, c_w231EntParty{0}, c_w231EntDup{0}, c_w231EntNoNode{0}, c_w231EntNotArea{0},
+    c_w231HostDropped{0}, c_w231HostSeen{0}, c_w231EntResets{0};
+constexpr size_t kW231PartyCap = 4096;
+constexpr size_t kW231EntryMax = 64;
+
+bool w231_is_area(const void* node) {
+    const void* vt = nullptr;
+    if (!node || !rd(node, 0, &vt) || !vt) return false;
+    AcquireSRWLockShared(&g_w231VtLock);
+    auto it = g_w231AreaVt.find(vt);
+    const int known = it == g_w231AreaVt.end() ? -1 : it->second;
+    ReleaseSRWLockShared(&g_w231VtLock);
+    if (known >= 0) return known == 1;
+    char cls[128] = "";
+    const bool area = rtti_name(node, cls, sizeof cls) && std::strstr(cls, "AreaTrigger") != nullptr;
+    AcquireSRWLockExclusive(&g_w231VtLock);
+    if (g_w231AreaVt.size() < 512) g_w231AreaVt[vt] = area ? 1 : 0;
+    ReleaseSRWLockExclusive(&g_w231VtLock);
+    return area;
+}
+
+W231Party& w231_party_of(const void* node) {   // under g_w231PartyMx
+    if (g_w231Party.size() >= kW231PartyCap && !g_w231Party.count(node))
+        for (auto it = g_w231Party.begin(); it != g_w231Party.end();)
+            it = (it->second.joinerIn[0] || it->second.joinerIn[1]) ? std::next(it) : g_w231Party.erase(it);
+    return g_w231Party[node];
+}
+
+// The joiner (any thread, inside the WO-207 quiet branch): tell the agent.
+void w231_joiner_entry(const void* owner, const void* port) {
+    char pn[64] = "";
+    int pair = 0;
+    if (!port_name(port, pn, sizeof pn) || wo200rules::entry_kind(pn, &pair) == wo200rules::Entry::None) return;
+    char path[480] = "?";
+    wo137::path_of(owner, path, sizeof path);
+    const uint32_t n = c_w231EntSent.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n <= 60 || n % 50 == 0)
+        logf("W231-ENTRY joiner: %s :: %s -- told to the agent: a story place's entry goes on to the host's world [n=%u]", path, pn, n);
+    push_event(kEvEntry, 0, pn, path);
+}
+
+// The host (the tap, any thread): his own pulse of an area trigger. True = not run (the joiner is inside: the party's state is unchanged).
+bool w231_host_pulse(const void* owner, const void* port) {
+    if (t_w231EntryFire || !w231_is_area(owner)) return false;
+    char pn[64] = "";
+    int pair = 0;
+    if (!port_name(port, pn, sizeof pn)) return false;
+    const wo200rules::Entry e = wo200rules::entry_kind(pn, &pair);
+    if (e == wo200rules::Entry::None) return false;
+    c_w231HostSeen.fetch_add(1, std::memory_order_relaxed);
+    wo200rules::PartyAct act;
+    {
+        std::lock_guard<std::mutex> lk(g_w231PartyMx);
+        W231Party& p = w231_party_of(owner);
+        act = wo200rules::party_step(true, e, &p.hostIn[pair], &p.joinerIn[pair]);
+    }
+    if (act != wo200rules::PartyAct::Drop) return false;
+    const uint32_t n = c_w231HostDropped.fetch_add(1, std::memory_order_relaxed) + 1;
+    char path[480] = "?";
+    wo137::path_of(owner, path, sizeof path);
+    if (n <= 60 || n % 50 == 0)
+        logf("W231-ENTRY host: %s :: %s not run -- the joiner %s: the party %s [n=%u]", path, pn,
+             e == wo200rules::Entry::Enter ? "is already inside" : "is still inside", e == wo200rules::Entry::Enter ? "entered once" : "has not left", n);
+    push_event(kEvEntry, 5, pn, path);
+    return true;
+}
+
+// The host (main thread, w231_tick): one joiner entry, by its node's path.
+struct W231EntryCtx { const char* port; int result; };   // 0 no node, 1 ran, 2 the party already, 3 dup, 4 not an area trigger, 6 no port
+bool w231_entry_on(void* node, void* p) {
+    auto* c = static_cast<W231EntryCtx*>(p);
+    if (!w231_is_area(node)) { c->result = 4; return true; }
+    int pair = 0;
+    const wo200rules::Entry e = wo200rules::entry_kind(c->port, &pair);
+    if (e == wo200rules::Entry::None) { c->result = 4; return true; }
+    wo200rules::PartyAct act;
+    {
+        std::lock_guard<std::mutex> lk(g_w231PartyMx);
+        W231Party& pt = w231_party_of(node);
+        act = wo200rules::party_step(false, e, &pt.hostIn[pair], &pt.joinerIn[pair]);
+    }
+    if (act == wo200rules::PartyAct::Dup) { c->result = 3; return true; }
+    if (act == wo200rules::PartyAct::Drop) { c->result = 2; return true; }
+    void* port = wo137::find_port_ref(node, c->port);
+    if (!port) { c->result = 6; return true; }
+    const void* pvt = nullptr; void* fn = nullptr;
+    if (rd(port, 0, &pvt) && is_trigger_port_vft(pvt) && rd(pvt, kSlotPortTrigger * 8, &fn) && fn) {
+        t_w231EntryFire = true;
+        reinterpret_cast<TriggerFn>(fn)(port);   // the trigger's own out-port, as the game pulses it -- no guard of ours (engine locks inside)
+        t_w231EntryFire = false;
+        c->result = 1;
+    } else {
+        c->result = 6;
+    }
+    wo137::release_ref(port);
+    return true;
+}
+
+void w231_entry_tick() {
+    if (g_w231EntryN.load(std::memory_order_relaxed) == 0) return;
+    std::vector<W231EntryJob> run;
+    {
+        std::lock_guard<std::mutex> lk(g_w231PartyMx);
+        run.swap(g_w231Entries);
+        g_w231EntryN.store(0);
+    }
+    for (const W231EntryJob& j : run) {
+        W231EntryCtx c{j.port.c_str(), 0};
+        if (!A.tap || !wo137::visit_node(j.path.c_str(), &w231_entry_on, &c)) c.result = 0;
+        static const char* kRes[] = {"no such node here (not loaded?)", "ran in this world: the party walked in", "not run: the host is inside, the party's place is unchanged",
+                                     "nothing: the same as before", "not an area trigger", "?", "its out-port not found"};
+        (c.result == 1 ? c_w231EntRan : c.result == 2 ? c_w231EntParty : c.result == 3 ? c_w231EntDup : c.result == 4 ? c_w231EntNotArea : c_w231EntNoNode)
+            .fetch_add(1, std::memory_order_relaxed);
+        logf("W231-ENTRY host: the joiner's %s :: %s -> %s (%llu ms after it arrived)", j.path.c_str(), j.port.c_str(), kRes[c.result < 7 ? c.result : 5],
+             static_cast<unsigned long long>(now_ms() - j.at));
+        push_event(kEvEntry, static_cast<uint32_t>(10 + c.result), j.port.c_str(), j.path.c_str());
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Gate 1: the tap.
 // ---------------------------------------------------------------------------
 void out_trigger_body(void* port) {
@@ -514,11 +656,16 @@ void out_trigger_body(void* port) {
         call_release(owner);
         return;
     }
+    if (g_role.load() == kRoleHost && wo228::on(wo228::kBitW231EntryCounts) && w231_host_pulse(owner, port)) {   // WO-231 Phase 2
+        call_release(owner);
+        return;
+    }
     if (g_npcTrigAny.load(std::memory_order_relaxed) && g_role.load() == kRoleJoiner && g_joined.load()) {   // WO-207 D.2
         AcquireSRWLockShared(&g_npcTrigLock);
         const bool npcTrig = g_npcTrig.count(owner) != 0;
         ReleaseSRWLockShared(&g_npcTrigLock);
         if (npcTrig) {
+            if (wo228::on(wo228::kBitW231EntryCounts)) w231_joiner_entry(owner, port);   // WO-231 Phase 2: before the quiet line's own event
             c_npcTrigQuiet.fetch_add(1, std::memory_order_relaxed);
             bool log = false;
             {
@@ -953,7 +1100,123 @@ int horse_status(char* out, int n) {
 }
 const bool kHorseReg = wo221::add_status("horse_gate", &horse_status);
 
-bool gate(void* node, void* /*ctx*/) {
+// ---------------------------------------------------------------------------
+// WO-231 Phase 1 (mp_w231_story_talk): whoever starts a story conversation leads it, and the other is beside him before its first line.
+//
+// The 0.66.6 field: the joiner's talk started a travel; his copy of it ended 4.8 s (Nebakov) and 8.4 s (Trosky) before the host's, and
+// the forced dialogue its chain starts next ran at once on his game -- while the host was still in the travel's black, 106 m away, or
+// never brought. Now the talker's own game keeps such a start back while the agent says the partner is not beside him (in a travel,
+// a fader, a load, or more than 5 m away; the agent brings him meanwhile) and starts it itself, on the engine's main thread, through the
+// node's own input port (the call the graph makes: CanTrigger, then C_Node::Execute) when he is. The conversation is still the
+// talker's, on the talker's game (the host's world never takes a joiner's conversation: decide() is unchanged).
+//
+// Only a forced or fader dialogue node (Kind::DialogueStarter) of a story module ("open_world" -- crime, punishment, minigames, barks --
+// is a body's own and never waits), pulsed through an input trigger port, on the talker's own game (the host outside a replay closure,
+// the joiner outside a mirror of the host's conversation). At most kW231Max at once; kW231CapMs after its arrival a start runs whatever
+// the agent says (and says so). The held node is kept alive by its own port's reference (C_Port::GetNode) until it has run.
+// Threads: the hold is the calling thread's (the gate); the start is the main thread's (tick, every frame), unguarded like the engine's
+// own pulse (an engine lock may be taken inside it).
+// ---------------------------------------------------------------------------
+std::atomic<uint8_t> g_w231Ready{1};     // the agent's word: 1 = the partner is beside this player and in the world, or there is no partner
+std::atomic<uint8_t> g_w231Release{0};   // one shot: run every waiting start now (the agent's give-up)
+std::atomic<uint32_t> g_w231Count{0};    // waiting starts (a cheap read for the frame tick)
+thread_local bool t_w231Pass = false;    // the main thread's own start of a waiting node: the gate lets it through
+struct StoryWait { void* port; void* owner; uint64_t at; uint32_t closure; uint32_t carry; bool mirror; char path[240]; char pn[48]; };
+std::mutex g_w231Mx;
+std::vector<StoryWait> g_w231Waits;
+std::atomic<uint32_t> c_w231Waited{0}, c_w231Ready{0}, c_w231Released{0}, c_w231Capped{0}, c_w231NoPort{0}, c_w231Full{0}, c_w231NotStory{0};
+std::atomic<uint64_t> c_w231MaxMs{0};
+constexpr uint64_t kW231CapMs = 45000;
+constexpr size_t kW231Max = 8;
+
+bool w231_stop_port(const char* pn) {
+    return std::strstr(pn, "Stop") || std::strstr(pn, "Abort") || std::strstr(pn, "Cancel") || std::strstr(pn, "Interrupt") ||
+           std::strstr(pn, "stop") || std::strstr(pn, "abort") || std::strstr(pn, "cancel") || std::strstr(pn, "End");
+}
+
+// The gate's half (any thread): true = this Execute is kept back and will be run by w231_tick.
+bool w231_hold(void* node, void* ctx) {
+    const void* port = nullptr;
+    if (!ctx || !rd(ctx, 8, &port) || !port || !plausible_ptr(port)) { c_w231NoPort.fetch_add(1, std::memory_order_relaxed); return false; }
+    char cls[96] = "";
+    if (!rtti_name(port, cls, sizeof cls) || (!std::strstr(cls, "InputTriggerPort") && !std::strstr(cls, "AutoTriggerPort"))) {
+        c_w231NoPort.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    char pn[48] = "", path[480] = "?";
+    ++t_inGate;
+    port_name(port, pn, sizeof pn);
+    wo137::path_of(node, path, sizeof path);
+    --t_inGate;
+    if (w231_stop_port(pn)) return false;
+    if (std::strstr(path, "open_world") || std::strstr(path, "Open_world")) { c_w231NotStory.fetch_add(1, std::memory_order_relaxed); return false; }
+    void* owner = port_owner(port);   // its own reference, released after the start
+    if (!owner) { c_w231NoPort.fetch_add(1, std::memory_order_relaxed); return false; }
+    if (owner != node) { call_release(owner); c_w231NoPort.fetch_add(1, std::memory_order_relaxed); return false; }
+    bool full = false;
+    {
+        std::lock_guard<std::mutex> lk(g_w231Mx);
+        full = g_w231Waits.size() >= kW231Max;
+        if (!full) {
+        StoryWait w{};
+        w.port = const_cast<void*>(port); w.owner = owner; w.at = now_ms();
+        // (p1b-tj3: the start runs later on the main thread -- without the closure it came in, the joiner's own chain read as a story
+        // bark and was refused there: the talk after the Trosky travel ran in neither game)
+        w.closure = t_closure; w.carry = t_sceneCarry; w.mirror = t_mirrorTalker;
+        strncpy_s(w.path, path, _TRUNCATE);
+        strncpy_s(w.pn, pn, _TRUNCATE);
+        g_w231Waits.push_back(w);
+        g_w231Count.store(static_cast<uint32_t>(g_w231Waits.size()));
+        }
+    }
+    if (full) { c_w231Full.fetch_add(1, std::memory_order_relaxed); call_release(owner); return false; }   // (the engine's release outside our lock)
+    const uint32_t n = c_w231Waited.fetch_add(1, std::memory_order_relaxed) + 1;
+    logf("W231-TALK %s :: %s -- this player's story conversation waits for the partner beside him (thread %lu) [n=%u]", path, pn, GetCurrentThreadId(), n);
+    push_event(kEvStoryWait, 0, pn, path);
+    return true;
+}
+
+// The main thread's half (every frame).
+void w231_tick() {
+    if (g_w231Count.load(std::memory_order_relaxed) == 0) return;
+    const uint64_t t = now_ms();
+    const bool off = !wo228::on(wo228::kBitW231StoryTalk);
+    const bool ready = g_w231Ready.load() != 0;
+    const bool rel = g_w231Release.exchange(0) != 0;
+    std::vector<StoryWait> run;
+    {
+        std::lock_guard<std::mutex> lk(g_w231Mx);
+        for (auto it = g_w231Waits.begin(); it != g_w231Waits.end();) {
+            if (off || ready || rel || t - it->at >= kW231CapMs) { run.push_back(*it); it = g_w231Waits.erase(it); }
+            else ++it;
+        }
+        g_w231Count.store(static_cast<uint32_t>(g_w231Waits.size()));
+    }
+    for (const StoryWait& w : run) {
+        const uint64_t kept = t - w.at;
+        uint64_t mx = c_w231MaxMs.load();
+        while (kept > mx && !c_w231MaxMs.compare_exchange_weak(mx, kept)) {}
+        const char* why = off ? "mp_w231_story_talk was switched off" : ready ? "the partner is beside this player" :
+                          rel ? "the agent gave up bringing the partner" : "the cap ran out";
+        (ready && !off ? c_w231Ready : rel ? c_w231Released : c_w231Capped).fetch_add(1, std::memory_order_relaxed);
+        const void* pvt = nullptr; void* fn = nullptr;
+        if (rd(w.port, 0, &pvt) && pvt && rd(pvt, kSlotPortTrigger * 8, &fn) && fn) {
+            logf("W231-TALK %s :: %s starts now: %s (%llu ms kept back)", w.path, w.pn, why, static_cast<unsigned long long>(kept));
+            const uint32_t pc = t_closure, ps = t_sceneCarry;
+            const bool pm = t_mirrorTalker;
+            t_closure = w.closure; t_sceneCarry = w.carry; t_mirrorTalker = w.mirror;   // the context it came in
+            t_w231Pass = true;
+            reinterpret_cast<TriggerFn>(fn)(w.port);   // the input port's own Trigger: CanTrigger, then C_Node::Execute -- unguarded, as the engine's
+            t_w231Pass = false;
+            t_closure = pc; t_sceneCarry = ps; t_mirrorTalker = pm;
+        } else {
+            logf("W231-TALK %s :: %s NOT started: its port's Trigger could not be read (%llu ms kept back)", w.path, w.pn, static_cast<unsigned long long>(kept));
+        }
+        call_release(w.owner);
+    }
+}
+
+bool gate(void* node, void* ctx) {
     if (!g_gateOn.load(std::memory_order_relaxed) || t_inGate) return false;
     c_gateCalls.fetch_add(1, std::memory_order_relaxed);
     const void* vt = nullptr;
@@ -1077,6 +1340,10 @@ bool gate(void* node, void* /*ctx*/) {
         }
     }
     if (k == Kind::SceneStarter) scene_note(node, cid, hr, v);
+    // WO-231 Phase 1: the talker's own story conversation waits for the partner beside him (w231_hold above)
+    if (v == Verdict::Run && k == Kind::DialogueStarter && !t_w231Pass && g_w231Ready.load() == 0 && wo228::on(wo228::kBitW231StoryTalk) &&
+        (role == kRoleHost ? !inClosure : (c.joined && !mirror)) && w231_hold(node, ctx))
+        return true;
     if (v == Verdict::Run) return false;
     c_verdict[static_cast<int>(v)].fetch_add(1, std::memory_order_relaxed);
     char path[480] = "?";
@@ -1246,6 +1513,48 @@ bool fire_on(void* node, void* p) {
 
 // ===========================================================================
 uint32_t closure_now() { return t_closure; }
+int w231_status(char* out, int n) {
+    return std::snprintf(out, static_cast<size_t>(n), "story_talk=%d ready=%u waiting=%u waited=%u started_ready=%u started_given_up=%u started_cap=%u "
+                         "max_kept_ms=%llu no_port=%u full=%u not_story=%u", wo228::on(wo228::kBitW231StoryTalk) ? 1 : 0, g_w231Ready.load(),
+                         g_w231Count.load(), c_w231Waited.load(), c_w231Ready.load(), c_w231Released.load(), c_w231Capped.load(),
+                         static_cast<unsigned long long>(c_w231MaxMs.load()), c_w231NoPort.load(), c_w231Full.load(), c_w231NotStory.load());
+}
+int w231_set(uint8_t mode, char* out, int n) {
+    if (mode == 2) g_w231Release.store(1);
+    else g_w231Ready.store(mode ? 1 : 0);
+    return w231_status(out, n);
+}
+const bool kW231Reg = wo221::add_status("w231_talk", &w231_status);
+int w231_entry_status(char* out, int n) {
+    size_t parties = 0, inside = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_w231PartyMx);
+        parties = g_w231Party.size();
+        for (const auto& kv : g_w231Party) if (kv.second.joinerIn[0] || kv.second.joinerIn[1]) ++inside;
+    }
+    return std::snprintf(out, static_cast<size_t>(n), "entry_counts=%d sent=%u ran=%u party_already=%u dup=%u no_node=%u not_area=%u host_seen=%u "
+                         "host_not_run=%u resets=%u places=%zu joiner_inside=%zu queued=%u", wo228::on(wo228::kBitW231EntryCounts) ? 1 : 0,
+                         c_w231EntSent.load(), c_w231EntRan.load(), c_w231EntParty.load(), c_w231EntDup.load(), c_w231EntNoNode.load(),
+                         c_w231EntNotArea.load(), c_w231HostSeen.load(), c_w231HostDropped.load(), c_w231EntResets.load(), parties, inside, g_w231EntryN.load());
+}
+int w231_entry(uint8_t kind, const char* path, size_t pathLen, const char* port, size_t portLen, char* out, int n) {
+    if (kind == 0) {   // a reset: a load, a join or a leave -- nobody is inside anything any more
+        std::lock_guard<std::mutex> lk(g_w231PartyMx);
+        g_w231Party.clear();
+        g_w231Entries.clear();
+        g_w231EntryN.store(0);
+        c_w231EntResets.fetch_add(1);
+        logf("W231-ENTRY reset: the party's places are forgotten (a load, a join or a leave)");
+    } else if (path && pathLen && port && portLen) {
+        std::lock_guard<std::mutex> lk(g_w231PartyMx);
+        if (g_w231Entries.size() < kW231EntryMax) {
+            g_w231Entries.push_back(W231EntryJob{std::string(path, pathLen), std::string(port, portLen), now_ms()});
+            g_w231EntryN.store(static_cast<uint32_t>(g_w231Entries.size()));
+        }
+    }
+    return w231_entry_status(out, n);
+}
+const bool kW231EntryReg = wo221::add_status("w231_entry", &w231_entry_status);
 
 bool read_value(const char* path, uint8_t* kind, int32_t* value) {
     ValueCtx r{};
@@ -1405,6 +1714,8 @@ void install() {
 }
 
 void tick() {
+    w231_tick();   // WO-231 Phase 1: every frame
+    w231_entry_tick();   // WO-231 Phase 2: the joiner's entries, on the main thread
     static uint64_t last = 0;
     const uint64_t t = now_ms();
     if (t - last < 1000) return;

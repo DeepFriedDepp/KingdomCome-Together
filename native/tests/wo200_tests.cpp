@@ -234,6 +234,23 @@ int wo200_tests(int* passed) {
                "the hook's prologue is the signature's first three instructions");
     }
 
+    // ---- WO-231 Phase 2 (mp_w231_entry_counts): either player's entry counts once for the party ----
+    {
+        int pr = -1;
+        WCHECK(entry_kind("OnEnter", &pr) == Entry::Enter && pr == 0 && entry_kind("onallenter", &pr) == Entry::Enter && pr == 1, "enter ports");
+        WCHECK(entry_kind("OnLeave", &pr) == Entry::Leave && pr == 0 && entry_kind("OnAllLeave", &pr) == Entry::Leave && pr == 1, "leave ports");
+        WCHECK(entry_kind("OnMatch", &pr) == Entry::None && entry_kind("OnEnterX", nullptr) == Entry::None && entry_kind(nullptr, nullptr) == Entry::None, "others");
+        bool h = false, j = false;
+        WCHECK(party_step(false, Entry::Enter, &h, &j) == PartyAct::Run && j, "the joiner walks in first: the host's world runs it");
+        WCHECK(party_step(true, Entry::Enter, &h, &j) == PartyAct::Drop && h, "the host follows: the party entered once");
+        WCHECK(party_step(false, Entry::Enter, &h, &j) == PartyAct::Dup, "the joiner said it twice: nothing");
+        WCHECK(party_step(false, Entry::Leave, &h, &j) == PartyAct::Drop && !j, "the joiner leaves, the host still inside: not left");
+        WCHECK(party_step(true, Entry::Leave, &h, &j) == PartyAct::Run && !h, "the last one out: the party left");
+        WCHECK(party_step(false, Entry::Leave, &h, &j) == PartyAct::Dup, "a leave without an entry: nothing");
+        WCHECK(party_step(true, Entry::Enter, &h, &j) == PartyAct::Run && party_step(false, Entry::Enter, &h, &j) == PartyAct::Drop, "the other order");
+        WCHECK(party_step(true, Entry::Leave, &h, &j) == PartyAct::Drop && party_step(false, Entry::Leave, &h, &j) == PartyAct::Run, "and out again");
+    }
+
     *passed = g_pass;
     return g_fail;
 }

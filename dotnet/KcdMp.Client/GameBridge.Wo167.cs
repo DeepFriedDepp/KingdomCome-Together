@@ -516,8 +516,9 @@ public partial class GameBridge
                 Console.WriteLine($"WO167-FT the host refused the pick seq={seq} why={arg} -- nothing moves");
                 await ExecLuaAsync($"if KCD2MP_W167FtRefused then KCD2MP_W167FtRefused(\"{arg}\") end");
                 return;
-            case 's' when !W137Host: Wo167Background("ft-mirror", "shared-travel", () => Wo167FtMirrorAsync(seq, arg)); return;
+            case 's' when !W137Host: Wo231HostTravel(true); Wo167Background("ft-mirror", "shared-travel", () => Wo167FtMirrorAsync(seq, arg)); return;
             case 'e' when !W137Host:
+                Wo231HostTravel(false);   // WO-231: the host is out of his travel
                 Console.WriteLine($"WO167-FT the host's travel seq={seq} ended at {arg}{(interrupted ? " INTERRUPTED midway (a road encounter): this player is placed beside the host there" : "")}{(_w167LocalTravel ? " -- this game's own run is still under way: placed beside the host when it ends" : "")}");
                 await ExecLuaAsync("if KCD2MP_W172AfterHostTravel then KCD2MP_W172AfterHostTravel(\"host-travel-ended\") end");   // WO-172 FT1: a refused quest travel's black lifted
                 return;
