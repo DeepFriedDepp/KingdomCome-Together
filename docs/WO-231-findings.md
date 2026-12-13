@@ -27,7 +27,7 @@ Hour 0 was 00:23 (2026-12-13, Pacific time). Times are the bench PC's clock.
 | 5 | 10:23 | A built at 01:08, its runs 07:49–09:21; B built at 02:40, its one run 09:21–09:29 found no one to take down; **C cut** (second) |
 | push 2 | after 5 | 09:37 |
 | 6 | 11:03 | the re-checks on `p1g` from 09:38 in one queue with the last bars: every re-check passed; the queue ended at 11:49, 46 minutes past the phase's end (it held the last bars too) |
-| 7 | 12:23 | _to follow, with the installer_ |
+| 7 | 12:23 | the documents from 11:50, the release commit `cad3192` at 11:52, the installer 11:53–12:06 (not counted), the last gates, the push and the last no-input-capture run after it |
 
 **Cuts, in the order's order:** "DARK" (first), 5.C (second), Phase 4 item 2 (third), 3.B (fourth). 5.B and 5.A were not cut:
 both are built and on; 5.A met its bar of blocks shown and not its bar of empty bodies, 5.B was not shown on the bench. No work
@@ -320,12 +320,12 @@ The real saves matched the start list after every one of them.
   field's saves the bench loaded were hashed equal to the real ones before use.
 - **Gates.** The no-input-capture gate at hour 0 (00:23: 13 binaries, 760 imports, 2,213 scripts — PASS). Before each push the
   full set of 102 gates on the build the bench ran: push 1 (`p1g`, 06:50–06:55) 102 of 102; push 2 (`p1g`, 09:30–09:34) 102 of
-  102; the last push _to follow, with the installer_. Native tests 10,715, agent tests 2,309, relay 231 — all passed each time. The publishing
+  102; the last push (`p1g`, after the installer) 102 of 102. Native tests 10,715, agent tests 2,309, relay 231 — all passed each time. The publishing
   gate passed before each push.
-- **Disk.** C: had 287 GB free at the start and _to follow, with the installer_ at the end. The WO's notes reached 13 GB at 09:30; the bench's
-  animation logs of the finished runs were compressed (losslessly) and the notes stood at _to follow, with the installer_ at the end.
+- **Disk.** C: had 287 GB free at the start and 272 GB free at the end. The WO's notes reached 13 GB at 09:30; the bench's
+  animation logs of the finished runs were compressed (losslessly) and the notes stood at 8.2 GB at the end.
 - **Pushes.** `d3482a9..ca44a79` at 07:01 (all the code of phases 1–5), `ca44a79..35e49c2` at 09:37 (these findings so far, three
-  comments), _to follow, with the installer_. Origin had not moved before any of them.
+  comments), and the last push: `35e49c2..` the release commit `cad3192` and this findings commit. Origin had not moved before any of them.
 
 ## 12. README status for 0.66.9 (for the maintainer to paste)
 
@@ -365,5 +365,18 @@ The full, current list lives in **[Known issues](docs/KNOWN-ISSUES.md)**. What c
 
 ## 13. The installer [bench]
 
-_to follow, with the installer_
+- **`KingdomComeTogether-Setup-0.66.9-cad3192-2612131951.exe`**, 108,605,765 bytes (103.6 MB), SHA-256
+  `1552396b69da9cb2d5eae50603011f0e82615bca803633273f68e187bf1e6b50`. Build id `cad3192-2612131951`.
+- **Built** from a clean clone of commit `cad3192` (the version and documents commit; the maintainer's uncommitted files and
+  untracked folders not in it; the three start saves copied in, their hashes the same in the source and in the clone) by
+  `tools/Build-Installer.ps1 -Version 0.66.9 -ReleaseCandidate`, with the project's signing key given to that one build process
+  only.
+- **Its own check reads:** the build signed its 13 files and read back **"Official build 0.66.9 (signed by the project's key;
+  every file as signed)"**; the build's last lines: `official : Official build 0.66.9`. (Its "Code signing: OFF … UNSIGNED" line
+  is about a Windows code signature on the exe, which the project does not have; the official stamp is the project key's.)
+- **A release candidate, not soak-tested** (the build says so: "not for public release"); the soak was waived by the order.
+- **The build's own gates passed**: the setup cases 41 of 41, the relay's fault-mode gate (37 of 37), the no-input-tooling,
+  no-screenshot and no-input-capture gates over 1,039 files, its publishing gate, and the **live save round trip** on one bench
+  copy (a throwaway save): PASS. The real saves' hash list was the same after it (MATCH, 12:05).
+- **Kept local:** in the clone's own `release/` folder on the maintainer's PC. No tag, no GitHub release, nothing uploaded.
 
