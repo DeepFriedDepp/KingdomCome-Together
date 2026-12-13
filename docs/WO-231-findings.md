@@ -14,7 +14,24 @@ Every WO-231 mechanism is **on** by default, each with a console switch; `mp_w23
 
 ## 0. The schedule as it went
 
-_To come with the work order's last push._
+Hour 0 was 00:23 (2026-12-13, Pacific time). Times are the bench PC's clock.
+
+| phase | planned end | what happened |
+|---|---|---|
+| 0 | 01:03 | the no-input-capture gate at hour 0 (PASS); the control run on `main`'s code (scoreboard 12 of 12 steps) 00:29–01:07; the saves backed up and listed; the helpers' first briefs. Ended 01:08. |
+| 1 | 04:03 | built from 01:08 (`p1a`–`p1e`); the guard at Trosky found at 01:42 and three approaches tried; **the bars were met only with `p1f` (04:13) and `p1g` (06:50)**, inside Phase 2's time |
+| 2 | 06:33 | built with Phase 1 (`p1a`); the race runs 02:07–02:35, the room and the twins 05:55–06:46 on `p1f`; the room again on `p1g` at 10:13 |
+| push 1 | after 1 and 2 | **one push for both** (07:01), since Phase 1's last fix came at 06:50 |
+| 3 | 07:43 | A and C built at 01:08 (`p1a`); A's bar could not be staged (01:56–02:07); C measured in every run; **B cut** (fourth) |
+| 4 | 08:43 | item 1 built at 01:08; its bar was first misread (the bench's talk took the story's front door, not the field's path): the scenario fixed at 07:52, three runs 08:04–10:07 and the twin; **item 2 cut** (third) |
+| 5 | 10:23 | A built at 01:08, its runs 07:49–09:21; B built at 02:40, its one run 09:21–09:29 found no one to take down; **C cut** (second) |
+| push 2 | after 5 | 09:37 |
+| 6 | 11:03 | the re-checks on `p1g` from 09:38 in one queue with the last bars: every re-check passed; the queue ended at 11:49, 46 minutes past the phase's end (it held the last bars too) |
+| 7 | 12:23 | _to follow, with the installer_ |
+
+**Cuts, in the order's order:** "DARK" (first), 5.C (second), Phase 4 item 2 (third), 3.B (fourth). 5.B and 5.A were not cut:
+both are built and on; 5.A met its bar of blocks shown and not its bar of empty bodies, 5.B was not shown on the bench. No work
+started after 10:23 other than the re-checks queued before it and Phase 7.
 
 ## 1. Conduct
 
@@ -162,10 +179,10 @@ in the same yard, 20 m away:
 |---|---|
 | `p1b-dj1`, `p1g-dj2` | the story's front door only (the field's first talk): the joiner's fade alone, the host's screen untouched — but nothing would have been sent with the switch off either; **not counted** |
 | `p1g-dj3` | the front door, then **the second talk: the minigame's own dialogue, as in the field** — its three start out-ports `not sent` (codex, level, start); the joiner's own fade played; **the host: no replay, no fade, no scene** |
-| `p1g-dj4`, `p1g-dj5` | to come with the last push |
+| `p1g-dj4`, `p1g-dj5` | the same as `p1g-dj3`, each: three start out-ports `not sent`, no replay; **the host: no fade, no scene** |
 | `p1g-djT` (**twin**) | **fails, as it must**: the second talk's start replayed in the host's world, **the host's screen faded for 49.7 s** — the field's number |
 
-The table did not open on the joiner in any run (item 2). **Ships on.**
+**Item 1: three runs of three** on the field's path; the twin fails. The table did not open on the joiner in any run (item 2). **Ships on.**
 
 ## 6. E — fights: the NPC's blocks (`mp_w231_npc_defence`), the choked man (`mp_w231_ko_body`), the takedown (cut)
 
@@ -242,7 +259,7 @@ the race's start (22:41:49) and the duel's ring (23:19:48).
 | `p1f-ej1` (race, joiner alone) | p1f | entry-shared; the step 97 ms later in the host's world; applied on the joiner |
 | `p1f-rm1` (0.66.5's room, `save388`, step thread **on**) | p1f | the joiner walked into Tomas's room first: its two triggers ran in the host's world (16 ms, main thread), the execution scene played on **both**; the host walked in during it (not run again); no crash. Fault (fixed in `p1g`): the talk after the scene began without the joiner, 84 m away (section 2.2, the bring) |
 | `p1f-rmS` (the room, step thread **off**) | p1f | the same: entry in the host's world, the scene on both, **no crash** — WO-230's twin had the host's game close 0.5 s after his walk-in with that switch off; with the entry counted, the step no longer runs inside the quest log's telling |
-| `p1g-rm1` | p1g | to come with the last push |
+| `p1g-rm1` (the room, step thread **on**) | p1g | the joiner walked in first: the room's trigger ran in the host's world (0 ms after it arrived, main thread), the execution scene played on **both** (6 min 16 s; the joiner's copy ended 6.4 s after the host's, WO-230's far-joiner delay); the talk after it (Bergov) **waited for the joiner, its place sent again once when he came free 84 m away, and started with him 1.6 m beside the host**, 7.1 s after the host's scene ended — no late join; no crash; the clocks equal |
 | `p1f-rjT` (race, **twin**) | p1f | **fails, as it must**: the joiner's entry dropped (`WO200-QUIET host-differs`, 28 States), the step came only with the host's own walk-in 46 s later, on the engine's worker thread |
 | a private area | p1b, p1f | the player-location trigger `hrac_v_lokaci.areatrigger2` (own) stayed each player's in every run |
 
@@ -261,7 +278,19 @@ trigger). The remaining host-differs lines are two repeating NPC timers and a ti
 
 ## 9. The re-checks, on the final code [bench]
 
-_To come with the work order's last push._
+All on build `p1g` — the final code: the release commit after it changes the version number and documents only. One queue,
+09:38–11:49.
+
+| re-check | run | result |
+|---|---|---|
+| a join | `rcp1g-p` (and `rcp1g-d`) | **PASS** both times: the joiner in the host's world, the host's world paused 69.9 s and 69.5 s for it, the clocks within 0.1 game-hour |
+| a talk and a trade by each player | `rcp1g-p` (WO-217's set) | **PASS**: the joiner talked to and traded with a merchant, the host with another; the dropped items 5 of 5 taken, none lost or doubled (one not seen by the bench's look, as before) |
+| a save and a load with the rejoin | `p1g-wed` (WO-229's rescue, `rejoin e`) | **PASS**: the host saved and loaded, the joiner's game came back into the host's world by itself, 51 ms from listed to go |
+| WO-230's walk-in | `p1g-rm1` | **PASS** (section 7): the scene on both, the conversation after it with the joiner beside the host, no crash |
+| a duel between the players | `rcp1g-d` (WO-226's set: sword and fist by each, the town duel) | **PASS**: 5 duels, all started within 3 s, the same winner on both screens 5 of 5, 19 of 19 blows judged alike, 6 of 6 blocks held, no death, no crime, health as before 5 of 5 |
+| the scoreboard against Phase 0's control | `p1g-on-1` against `ctl1` | **PASS**, 12 of 12 steps. `place=95.2 thing=85.0 step=1.00 slide=12 pulls=0.09 flips=0.011 lane99=730 cost95=10.6 works=1/10` against the control's `place=93.7 thing=85.1 step=1.00 slide=13 pulls=0.12 flips=0.034 lane99=678 cost95=10.7 works=1/10`. The host's game 43 fps (lowest minute 30) against 42 (29); the joiner's 65 (lowest minute 58) against 73 (51) — inside the bench's spread between runs of one build (63 and 77 in WO-226, 70 and 75 in WO-228; WO-230's control read 63), and its lowest minute is the better one; not a regression |
+
+The real saves matched the start list after every one of them.
 
 ## 10. The thread and lock audit
 
@@ -285,13 +314,56 @@ _To come with the work order's last push._
 
 ## 11. Saves, gates, disk, pushes
 
-_To come with the work order's last push._
+- **Saves.** One backup at the start, verified byte for byte (1,170 files), and a list of the real saves' hashes (the list's own
+  SHA-256 `4eec3a336dc03f4c1bc13f1399e74ab44ed3a3f786fe07dcbbaebe3a7c2cfde`). After every bench run the real saves were checked
+  against that list: **1,170 files, 0 changed, 0 gone, 0 added** each time, the last at 11:50 (after the last re-check). The thirteen copies of the
+  field's saves the bench loaded were hashed equal to the real ones before use.
+- **Gates.** The no-input-capture gate at hour 0 (00:23: 13 binaries, 760 imports, 2,213 scripts — PASS). Before each push the
+  full set of 102 gates on the build the bench ran: push 1 (`p1g`, 06:50–06:55) 102 of 102; push 2 (`p1g`, 09:30–09:34) 102 of
+  102; the last push _to follow, with the installer_. Native tests 10,715, agent tests 2,309, relay 231 — all passed each time. The publishing
+  gate passed before each push.
+- **Disk.** C: had 287 GB free at the start and _to follow, with the installer_ at the end. The WO's notes reached 13 GB at 09:30; the bench's
+  animation logs of the finished runs were compressed (losslessly) and the notes stood at _to follow, with the installer_ at the end.
+- **Pushes.** `d3482a9..ca44a79` at 07:01 (all the code of phases 1–5), `ca44a79..35e49c2` at 09:37 (these findings so far, three
+  comments), _to follow, with the installer_. Origin had not moved before any of them.
 
 ## 12. README status for 0.66.9 (for the maintainer to paste)
 
-_To come with the work order's last push._
+`README.md` is the maintainer's and was not touched. The block below is WO-230's (section 9 of its findings) with this order's
+changes; it replaces the README's release badge line, its "Where it's at" table and the "As of" line, and keeps the Known
+Issues link.
+
+The badge (line 11 of the README), once the installer of section 13 is given out:
+
+```html
+<a href="https://github.com/DeepFriedDepp/KingdomCome-Together/releases/latest"><img alt="Latest release" src="https://img.shields.io/badge/latest%20release-v0.66.9-8a3324?style=flat-square"></a>
+```
+
+The table and the two lines under it:
+
+```markdown
+| Works well | Works, but rough | Not yet |
+|---|---|---|
+| Joining a friend's world with your own character, or a new one | Joining each other's conversations: you listen in, vote on answers and see your partner's picture — camera, blur, who stands where; faces and lips are your own game's | Playing far apart (you are kept within about 650 m) |
+| Seeing each other: walking, riding, clothes, weapons | Walking villagers walk on their own feet on the partner's screen, but not always in the same place | Shared chests and shop stock (each player has their own) |
+| Villagers sit, eat and sleep on the same seat or bed on both screens | Duels between the two of you: swords work; a fist duel is one grab after another, and you see what your blow did about a second late | Road encounters matching on both screens |
+| Villagers at work hold their tools on both screens: the smith's hammer, the cook's spoon, the weaver's basket | A few works still show with empty hands (a spinner, a scribe, a meal with a spoon), and the smith's tool can lag behind | Stolen marks on shared items |
+| Fighting the same enemies: hits, flinches, knockdowns and deaths show for both | An enemy the joiner beats goes down wounded and needs the game's finishing blow, which takes a few seconds to show | The regular (non-Modding-Tools) game |
+| Enemies notice and fight both players | Grabs in fights: both of you are held and see it; the strike out of a grab is a plain one for the joiner | Dice against each other (the game's table can take your partner; not built) |
+| Shared quests: either of you can move a quest forward, a conversation one of you opens is open for the other, and a story place either of you walks into counts for both | Enemy combos play as the same chain on both screens; a finisher is sometimes a plain blow, and some blows on the joiner are still the host's call | Stretches where the host walks and fights as another character (the joiner sees their cutscenes and conversations only) |
+| Looting bodies and dropping items for each other | Story scenes and story conversations play for both, whoever starts them: the other player is brought along and listens from the first line; a black screen of a few seconds can be left at a scene's seams | |
+| Sleeping together, one shared clock | Your partner at a craft: the alchemy bench and the anvil show, and your partner's half of a dance; reading and a few others do not | |
+| Crime: the host's guards judge both of you | The joiner's game can close now and then | |
+| A horse for each player; trading as the partner | Bows and crossbows: the shot shows, the draw and aim don't | |
+| Every build says whether it is official | Carts follow about a metre off; lip sync and voice chat are unpolished | |
+
+<sub>As of release 0.66.9.</sub>
+
+The full, current list lives in **[Known issues](docs/KNOWN-ISSUES.md)**. What changed in each build is on the
+**[releases page](https://github.com/DeepFriedDepp/KingdomCome-Together/releases)**.
+```
 
 ## 13. The installer [bench]
 
-_To come with the work order's last push._
+_to follow, with the installer_
 

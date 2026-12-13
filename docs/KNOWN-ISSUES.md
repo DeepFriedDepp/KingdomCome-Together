@@ -1,10 +1,10 @@
-# Known issues (0.66.6)
+# Known issues (0.66.9)
 
 Plain words, for players and testers. Each line says what you may see, what to do about it if anything, and whether a switch changes
-it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-230-findings.md`) have the measurements.
+it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-231-findings.md`) have the measurements.
 
 **Which build is this?** The launcher's status line, the in-game mod menu and a bug report's first lines say "Official build
-0.66.6" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
+0.66.9" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
 runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUILDS.md` explains it.
 
 ## People walking and working
@@ -47,6 +47,15 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
 - **Horses of the animal care** (very long names) may still behave as the joiner's own horse (frozen) rather than the host's.
 
 ## Fights
+
+- **The joiner cannot play dice yet:** the game's table does not open for him (a short fade, then nothing). Since 0.66.9 it no
+  longer fades the host's screen. Dice between the two of you work as before (the mod's own dice, WO-6).
+- **In the host's duel, the joiner's copy of the opponent can stand in a stiff pose for one to four seconds** now and then
+  (once, after the fight, for 49 seconds on our bench); the mod puts the host's movement back each time. The blocks are shown
+  since 0.66.9 (10 of 10 on our bench, within a seventh of a second).
+- **A man the host chokes** should stay in the host's hold on the joiner's screen and fall when the host's body falls
+  (`mp_w231_ko_body`, on, 0.66.9); not shown on our bench (no villager to try it on). The joiner may get no takedown prompt
+  when he crouches by the man; not looked into.
 
 - **An enemy the joiner brings to a quarter of its health goes down wounded, alive** — the game's own rule — and needs the
   finishing blow: use the game's finishing prompt on it (the host's world performs it, about five seconds). On our bench the
@@ -218,10 +227,11 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
     leaves it to the story (see "Crashes" for why).
   - **Checked with one cutscene** (the execution at Trosky and the conversation that follows it by itself), started from the
     joiner's conversation and from the host's walk. Another cutscene may behave differently: press `.` and say "scene".
-- **A story place the joiner walks into first does not count as entered** — only the host's steps into a place start what the
-  story has waiting there (a conversation the joiner *starts* does count, since 0.66.3). The story stands still until the host
-  walks in too; it then goes on from there. This is how the 0.66.5 session came to the crash below. **What to do: let the host
-  go first into rooms and yards the quest sends you to**, or have the joiner talk to the person there.
+- **A story place either of you walks into counts for both since 0.66.9** (`mp_w231_entry_counts`, on). What is not
+  covered: the places were sorted from the game's quest files into story places (796, shared) and each player's own; a place
+  the sort could not place stays each player's, as before 0.66.9. Checked on our bench at the race's start and at the room where
+  the 0.66.5 session's host game closed. If the story waits after the joiner walked into a place the quest sent you to, let the
+  host walk in too (it goes on from there), press `.` and say where.
 - **Stuck where the mod put you** (walking on the spot after a scene): type `mp_unstuck`, it frees you. Every place the mod
   puts you is checked for room since 0.66.5, but the exact wedge of the 0.66.3 session after the prison scene could not be
   made to happen on our bench (the spot itself is free there), so we could not show that this case is gone. Press `.` and say
@@ -244,6 +254,23 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
   back.
 
 ## Conversations
+
+- **A story conversation that a ride or a scene sets off waits for the other player** since 0.66.9 (`mp_w231_story_talk`, on):
+  the one whose game starts it leads it, and it starts once the partner stands beside him — on our bench about four seconds
+  after the leader's ride ended, up to 25 seconds when the partner was still riding. If the partner is out of his own ride, fade or
+  load and still cannot be brought beside the leader (the mod tries three more times, a few seconds apart), it starts without
+  him, and he can still use "Join conversation".
+- **If you are wanted in your own world and a guard stops you while you listen,** your listen ends and you answer the guard
+  yourself; the mod does not put you back into your partner's conversation while the guard is at you. Use "Join conversation"
+  afterwards: on our bench the listener then heard the rest from the fourth line on.
+- **Checked with the ride back to Trosky** (both of you leading) and the wedding's chain. The ride to Nebakov works the same way,
+  but no save of ours stood at that moment to try it.
+- **A codex entry** a conversation unlocks goes to the one who talked only.
+- **A step the host has already taken** is no longer taken again from the joiner's conversation (`mp_w231_step_once`, on); the
+  healer's case of your session could not be set up on our bench, so this fix is shown by its tests only. If the quest seems to
+  go back after the joiner's talk, press `.` and say who he talked to.
+- **The joiner's HUD** is checked after every conversation, scene and listen and brought back if it is gone (`mp_w231_hud_back`,
+  on). If it stays gone, type `wh_ui_ShowHud 1`, press `.` and say "HUD".
 
 - **The blur after the pause menu in a conversation you listened to** is fixed in 0.66.5 from the 0.66.3 session's logs, but
   we could not stage it on our bench. If the picture stays blurred after you close the menu, press `.` and say "blur".
@@ -343,6 +370,17 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 - **The game's combat debug keys** still work in a session when the game runs with developer mode (the Modding Tools build):
   Ctrl+Shift with a number-pad key forces fighters into attacks, blocks or zones. Only the debug **text** is turned off
   (`mp_w229_no_debug_draw`). Do not press them in co-op.
+
+## Fixed in 0.66.9
+
+- **A story conversation the joiner's ride set off went on without the host** (the host heard Bergov's report late, from a
+  distance, or not at all) — whoever starts it leads it, and the partner is brought beside him before its first line.
+- **A wanted listener stopped by a guard ended in a fight** — his listen ends and he answers the guard himself.
+- **Only the host's steps into a story place counted** (the race's start waited for him) — either player's step counts.
+- **The healer's step taken a second time sent the host's quest back** and played her card again — refused.
+- **The joiner's HUD gone after a conversation** although the setting said it was on — brought back.
+- **The joiner's game of dice faded the host's screen for fifty seconds** — a minigame the joiner starts is his own.
+- **A host NPC's blocks in the host's duel were not shown on the joiner's screen** — they are (`mp_w231_npc_defence`, on).
 
 ## Fixed in 0.66.6
 
