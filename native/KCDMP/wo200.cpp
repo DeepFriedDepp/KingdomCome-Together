@@ -597,7 +597,7 @@ bool w231_entry_on(void* node, void* p) {
     const void* pvt = nullptr; void* fn = nullptr;
     if (rd(port, 0, &pvt) && is_trigger_port_vft(pvt) && rd(pvt, kSlotPortTrigger * 8, &fn) && fn) {
         t_w231EntryFire = true;
-        reinterpret_cast<TriggerFn>(fn)(port);   // the trigger's own out-port, as the game pulses it -- no guard of ours (engine locks inside)
+        reinterpret_cast<TriggerFn>(fn)(port);   // the trigger's own out-port, as the game pulses it -- no guard of its own: it runs inside the frame task's guard, as WO-200's replay (replay_on) does
         t_w231EntryFire = false;
         c->result = 1;
     } else {
@@ -1114,8 +1114,8 @@ const bool kHorseReg = wo221::add_status("horse_gate", &horse_status);
 // is a body's own and never waits), pulsed through an input trigger port, on the talker's own game (the host outside a replay closure,
 // the joiner outside a mirror of the host's conversation). At most kW231Max at once; kW231CapMs after its arrival a start runs whatever
 // the agent says (and says so). The held node is kept alive by its own port's reference (C_Port::GetNode) until it has run.
-// Threads: the hold is the calling thread's (the gate); the start is the main thread's (tick, every frame), unguarded like the engine's
-// own pulse (an engine lock may be taken inside it).
+// Threads: the hold is the calling thread's (the gate); the start is the main thread's (tick, every frame), with no guard of its own;
+// the frame's task guard is around it, as around WO-200's replay of a partner's step (an engine lock may be taken inside it).
 // ---------------------------------------------------------------------------
 std::atomic<uint8_t> g_w231Ready{1};     // the agent's word: 1 = the partner is beside this player and in the world, or there is no partner
 std::atomic<uint8_t> g_w231Release{0};   // one shot: run every waiting start now (the agent's give-up)
@@ -1206,7 +1206,7 @@ void w231_tick() {
             const bool pm = t_mirrorTalker;
             t_closure = w.closure; t_sceneCarry = w.carry; t_mirrorTalker = w.mirror;   // the context it came in
             t_w231Pass = true;
-            reinterpret_cast<TriggerFn>(fn)(w.port);   // the input port's own Trigger: CanTrigger, then C_Node::Execute -- unguarded, as the engine's
+            reinterpret_cast<TriggerFn>(fn)(w.port);   // the input port's own Trigger: CanTrigger, then C_Node::Execute -- no guard of its own (inside the frame task's guard, as WO-200's replay)
             t_w231Pass = false;
             t_closure = pc; t_sceneCarry = ps; t_mirrorTalker = pm;
         } else {
