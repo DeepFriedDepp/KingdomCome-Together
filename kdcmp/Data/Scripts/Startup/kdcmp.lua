@@ -38857,6 +38857,8 @@ do
         w232_scene_tail = "the story: a story conversation the host starts does not wait for the end of a scene whose picture has ended on the joiner's game",
         w232_follow_wait = "the story: after any scene that moved the host (a fade too), the joiner waits up to 8 seconds for the host's new place before he is left behind",
         w232_talk_near = "the story: a story conversation starts at once when the partner is free and within 12 m; he joins it as a listener",
+        w232_clock_stands = "the clock: while the host's game holds its clock (a story moment, a talk), the joiner's clock stands with it at the same time",
+        w232_video_own = "the story's videos: a video the joiner's own story is already playing is his copy, however early it started; no second copy is played over it",
     }
     function KCD2MP_W232On(name)
         local v = W232.on[tostring(name)]

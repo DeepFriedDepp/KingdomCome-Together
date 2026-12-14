@@ -37,7 +37,7 @@ public partial class GameBridge
         return $"MP-W232-STATS {string.Join(' ', W232Switch.Names.Select(n => $"{n}={(W232On(n) ? "on" : "off")}"))} | duel_first_verdicts_sent={Interlocked.Read(ref _w232FirstSent)} " +
                $"duel_shown={shown} duel_corrected={Interlocked.Read(ref _w232Corrected)} duel_shown_mean_ms={(shown > 0 ? Interlocked.Read(ref _w232ShownMsSum) / shown : -1)} " +
                $"duel_shown_max_ms={Interlocked.Read(ref _w232ShownMsMax)} duel_zero_claims_sent={Interlocked.Read(ref _w232ZeroClaims)} " +
-               $"duel_half_asked={Interlocked.Read(ref _w232HalfAsked)} played={Interlocked.Read(ref _w232HalfPlayed)} no_row={Interlocked.Read(ref _w232HalfNoRow)} refused={Interlocked.Read(ref _w232HalfRefused)} | quest_steps_not_replayed={Interlocked.Read(ref _w232StepSkipped)} scene_tails_free={Interlocked.Read(ref _w232TailFree)} talks_at_once={Interlocked.Read(ref _w232TalkAtOnce)}";
+               $"duel_half_asked={Interlocked.Read(ref _w232HalfAsked)} played={Interlocked.Read(ref _w232HalfPlayed)} no_row={Interlocked.Read(ref _w232HalfNoRow)} refused={Interlocked.Read(ref _w232HalfRefused)} | quest_steps_not_replayed={Interlocked.Read(ref _w232StepSkipped)} scene_tails_free={Interlocked.Read(ref _w232TailFree)} talks_at_once={Interlocked.Read(ref _w232TalkAtOnce)} clock_stands_told={Interlocked.Read(ref _w232StandTold)} clock_stand_sets={Interlocked.Read(ref _w232StandSets)} video_own={Interlocked.Read(ref _w232VideoOwn)}";
     }
 
     /// <summary>The 4 Hz session tick: the switches to the script every 60 s, the stats every 30 s.</summary>
@@ -174,4 +174,54 @@ public partial class GameBridge
             ? $"W232-TAIL joiner {j}: his copy of '{scene}' plays on a moment after its content ended here -- it does not keep a story conversation back (he joins it as a listener when it ends)"
             : $"W232-TAIL joiner {j}: the content of '{scene}' has ended on his game -- its tail does not keep a story conversation back");
     }
+    // ---------------------------------------------------------------- w232_clock_stands (p2-m09_h)
+
+    private uint _w232StandT;
+    private DateTime _w232StandSinceUtc = DateTime.MinValue;
+    private long _w232StandTold, _w232StandSets, _w232VideoOwn;
+    private bool _w232StandLogged;
+
+    /// <summary>The host: the ratio its clock message tells -- 0 while its own game holds the clock (fresh readings that have not moved
+    /// for 20 s: a quest's held time, a talk), else the game's ratio as before.</summary>
+    private double W232HostClockRatio(uint t)
+    {
+        var now = DateTime.UtcNow;
+        if (t != _w232StandT || _w232StandSinceUtc == DateTime.MinValue) { _w232StandT = t; _w232StandSinceUtc = now; }
+        bool stands = W232On("w232_clock_stands") &&
+                      W232Switch.ClockStands((long)(now - _w232StandSinceUtc).TotalMilliseconds, (long)(now - _lastPollUtc).TotalMilliseconds);
+        if (stands != _w232StandLogged)
+        {
+            _w232StandLogged = stands;
+            if (stands) Interlocked.Increment(ref _w232StandTold);
+            Console.WriteLine(FormattableString.Invariant($"W232-CLOCK host: this game's clock {(stands ? $"stands at {t} (no move in {(now - _w232StandSinceUtc).TotalSeconds:F0} s) -- the joiner's clock is told to stand with it" : "runs again -- the joiner's follows at the game's ratio")}"));
+        }
+        return stands ? 0.0 : WorldTimeRatio;
+    }
+
+    /// <summary>The joiner: the host's clock stands -- this clock stands too (ratio 0), set to the host's when they are apart.</summary>
+    private async Task W232ClockStandsAsync(uint host, uint mine)
+    {
+        // standing with the host already (WO-144): the clock is held at 0 by the mod's own follow, which keeps its ratio to give back
+        if (!_w144Following) await Wo200RatioAsync(0.0, "the host's clock stands");
+        double myNow = mine + (DateTime.UtcNow - _lastPollUtc).TotalSeconds * (_w144Following || double.IsNaN(_w200Ratio) ? 0 : _w200Ratio);
+        double err = myNow - host;
+        if (!W232Switch.StandSet(err) || DateTime.UtcNow < _w232StandSetQuietUtc) return;
+        _w232StandSetQuietUtc = DateTime.UtcNow.AddSeconds(10);
+        long k = Interlocked.Increment(ref _w232StandSets);
+        if (err > 0)
+        {
+            var r = await _combat.Wo140PullAsync(mine, host);
+            if (r is { Result: 1 } ok) { _lastPolledWorldTime = ok.After; _lastPollUtc = DateTime.UtcNow; _suppressJumpUntilUtc = DateTime.UtcNow.AddSeconds(30); }
+            Console.WriteLine(FormattableString.Invariant($"W232-CLOCK joiner: the host's clock stands at {host}; this one was {err:+0;-0} game s from it -- {(r is { Result: 1 } o ? $"set {o.Before} -> {o.After}" : "the pull did not land")} [n={k}]"));
+        }
+        else
+        {
+            _suppressJumpUntilUtc = DateTime.UtcNow.AddSeconds(30);
+            await ExecLuaAsync(FormattableString.Invariant($"pcall(function() Calendar.SetWorldTime({host}) end)"));
+            _lastPolledWorldTime = host; _lastPollUtc = DateTime.UtcNow;
+            Console.WriteLine(FormattableString.Invariant($"W232-CLOCK joiner: the host's clock stands at {host}; this one was {err:+0;-0} game s from it -- set forward to it [n={k}]"));
+        }
+    }
+
+    private DateTime _w232StandSetQuietUtc = DateTime.MinValue;
 }

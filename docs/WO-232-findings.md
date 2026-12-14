@@ -11,7 +11,7 @@ This file grows phase by phase; the version line and the closing sections come w
 
 Every WO-232 mechanism is **on** by default, each with a console switch; `mp_w232_status` lists them:
 `mp_w232_duel_fast`, `mp_w232_duel_reach`, `mp_w232_duel_weapon`, `mp_w232_duel_clinch_idle`, `mp_w232_duel_half`,
-`mp_w232_quest_step`, `mp_w232_scene_tail`, `mp_w232_follow_wait`, `mp_w232_talk_near`.
+`mp_w232_quest_step`, `mp_w232_scene_tail`, `mp_w232_follow_wait`, `mp_w232_talk_near`, `mp_w232_clock_stands`.
 
 ## 0. The schedule as it went
 
@@ -117,3 +117,40 @@ fader, played on the host only) and the last (Ptacek hidden on the joiner, a kno
 0, the pair 0.0–1.7 m, one clock, no crash. The joiner-led order on the last build is `p2-m08_j4` (`p1n`, which lacks only the
 "just moved" rule): held 0 and mismatch 0 at every hand-off; its fails are the guard (pair 20 m), the joiner's own escort timer
 while the host was held (one host-differs) and the burning not loaded (known issue).
+
+### 2.2 "For Victory!" (M09) [bench] [code]
+
+Runs `p2-m09_h` (the record as it is, build `p1o`), `p2-m09_hc` and `p2-m09_jc` (the record forgotten, build `p1p`; the second with the joiner as the bench's leader). The clock: 0.03–0.18 game minutes at every hand-off on `p1p` (both runs), 2–12 on `p1o` (the twin: the switch absent). The joiner-led run met the same three bench limits as the host-led ones; its checkpoint mismatches were the night's own three States (the joiner's game had finished the forced sleep, the host's had not), put back toward the host every two minutes.
+
+| what the bench saw | cause | what was done |
+|---|---|---|
+| the two clocks 2–12 game minutes apart at every hand-off before the night (`p2-m09_h`) | at the quest's start the host's game holds its clock (one value, 94 readings over 20 minutes); the host's agent still told the joiner "running at 15", so the joiner's clock ran on and the mod's pull-back reset it once a minute | `mp_w232_clock_stands`: the host tells "ratio 0" while its game's fresh readings have not moved for 20 s; the joiner's clock stands at the host's value (set when more than 20 game s apart). `p2-m09_hc`: 0.18 min at the same hand-offs (the twin is `p2-m09_h`, the same steps without the mechanism) |
+| no talk the bench asked for started on the host after the quest's start or the feast (Osina, Ptacek): "requested dialog", never started, the clock held | the quest's own forced talks wait their turn at those points | the bench lets the quest play them (scene steps) from the next run on |
+| the host's game stuck in the quest's "stop crime" fader before the forced sleep (both runs): its content ended, its finish never came; the night's scene and the march waited behind it on the host's game, which the joiner played alone (pair 27 m, checkpoints put back) | the quest's stop-crime node waits for its "reactors"; the bench reaches the night by the quest's own triggers without the evening that comes before it [reasoned]; the mod holds nothing there (the scene's holder is the quest's) | known issue for the bench's staging; not seen in a played evening |
+| `Game.SetWantedLevel` (in Warhorse's reference) | not registered in this build (nil) | the record stays the game's own: pay or serve |
+
+### 2.3 Bohuta's stretch (M10) [bench], out of scope
+
+Run `p2-m10_wc` (build `p1p`): the host plays Bohuta, the joiner watches. The order leaves the joiner in other-character stretches
+out of scope; what the bench saw is written down, nothing was changed:
+
+- the host's game spends minutes in Bohuta's forced talks (the Zelejov innkeeper; Zizka after the fight), and the quest's next scene
+  waits behind each talk on the host's game; the joiner's game played those scenes alone, through its own copy of the quest, while
+  the host's game was still in the talk (`bohutaNebakov`, `pistaRelease`; the first played on the host's game too, two minutes later);
+- so the joiner's copy of Bohuta's story runs ahead: one of its timers ended there first and was dropped (`WO200-QUIET`, 1);
+- the joiner's input was held twice (2.2 s, 0.5 s) while the host played Bohuta (the stretch's designed hold);
+- the two clocks 0.00–0.45 game minutes apart; no checkpoint mismatch; no crash.
+
+### 2.4 The defence of Nebakov, the evening and the night (M11) [bench] [code]
+
+Runs `p2-m11_hc` (the host leads) and `p2-m11_jc` (the joiner leads), build `p1p`; `p2-m11_hq` (the host leads), build `p1q`.
+
+| what the bench saw | cause | what was done |
+|---|---|---|
+| the two clocks 9.3 game minutes apart after the night, both runs on `p1p` | the enemy army's scene sets the time of day (559 game s on) on the host's game while its clock stands for the scene; the joiner's game rightly leaves the setting to the host's clock, but stood with the host's pause, and the old rule "no correction while it stands" also kept out the new set to the host's value | `w232_clock_stands`: the set to the standing host's value goes before that rule (a set, never a running ratio); `p2-m11_hq` (`p1q`): 0.00 game minutes after the night, the joiner set 562 game s on to the host's value; twin = the two `p1p` runs (9.32, 9.37) |
+| the joiner's game never played the enemy army's scene (2 of 3 runs, `p2-m11_jc` and `p2-m11_hq`) | the joiner's own story started the nightmare video 21 s before the host's; the mod looks for "this game's own copy" only 10 s either side of the host's start, so it played a second copy over the joiner's own and ended it on the host's beat; the game's own video then never ended, and the scene its story queued behind it waited for good (in `p2-m11_hc` the host's start came first: fine) | `w232_video_own`: a video of that name still playing here is this game's copy `p2-m11_hr` (`p1r`): the joiner's own video had played 20.7 s when the host's began; no copy over it; it ended its own way and the enemy army's scene played on both games, the night's hand-off passed every check; twin = `p2-m11_jc` (`p1p`) and `p2-m11_hq` (`p1q`), the switch absent |
+| the hospital brawl after Klara's talk, the host leading: the joiner's copy of the quest called the brawl over 34 s before the host's game did (one checkpoint put it back, then the host's steps followed) | the copy's own logic, with nobody of its game in the brawl | written down; nothing shown on the joiner's screen |
+| the same brawl, the joiner leading Klara's talk: the brawl ran on the host's game against the host's own character (two minutes; the bench's host stood and lost), while on the joiner's game it ended at once; every checkpoint put the joiner's quest back until the host's brawl ended | the quest's brawl is with "the player", and the host's game runs the quest | Known Issue (a fight the joiner should have needs the duel exception's path; past this run's two-hour rule): the host starts Klara's talk |
+| the host's game closed once at the battle's start trigger (`p2-m11_hc`, 11:36): the game's own Lua "attempt to concatenate a nil value", fatal, on an AI thread, while the battle's ground was switched in | not found: the game's own Lua, on a thread that is not the main one; no frame of the mod in the stack | the same trigger in three more runs (`p2-m11_jc`, `p2-m11_hq`, `p2-m11_hr`): no crash of the host's game; the report kept |
+| the joiner's game closed at the battle's start in all three runs that reached it (`p2-m11_jc`, `p2-m11_hq`, `p2-m11_hr`; one stack, `CombatModule.dll+0xcedb1`, the main thread) | the battle's soldiers are frozen as copies at once on the joiner's game; for 27 of them the engine could not set up their combat actor there (none on the host's game); a defender's copy chose one of them as its target by itself (on the host's game the same defender fought another), and the game's own code takes a branch on such a target that uses the missing actor (`CombatModule.dll+0xde655`) | the next push (the siege's) |
+

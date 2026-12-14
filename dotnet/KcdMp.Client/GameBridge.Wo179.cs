@@ -615,11 +615,23 @@ public partial class GameBridge
     {
         if (!_w179Video) { Console.WriteLine($"WO179-VIDEO '{r.Name}' not played here: mp_scene_video_shared off"); return; }
         if (W179NotInWorld) { Console.WriteLine($"WO179-VIDEO '{r.Name}' not played here: not in the world (loading or joining)"); return; }
+        // WO-232 w232_video_own (p2-m11_jc, p2-m11_hq): this game's own story started the same video 21 s BEFORE the triggerer's -- outside
+        // the 10 s window, so a second copy was played over it and ended on the triggerer's beat; the game's own video then never ended and
+        // every scene queued behind it (the enemy army's) waited for good. A video of that name still playing here is this game's copy.
+        bool ownPlaying() { lock (_w179Lock) return W232On("w232_video_own") && _w179Cur is { Video: true, Ended: false } c && c.Name == r.Name; }
         long until = Environment.TickCount64 + Wo179Rules.VideoOwnCopyWaitMs;
         while (Environment.TickCount64 < until)
         {
             if (_w179LocalVideoAt.TryGetValue(r.Name, out long at) && Math.Abs(at - r.AtMs) < 10_000) break;
+            if (ownPlaying()) break;
             await Task.Delay(50);
+        }
+        if (ownPlaying() && !(_w179LocalVideoAt.TryGetValue(r.Name, out long own0) && Math.Abs(own0 - r.AtMs) < 10_000))
+        {
+            r.OwnCopy = true;
+            Interlocked.Increment(ref _w232VideoOwn);
+            Console.WriteLine(FormattableString.Invariant($"W232-VIDEO '{r.Name}' seq={r.Seq}: this game's own story has played it for {(Environment.TickCount64 - own0) / 1000.0:F1} s already -- its copy; no second copy over it"));
+            return;
         }
         if (_w179LocalVideoAt.TryGetValue(r.Name, out long own) && Math.Abs(own - r.AtMs) < 10_000)
         {

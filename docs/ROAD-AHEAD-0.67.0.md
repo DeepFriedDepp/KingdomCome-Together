@@ -81,6 +81,19 @@ What else our bench saw:
 
 ## 2. "For Victory!" (Trosky, the feast, the duels, sleep, the ride, the valley ambush, the duel with Zizka)
 
+Our bench could start this quest only by its own triggers, not by playing the end of "Necessary Evil" into it. So it could not
+play the evening at Trosky (the talks with Osina and Ptacek, the feast): the game's own talks there never opened on the bench.
+What it did play, three times: the night (the forced sleep), the march, the valley and the place of the duel with Zizka.
+
+What our bench saw:
+- **The clock at the quest's start.** The game holds the clock still while the quest waits for its first talk. Before 0.67.0 the
+  joiner's clock ran on and was put back once a minute (up to 12 game minutes apart). From 0.67.0 the joiner's clock stands
+  with the host's. bench: the two clocks 0.03 to 0.18 game minutes apart at every hand-off
+- **The night.** Started from the quest's own trigger, the host's game stayed in the quest's "stop crime" fade before the sleep,
+  and the morning's scenes waited behind it on the host's game while the joiner's game played them. We think this comes from
+  starting the night without the evening before it; a played evening should not do it. If it happens to you: the host saves and
+  loads (the joiner rejoins). <!-- [inferred] advice: the bench did not try a save and load there -->
+
 Not shared yet:
 - **The fist fight with the smith, the duel with Florian and the duel with Zizka.** Each is bound to the host's Henry. The
   joiner is a bystander.
@@ -120,6 +133,12 @@ Stretches, in story order:
 This quest is played as Godwin, not Henry, for most of its length. The mod does not put the joiner into that stretch.
 See "Before you go on".
 
+What our bench saw (one run, the host playing, the joiner watching from beside him): the scenes at the inn, at Nebakov and in
+the cell played on both screens, once each; the two clocks stayed together. But the host's game spends minutes in Godwin's
+talks (the innkeeper; Zizka after the fight), and the joiner's game played the next scene during that talk, on its own, up to two
+minutes before the host's did. While the host plays Godwin the joiner's keys are held for a moment now and then. The joiner
+has nothing to do here: let the host play it, and wait for the cell.
+
 Not shared yet:
 - **Godwin's walk and ride from the inn at Zelejov, and the fight with the bandits in the forest.** The host plays Godwin
   and fights. The joiner sees nothing of it.
@@ -156,8 +175,10 @@ Stretches, in story order:
 Not shared yet:
 - **The optional fist fights in the evening (Bejk, Kecal, and the brawl in the infirmary).** Each is bound to the host's Henry.
   Do this: the host fights; the joiner watches, or both of you skip them (they are optional).
-  <!-- [inferred] the fights are quest minigames against the player soul -->
-  bench: not yet played
+  **The infirmary brawl comes out of Klara's talk: the host must start that talk.** bench: when the joiner started it, the
+  brawl ran on the host's game against the host's own Henry (the joiner had no fight at all), and the joiner's quest was put
+  back every two minutes until the host's brawl ended. When the host started it, it was his brawl, as it should be.
+  <!-- [inferred] Bejk and Kecal: not played on the bench -->
 - **The game's own dice with Ptacek.** The joiner cannot play it. The host plays; the joiner watches.
   bench: not yet played
 
@@ -168,9 +189,11 @@ Stretches, in story order:
   with the horseshoes, Ptacek and the dice, the burial of the dead.** Many small talks and jobs. Whoever starts leads. The
   burial shows a text card to both. [inferred] Healing and the burial count only for the host's Henry. bench: not yet played
 - **Going to bed: the nightmare and the sleep.** A text card and a time skip; the quest sends Henry to sleep. The nightmare is
-  a rendered cutscene. Both see it. [inferred] This is not the normal sleep vote. bench: not yet played
+  a rendered cutscene. Both see it. This is not the normal sleep vote. bench: the sleep and the nightmare on both screens in
+  four runs; the two clocks together after it from 0.67.0 (before: the joiner's clock stayed 9 game minutes behind).
 - **Morning: the cutscene of the enemy army, the talks with the healer, the orders before the attack.** Cutscenes: both see them.
-  Talks: whoever starts leads. bench: not yet played
+  Talks: whoever starts leads. bench: before 0.67.0 the joiner's screen missed the enemy army's cutscene in two runs of three
+  (when his own nightmare had started first); in 0.67.0 it played on both screens in the run that met the same order.
 - **The battle: arrows, ladders, the gate being rammed, friends defending, the first and second wave.** All fighters are the
   game's soldiers. This is shared combat and NPC sync, the same as any fight, with the host's Henry as the quest's
   player. Both fight. bench: not yet played

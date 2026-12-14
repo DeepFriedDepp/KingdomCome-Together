@@ -90,4 +90,15 @@ public class Wo232SwitchTests
         Assert.False(W232Switch.TwinOff(null, "w232_duel_fast"));
         Assert.False(W232Switch.TwinOff("  ", "w232_duel_fast"));
     }
+    [Fact]
+    public void The_hosts_clock_stands_only_on_fresh_readings_that_have_not_moved_for_20_seconds()
+    {
+        Assert.True(W232Switch.ClockStands(25_000, 5_000));     // p2-m09_h: 94 readings of 1627206, every ~13 s
+        Assert.False(W232Switch.ClockStands(13_000, 5_000));    // one reading apart: a running clock moves ~195 game s between readings
+        Assert.False(W232Switch.ClockStands(120_000, 45_000));  // no fresh reading (a menu halts the mod's timers): not told as standing
+        Assert.True(W232Switch.StandSet(169));                  // p2-m09_h: the joiner's clock stood 169 game s past the host's
+        Assert.False(W232Switch.StandSet(-12));
+        Assert.Contains("w232_clock_stands", W232Switch.Names);
+        Assert.Contains("w232_video_own", W232Switch.Names);
+    }
 }

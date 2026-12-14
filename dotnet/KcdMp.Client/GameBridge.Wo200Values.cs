@@ -111,8 +111,9 @@ public partial class GameBridge
         var peers = Wo134Peers();
         if (peers.Count == 0) return;
         // the host's clock now: its last reading moved on by the real seconds since (the game's own ratio)
-        double now = t + (DateTime.UtcNow - _lastPollUtc).TotalSeconds * WorldTimeRatio;
-        string text = string.Create(CultureInfo.InvariantCulture, $"{(uint)now} {(int)(WorldTimeRatio * 1000)}");
+        double ratio = W232HostClockRatio(t);
+        double now = t + (DateTime.UtcNow - _lastPollUtc).TotalSeconds * ratio;
+        string text = string.Create(CultureInfo.InvariantCulture, $"{(uint)now} {(int)(ratio * 1000)}");
         foreach (byte g in peers) await W164SendAsync(g, Protocol.W164Clock, text);
         Interlocked.Increment(ref _w200ClockOut);
     }
@@ -122,7 +123,9 @@ public partial class GameBridge
         Interlocked.Increment(ref _w200ClockIn);
         var f = text.Split(' ');
         if (f.Length != 2 || !uint.TryParse(f[0], NumberStyles.None, CultureInfo.InvariantCulture, out uint host) ||
-            !int.TryParse(f[1], NumberStyles.None, CultureInfo.InvariantCulture, out int ratio1000) || ratio1000 < 1000 || ratio1000 > 100000) return;
+            !int.TryParse(f[1], NumberStyles.None, CultureInfo.InvariantCulture, out int ratio1000) || ratio1000 > 100000) return;
+        // WO-232 w232_clock_stands: 0 = the host's clock stands (no older host sends a ratio under 1000)
+        if (ratio1000 < 1000 && !(ratio1000 == 0 && W232On("w232_clock_stands"))) return;
         if (!W200("world_clock_from_host") || !_joinedWorld || _isDamageAuthority) { await Wo200RatioAsync(15.0, "off"); return; }
         // WO-209 D.1 (mp_clock_quiet_in_skip): the game's own time-lapse (a sleep, a wait) runs on its own ratio -- no write over it (the
         // smoke's 9 h sleep: the reset 3 s in ran the joiner's sleep 56.5 s past the host's); the next correction after it writes afresh
@@ -134,6 +137,9 @@ public partial class GameBridge
         // WO-208 D.2 (mp_clock_stands_with_host): this clock stands with the host's (WO-144: the host is in a dialogue, ratio 0) -- no
         // correction writes a running ratio over it (the baseline: the joiner's clock ran on through the host's talks, up to 917 game s
         // ahead, then was pulled back in jumps)
+        // WO-232 w232_clock_stands: the host's clock stands -- a set to its value, never a running ratio, so it goes before WO-208's rule
+        // (p2-m11_hc: the host's scene set the time of day 559 game s on while both clocks stood; this one stood behind for 3 minutes)
+        if (ratio1000 == 0) { await W232ClockStandsAsync(host, mine); return; }
         if (!Wo208Rules.ClockSlewAllowed(_w144Following, W208("clock_stands_with_host"))) { Wo208NoteClockHeld(); return; }
         double hostRatio = ratio1000 / 1000.0;
         double myNow = mine + (DateTime.UtcNow - _lastPollUtc).TotalSeconds * _w200Ratio;

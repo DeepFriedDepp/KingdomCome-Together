@@ -18,7 +18,8 @@ public static class W232Switch
     /// clinch neither player acts in for 4 s is broken for both (the host decides). w232_duel_half -- the winner's clinch strike: the
     /// partner's figure on the winner's screen plays the loser's half, the game's own row (WO-197 did it for copies).</summary>
     public static readonly string[] Names = ["w232_duel_fast", "w232_duel_reach", "w232_duel_weapon", "w232_duel_clinch_idle", "w232_duel_half",
-        "w232_quest_step", "w232_scene_tail", "w232_follow_wait", "w232_talk_near"];
+        "w232_quest_step", "w232_scene_tail", "w232_follow_wait", "w232_talk_near",
+        "w232_clock_stands", "w232_video_own"];
 
     /// <summary>The DLL's bits: they ride in WO-228's native word (wo228.h kBitW232*), bits 22-26.</summary>
     public const uint NativeDuelFast = 1u << 22, NativeDuelReach = 1u << 23, NativeDuelWeapon = 1u << 24, NativeDuelClinchGap = 1u << 25,
@@ -67,6 +68,19 @@ public static class W232Switch
 
     public static bool SameSceneBehind(ushort flags, bool sameScene, long hostContentEndedAgoMs) =>
         sameScene && TailOnly(flags, 0) && hostContentEndedAgoMs >= 0 && hostContentEndedAgoMs <= SameSceneBehindMs;
+
+    /// <summary>w232_clock_stands (p2-m09_h): the host's game held its clock at one value (the quest's start of "For Victory!", 94 readings
+    /// over 20 minutes) while its agent kept telling the joiner "running at 15": the joiner's clock ran on and was pulled back once a
+    /// minute (up to 12 game minutes apart at a hand-off). The host's clock stands when its readings, fresh, have not moved for
+    /// <see cref="StandMs"/>; it tells the ratio 0, and the joiner's clock stands at the host's value.</summary>
+    public const long StandMs = 20_000, StandPollFreshMs = 30_000;
+
+    /// <summary>w232_clock_stands: a standing joiner's clock is set to the host's when the two are further apart than this (game s).</summary>
+    public const double StandSetS = 20;
+
+    public static bool ClockStands(long sameForMs, long lastPollAgoMs) => sameForMs >= StandMs && lastPollAgoMs >= 0 && lastPollAgoMs <= StandPollFreshMs;
+
+    public static bool StandSet(double errGameS) => System.Math.Abs(errGameS) > StandSetS;
 
     /// <summary>w232_quest_step: a live host change (old -> new) is not applied on a copy already on new, when its port steps.</summary>
     public static bool StepAlreadyThere(string port, int hostOld, int hostNew, int here) => IsStepPort(port) && hostOld != hostNew && here == hostNew;
