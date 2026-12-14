@@ -1139,7 +1139,10 @@ public partial class GameBridge
         // is put with the host whenever he stands elsewhere, whether or not the scene moved the host (one scene: both are where it
         // leaves the player).
         bool both = W230On("w230_scene_both") && kind == 'I';
-        for (int i = 0; both && i < 16 && moved <= 10f; i++)
+        // WO-232 (p2-m08_h2): a Fader scene moved the host 101 m and his position came 7.3 s late (none is sent under the fader); read
+        // 1.5 s after "over" it was still the old one -- "moved 0 m", this player was left 101 m away. Every kind waits for it (8 s).
+        bool watch = both || W232On("w232_follow_wait");
+        for (int i = 0; watch && i < 16 && moved <= 10f; i++)
         {
             await Task.Delay(500);
             if (!W137Joiner || _w228Stretch || !_ghostLastPos.TryGetValue(Wo228HostId(), out hp)) return;

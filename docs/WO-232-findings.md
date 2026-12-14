@@ -10,7 +10,8 @@ and sheets are in the WO's notes. Every run loads a copy of a save in the bench'
 This file grows phase by phase; the version line and the closing sections come with Phase 6.
 
 Every WO-232 mechanism is **on** by default, each with a console switch; `mp_w232_status` lists them:
-`mp_w232_duel_fast`, `mp_w232_duel_reach`, `mp_w232_duel_weapon`, `mp_w232_duel_clinch_idle`, `mp_w232_duel_half`.
+`mp_w232_duel_fast`, `mp_w232_duel_reach`, `mp_w232_duel_weapon`, `mp_w232_duel_clinch_idle`, `mp_w232_duel_half`,
+`mp_w232_quest_step`, `mp_w232_scene_tail`, `mp_w232_follow_wait`, `mp_w232_talk_near`.
 
 ## 0. The schedule as it went
 
@@ -85,3 +86,34 @@ low after the duel begins so it ends by knockout in 1–2 minutes. Sword at 1.6 
 - **Items 6–7** (the perfect-block cue, the riposte) are not built yet: Phase 1 ended 4 h past its time and Phases 2 and 3.A come
   first. If the hours run short they go fifth in the order's cut order, after "DARK", the codex entries, the objective's place and
   the joiner's own knock-out.
+
+## 2. Phase 2 — the road through the siege
+
+The bench plays each quest from the maintainer's permanent save (a copy in the throwaway slot), staged step by step with the game's own
+quest triggers, and checks every hand-off (pair within 5 m, one clock within 2 game minutes, every actor of the step with a body on
+both screens within 60 m, each scene once on each game, the HUD back, no hold line, no checkpoint mismatch, no host-differs
+drop, no backward progress, no crash). The product is `docs/ROAD-AHEAD-0.67.0.md`.
+
+### 2.1 "Necessary Evil" (M08) [bench] [code]
+
+Runs `p2-m08_h` … `p2-m08_h5` (host leads) and `p2-m08_j` … `p2-m08_j4` (the joiner leads the talk and the walk-in).
+
+| what the bench saw | cause | what was done |
+|---|---|---|
+| the joiner's `tourToSemin` one state ahead of the host's, put back at each checkpoint | the joiner's own world stepped it 2→3, then the host's `Exec 2→3` arrived and stepped it again (3→4); in one run the two came 150 ms apart, between the agent's read and its pulse | `mp_w232_quest_step`: a host step is not made on a copy already past it (its own world stepped it in the last 30 s, or it is on the host's new value); the DLL checks the host's old value on the engine thread together with the pulse (apply flag 2) |
+| the story talk with Hasek kept back 0.5–7 s (a hold line) | the talk waited for the end of the joiner's copy of the arrival cutscene, for a partner 10 m off, or for one whose distance was read before the story moved the host 124 m | `mp_w232_scene_tail` (the tail of a scene whose content ended, or the joiner's copy of the same scene up to 3 s behind, does not hold it), `mp_w232_talk_near` (a free partner within 12 m, or right after the story moved this player, does not hold it): the talk starts, the partner joins as a listener |
+| the joiner left 101 m behind after the opening fade | the host sends no position under a fade (7.3 s); the follow read the old place and saw no move | `mp_w232_follow_wait`: after any scene that moved the host the joiner waits up to 8 s for the host's new place |
+| a quest timer of the joiner's dropped with no host change in 30 s ("host-differs") | the host had set the same State 2.5 min earlier and the joiner held that value | counted as agreed when every State of the drop still holds the host's value |
+| the joiner's HUD hidden for 6.5 min after a card and the talk that followed it on his game (setting on, element shown, 0 of 3 parts) | the game's talk hid the parts; the give-back set only the setting and the element | the give-back shows the parts the HUD had at its last good read (as the listen's end already did) |
+| the card "preparing for the tour" on one screen only | it belongs to the Ptacek talk's own branch on the talker's game; the mod shares cutscenes, not a card a talk starts | known issue, with advice in the road document |
+| the joiner's Ptacek hidden (`IsHidden`) from the escort's start to the end of the raid, 4 of 7 runs; the host's shown | no hide of the mod's is logged for him; the escort hides its riders and shows them again in the host's world; the NPC stream carries no hidden bit, so the showing never reaches the joiner's copy [reasoned] | known issue: a hidden bit in the NPC stream is the fix (about 2 h with its checks), over the order's two hours for one fault |
+| the joiner's game never loaded the burning cutscene (1 of 7: the run where the guard held the wanted host and the joiner's escort timers went their own way); held 30 s, then placed | its layer was never switched on in his world (in the other runs the game activates the scene's profile first) | known issue |
+| the host's guard arrest right after the Ptacek talk (the host is wanted at Trosky in this save): the pair 106 m (`p2-m08_h4`) and 20 m (`p2-m08_j4`) apart at the hand-off | the game's own punishment system (`arrestdialogue.straze__zatykaci_chat`, then louder barks) | the order's twice: as is (4 runs) and "cleared" with the game's own forgetting to 122 people within 400 m (`p2-m08_h5`): the guard came anyway, so the forgetting does not clear a warrant; the advice is to pay or serve the sentence first (not played on the bench) |
+| two crime-stop States put back by a checkpoint 12 s after the host's changes reached the joiner | the joiner's node woke up for the host's change and reset itself [reasoned] | corrected by the checkpoint; nothing a player sees |
+
+
+**M08 on the last build (`p1o`, `p2-m08_h5`, host leads):** every hand-off met except the opening (the bench's own staging
+fader, played on the host only) and the last (Ptacek hidden on the joiner, a known issue above): held 0, mismatch 0, host-differs
+0, the pair 0.0–1.7 m, one clock, no crash. The joiner-led order on the last build is `p2-m08_j4` (`p1n`, which lacks only the
+"just moved" rule): held 0 and mismatch 0 at every hand-off; its fails are the guard (pair 20 m), the joiner's own escort timer
+while the host was held (one host-differs) and the burning not loaded (known issue).

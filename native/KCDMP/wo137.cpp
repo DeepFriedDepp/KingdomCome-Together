@@ -423,7 +423,7 @@ std::atomic<bool> g_send_on{false};    // frames to the agent
 std::atomic<bool> g_hold{false};       // records kept back (the agent's load hold)
 std::atomic<uint32_t> g_seq{0};
 std::atomic<uint32_t> c_recorded{0}, c_sent{0}, c_dropped{0}, c_foreign{0}, c_noPath{0};
-std::atomic<uint32_t> c_apply[10]{};
+std::atomic<uint32_t> c_apply[10]{}, c_applyNotFrom{0};
 DWORD g_mainTid = 0;
 uint8_t g_role = 0;
 
@@ -592,7 +592,7 @@ bool swap_slot(void* const* vft, size_t slot, void* repl, void** orig) {
 // ---------------------------------------------------------------------------
 // Apply: one Set<Value> pulse on a quest State (the engine's own entry).
 // ---------------------------------------------------------------------------
-Applied apply(const char* path, const char* portNm, Val* before, Val* after) {
+Applied apply(const char* path, const char* portNm, Val* before, Val* after, bool ifFrom, int32_t from) {
     *before = Val{}; *after = Val{};
     if (!A.apply) return Applied::Unarmed;
     void* node = find_node(path);
@@ -606,6 +606,7 @@ Applied apply(const char* path, const char* portNm, Val* before, Val* after) {
             if (!node_path(node, qp, sizeof qp, &qe) || qe == 0) { res = Applied::NotAQuest; break; }
         }
         decode(static_cast<char*>(node) + kOffStateValue, before);
+        if (ifFrom && before->valid && before->ok && before->i != from) { res = Applied::NotFrom; break; }   // WO-232
         if (node_runtime(node) == 1) wake_for_host(node, path);   // WO-209 D.4: the host has it awake (its change came)
         if (node_runtime(node) == 1) { res = Applied::Asleep; break; }   // 1 = Hibernating (C_Node::Execute's branch)
         port = find_port(node, portNm);
@@ -626,7 +627,8 @@ Applied apply(const char* path, const char* portNm, Val* before, Val* after) {
     } while (false);
     call_release(port);
     call_release(node);
-    c_apply[static_cast<size_t>(res) < 10 ? static_cast<size_t>(res) : 7].fetch_add(1);
+    if (res == Applied::NotFrom) c_applyNotFrom.fetch_add(1);
+    else c_apply[static_cast<size_t>(res) < 10 ? static_cast<size_t>(res) : 7].fetch_add(1);
     return res;
 }
 
@@ -730,6 +732,7 @@ const char* applied_text(Applied a) {
         case Applied::NotAQuest: return "not under a quest";
         case Applied::TypeRefused: return "type refused (only int / uint / bool are written directly)";
         case Applied::ChangedHibernated: return "changed (the State's module is hibernated: read when it wakes)";
+        case Applied::NotFrom: return "not pulsed (no longer on the host's old value: this world stepped it)";
     }
     return "?";
 }
@@ -1003,7 +1006,7 @@ void research_line(const char* line) {
             return;
         }
         Val b{}, a{};
-        const Applied r = apply(a1, a2, &b, &a);
+        const Applied r = apply(a1, a2, &b, &a, false, 0);
         logf("WO137-PULSE %s :: %s -> %s  before=(%d ok=%d %s) after=(%d ok=%d %s)", a1, a2, applied_text(r),
              b.i, b.ok, b.type, a.i, a.ok, a.type);
     } else {
@@ -1347,9 +1350,12 @@ uint8_t handle(const uint8_t* req, size_t n, uint8_t* out, size_t cap, size_t* o
         if (std::strncmp(path, "Barbora.", 8) != 0) return kRBadRequest;   // quests only
         // WO-200: [flags:1] after the port -- the host's own conversation made this change: its talker-only rules hold while it applies
         const uint8_t aflags = n > 8u + pl + portLen ? req[8 + pl + portLen] : 0;
+        int32_t from = 0;
+        const bool ifFrom = (aflags & kApplyIfFrom) && n >= 9u + pl + portLen + 4u;
+        if (ifFrom) std::memcpy(&from, req + 9 + pl + portLen, 4);
         Val b{}, a{};
         if (aflags & kApplyMirrorTalker) wo200::set_mirror_talker(true);
-        const Applied r = apply(path, port, &b, &a);
+        const Applied r = apply(path, port, &b, &a, ifFrom, from);
         if (aflags & kApplyMirrorTalker) wo200::set_mirror_talker(false);
         logf("WO137-APPLY tag=%u %s :: %s -> %s (from %d to %d, %s)", tag, path, port, applied_text(r), b.i, a.i, a.type);
         if (cap < 12 + 48) return kRFailed;

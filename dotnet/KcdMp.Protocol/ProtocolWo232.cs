@@ -17,13 +17,67 @@ public static class W232Switch
     /// again by its engine before it judges a duel blow (a stale weapon slot judges a sword as a fist). w232_duel_clinch_idle -- a
     /// clinch neither player acts in for 4 s is broken for both (the host decides). w232_duel_half -- the winner's clinch strike: the
     /// partner's figure on the winner's screen plays the loser's half, the game's own row (WO-197 did it for copies).</summary>
-    public static readonly string[] Names = ["w232_duel_fast", "w232_duel_reach", "w232_duel_weapon", "w232_duel_clinch_idle", "w232_duel_half"];
+    public static readonly string[] Names = ["w232_duel_fast", "w232_duel_reach", "w232_duel_weapon", "w232_duel_clinch_idle", "w232_duel_half",
+        "w232_quest_step", "w232_scene_tail", "w232_follow_wait", "w232_talk_near"];
 
     /// <summary>The DLL's bits: they ride in WO-228's native word (wo228.h kBitW232*), bits 22-26.</summary>
     public const uint NativeDuelFast = 1u << 22, NativeDuelReach = 1u << 23, NativeDuelWeapon = 1u << 24, NativeDuelClinchGap = 1u << 25,
         NativeDuelHalf = 1u << 26;
 
     public static readonly HashSet<string> DefaultOff = [];
+
+    /// <summary>w232_quest_step -- a host quest change through a step port (Exec: "one state on") is not applied again on a copy that is on
+    /// the host's new value already (the joiner's own world stepped it first; replaying the step put the escort one state ahead).
+    /// A step port moves a State by one step from wherever it is (not a Set to one value).</summary>
+    public static bool IsStepPort(string port) => port.Length > 0 && !port.StartsWith("Set", StringComparison.Ordinal);
+
+    // w232_follow_wait -- after the host's scene of any kind (a Fader too, not only an Ingame scene) the joiner watches the host's place
+    // for 8 s before he concludes it did not move the host (GameBridge.Wo228.cs).
+
+    /// <summary>w232_talk_near -- a story conversation starts at once for a partner who is free (in the world, no load, menu, travel or
+    /// scene) and within <see cref="NearM"/>: he joins it as a listener (WO-228's auto-join, placed at the talker after a story move)
+    /// instead of the talker waiting until he is brought beside (p2-m08_h2: Hasek's talk waited 2.1 s for a partner 10.5 m off).</summary>
+    public const float NearM = 12f;
+
+    public static bool NearEnough(bool partnerKnown, bool partnerBusy, bool selfBusy, float dist) =>
+        partnerKnown && !partnerBusy && !selfBusy && dist <= NearM;
+
+    /// <summary>w232_scene_tail -- a story conversation the host starts is not kept back for a joiner whose only business is the tail
+    /// of a scene whose content has ended on his game (its end edge came in the last <see cref="TailMs"/>): the engine's release after
+    /// the content took 7.8 s on the joiner's game against 3.1 s on the host's (p2-m08_h, Semin: the talk with Hasek waited 7.3 s). The
+    /// joiner's game already treats the host this way (busy = a scene's content). The listen begins when his game has released it.</summary>
+    public const long TailMs = 20_000;
+
+    public static bool TailOnly(ushort flags, long contentEndedAgoMs) =>
+        (flags & Protocol.LeashFlagInWorld) != 0 &&
+        (flags & (Protocol.LeashFlagLoading | Protocol.LeashFlagMenu | Protocol.LeashFlagTravelling)) == 0 &&
+        (flags & Protocol.LeashFlagCutscene) != 0 && contentEndedAgoMs >= 0 && contentEndedAgoMs <= TailMs;
+
+    /// <summary>w232_scene_tail (p2-m08_j3): the joiner still plays his copy of the scene whose content has just ended on the host
+    /// (his copy runs up to a few seconds behind): the host's story conversation starts; he joins it as a listener when his copy ends.</summary>
+    public const long SameSceneBehindMs = 3_000;
+
+    /// <summary>w232_talk_near (p2-m08_h4): this player's own scene or fader ended at most 3 s ago -- the story has just moved him (124 m at
+    /// Semin) and the follow places his partner beside him; the partner's distance read then is from before the move. A story
+    /// conversation starts at once; the partner joins it as a listener when he is placed.</summary>
+    public const long JustMovedMs = 3_000;
+
+    public static bool JustMovedByStory(bool known, bool busy, bool selfBusy, long ownSceneEndedAgoMs) =>
+        known && !busy && !selfBusy && ownSceneEndedAgoMs >= 0 && ownSceneEndedAgoMs <= JustMovedMs;
+
+    public static bool SameSceneBehind(ushort flags, bool sameScene, long hostContentEndedAgoMs) =>
+        sameScene && TailOnly(flags, 0) && hostContentEndedAgoMs >= 0 && hostContentEndedAgoMs <= SameSceneBehindMs;
+
+    /// <summary>w232_quest_step: a live host change (old -> new) is not applied on a copy already on new, when its port steps.</summary>
+    public static bool StepAlreadyThere(string port, int hostOld, int hostNew, int here) => IsStepPort(port) && hostOld != hostNew && here == hostNew;
+
+    /// <summary>w232_quest_step: how long this copy's own move of a State keeps a host step off it.</summary>
+    public const long OwnStepMs = 30_000;
+
+    /// <summary>w232_quest_step: a live host step is not replayed -- the copy is on the host's new value, or its own world moved it off the
+    /// host's start in the last <see cref="OwnStepMs"/> (p2-m08_h2: "Exec 3->4" reached a copy its own world had put on 5: 5->6).</summary>
+    public static bool StepNotReplayed(string port, int hostOld, int hostNew, int here, long ownStepAgoMs) =>
+        IsStepPort(port) && hostOld != hostNew && (here == hostNew || (here != hostOld && ownStepAgoMs >= 0 && ownStepAgoMs <= OwnStepMs));
 
     public static bool Default(string name) => !DefaultOff.Contains(name);
 

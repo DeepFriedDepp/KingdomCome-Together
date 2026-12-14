@@ -508,12 +508,21 @@ public partial class GameBridge
         var q = new W200Quiet { Clock = clock, Port = port, AtMs = W200Now() };
         var g = Wo200Graph();
         if (g is not null) { try { q.States = g.Of(clock, port).States; } catch { } }
+        // WO-232 (p2-m08_h): the host's change can come first -- "trespassOverride SetDone 2->3" reached this copy 2 s before its own
+        // areatrigger37 OnLeave was dropped, and the drop was counted "host-differs". A host change of its State in the 30 s before counts.
+        foreach (var st in q.States)
+            if (_w232HostRecent.TryGetValue(st, out var hr) && q.AtMs - hr.AtMs <= (long)Wo200Rules.QuietCompare.TotalMilliseconds && q.HostDid.Count < 12)
+                q.HostDid.Add(hr.Text + " (before)");
         lock (_w200Lock) { _w200Quiet.Add(q); if (_w200Quiet.Count > 64) _w200Quiet.RemoveAt(0); }
     }
 
     /// <summary>A host change applied here: does it answer a dropped clock fire?</summary>
+    private readonly ConcurrentDictionary<string, (long AtMs, string Text)> _w232HostRecent = new(StringComparer.Ordinal);
+
     private void Wo200NoteHostChange(QuestChange c)
     {
+        if (_w232HostRecent.Count > 4096) _w232HostRecent.Clear();
+        _w232HostRecent[c.Path] = (W200Now(), FormattableString.Invariant($"{c.Path[(c.Path.LastIndexOf('.') + 1)..]} {c.Port} {c.Old}->{c.New}"));
         lock (_w200Lock)
             foreach (var q in _w200Quiet)
                 if (q.States.Contains(c.Path) && q.HostDid.Count < 12) q.HostDid.Add(FormattableString.Invariant($"{c.Path[(c.Path.LastIndexOf('.') + 1)..]} {c.Port} {c.Old}->{c.New}"));
@@ -538,6 +547,10 @@ public partial class GameBridge
                 Console.WriteLine($"WO200-QUIET no-state: {q.Clock} :: {q.Port} dropped here; its closure holds no State -- nothing to compare");
                 continue;
             }
+            // WO-232 (p2-m08_h3): debrief_u_bergova timer5 fired here 2.5 min after the host had set its one State (trespassOverride
+            // SetDone) and this copy had taken it; the host's own timer did nothing more -- the copy holds the host's value: agreed.
+            if (q.HostDid.Count == 0 && q.States.Count > 0 && W232On("w232_quest_step") && q.States.All(st => W232HostValueStands(st)))
+                q.HostDid.Add("the host's value of its State" + (q.States.Count > 1 ? "s" : "") + " stands here");
             if (q.HostDid.Count > 0)
             {
                 Interlocked.Increment(ref _w200QuietAgreed);

@@ -255,6 +255,7 @@ public partial class GameBridge
         {
             if (c.Mirror) { Interlocked.Increment(ref _w137Mirrors); return; }   // the host's own change, applied here: not asked back
             if (!W137Joiner) { Wo137Veto("joiner-not-joined"); return; }
+            W232NoteOwnStep(c);   // WO-232 w232_quest_step: this copy's own world moved the State (root or cascade)
             // WO-154 1: this copy put back a value the host's change had put here -- the State is each world's own
             if (!c.Cascade && _w154Contest.NoteLocal(c.Path, c.Old, c.New, Environment.TickCount64, out string jwhy))
             {
@@ -514,6 +515,9 @@ public partial class GameBridge
         // WO-147: a correction fires only while this copy still differs from the host's value (the field's
         // "carryingBags SetCart 4->2 (the host had 4)": an earlier correction's cascade had already put it on 4).
         if (c.Seq == 0 && c.Port.Length > 0 && await Wo147CorrectionStillNeededAsync(c) == false) return Done;
+        // WO-232 (p2-m08_h): the host's "tourToSemin Exec 3->4" reached a copy whose own world had stepped it to 4 already and stepped
+        // it again (4->5, one state ahead of the host, corrected at each checkpoint). A step port is applied only off the host's value.
+        if (c.Seq != 0 && W232On("w232_quest_step") && W232Switch.IsStepPort(c.Port) && c.Old != c.New && await W232StepAlreadyThereAsync(c)) return Done;
         if (c.Port.Length == 0)
         {
             Interlocked.Increment(ref _w137ApplyFail); Wo137Veto("apply-no-port");
@@ -521,7 +525,17 @@ public partial class GameBridge
             return Done;
         }
         // WO-200 I.3: a change the host's own conversation made reaches the host's Henry only (the talker-only rules hold while it applies)
-        var r = await _combat.Wo137ApplyAsync(c.Seq, c.Path, c.Port, mirrorTalker: c.InClosure && W200("s1_route"));
+        // WO-232 (p2-m08_h3): the read above and the pulse are two pipe calls; this copy's own world stepped tourToSemin 2->3 between
+        // them and the host's Exec stepped it again (3->4). The DLL checks the host's old value on the engine thread with the pulse.
+        bool ifFrom = c.Seq != 0 && W232On("w232_quest_step") && W232Switch.IsStepPort(c.Port) && c.Old != c.New;
+        var r = await _combat.Wo137ApplyAsync(c.Seq, c.Path, c.Port, mirrorTalker: c.InClosure && W200("s1_route"), ifFrom: ifFrom ? c.Old : null);
+        if (r is { Result: 12 } nf)
+        {
+            Interlocked.Increment(ref _w232StepSkipped); Interlocked.Increment(ref _w137Unchanged);
+            Console.WriteLine(FormattableString.Invariant(
+                $"W232-STEP host change #{c.Seq} {c.Path} {c.Port} {c.Old}->{c.New} not replayed: this copy is on {nf.Old}, not the host's {c.Old} (its own world stepped it; checked with the pulse)"));
+            return Done;
+        }
         if (r is not { } a)
         {
             int n = _w137Retries.AddOrUpdate(c.Path, 1, (_, k) => k + 1);

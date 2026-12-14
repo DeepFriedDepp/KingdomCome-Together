@@ -117,7 +117,15 @@ public partial class GameBridge
             foreach (byte j in Wo134Peers())
             {
                 any = true; id = j;
-                bool b = !_leashJoinerState.TryGetValue(j, out var st) || Wo231Rules.JoinerBusy(st.S.Flags);
+                bool has = _leashJoinerState.TryGetValue(j, out var st);
+                bool b = !has || Wo231Rules.JoinerBusy(st.S.Flags);
+                if (b && has && W232On("w232_scene_tail") && _w194Remote.TryGetValue(j, out var rs))
+                {
+                    long tnow = Environment.TickCount64;
+                    if (rs.EndedMs > 0 && W232Switch.TailOnly(st.S.Flags, tnow - rs.EndedMs)) { b = false; W232NoteTail(j, rs.Name); }
+                    else if (rs.EndedMs == 0 && rs.Name.Length > 0 && _w228Mine.Get(rs.Name, tnow) is { EndMs: > 0 } hr
+                             && W232Switch.SameSceneBehind(st.S.Flags, true, tnow - hr.EndMs)) { b = false; W232NoteTail(j, rs.Name, behind: true); }
+                }
                 float d = _ghostLastPos.TryGetValue(j, out var gp) && (utc - gp.AtUtc).TotalMilliseconds <= Wo231Rules.PosStaleMs
                     ? Dist3(me, (gp.X, gp.Y, gp.Z)) : 9999f;
                 busy |= b; worst = Math.Max(worst, d);
@@ -142,7 +150,8 @@ public partial class GameBridge
             }
             var p = Wo231Partner();
             bool selfBusy = Wo231SelfInScene();
-            bool ready = Wo231Rules.Ready(p.Known, p.Busy, selfBusy, p.Dist);
+            bool ready = Wo231Rules.Ready(p.Known, p.Busy, selfBusy, p.Dist)
+                         || (W232On("w232_talk_near") && W232Switch.NearEnough(p.Known, p.Busy, selfBusy, p.Dist));   // WO-232: no wait for a free partner near
             // the talker's wait: the partner's free time, the give-up
             if (_w231WaitSinceMs > 0)
             {
@@ -210,6 +219,23 @@ public partial class GameBridge
     /// <summary>The DLL kept a story conversation's start back (event 7): ask the partner to come.</summary>
     private async Task Wo231OnStoryWaitAsync(string port, string path)
     {
+        // WO-232 (p2-m08_h3): the DLL kept a start back on its last word (told at most every 250 ms) while the partner was already free
+        // and 0.5 m away: "waits for the partner", a bring asked, and the start 9 ms later. Ready now = it starts now, nothing is waited for.
+        if (W232On("w232_talk_near") && (W137Host || W137Joiner))
+        {
+            var p0 = Wo231Partner();
+            bool self0 = Wo231SelfInScene();
+            long n0 = Environment.TickCount64;
+            long ownEndAgo = _w228Mine.LastPlayed(n0, _ => true, 10_000) is { } ls && ls.Row.EndMs > 0 ? n0 - ls.Row.EndMs : -1;
+            if (Wo231Rules.Ready(p0.Known, p0.Busy, self0, p0.Dist) || W232Switch.NearEnough(p0.Known, p0.Busy, self0, p0.Dist)
+                || W232Switch.JustMovedByStory(p0.Known, p0.Busy, self0, ownEndAgo))
+            {
+                Interlocked.Increment(ref _w232TalkAtOnce);
+                Console.WriteLine(FormattableString.Invariant($"W232-TALK this player's story conversation {path} :: {port} starts at once -- the partner is free and {p0.Dist:F1} m away{(ownEndAgo >= 0 && ownEndAgo <= W232Switch.JustMovedMs && p0.Dist > W232Switch.NearM ? $" (read before the story moved this player {ownEndAgo / 1000.0:F1} s ago: the follow places him)" : "")} (he joins it as a listener)"));
+                await Wo231TellReadyAsync(2, "the partner is free and near");   // run the start the DLL kept back now
+                return;
+            }
+        }
         Interlocked.Increment(ref _w231Waits);
         long now = Environment.TickCount64;
         if (_w231WaitSinceMs == 0) { _w231WaitSinceMs = now; _w231PartnerFreeSinceMs = 0; _w231WaitResends = 0; }

@@ -38730,13 +38730,15 @@ do
     function KCD2MP_W231HudRead()
         local cv = nil
         pcall(function() cv = tonumber(System.GetCVar("wh_ui_ShowHud")) end)
-        local vis, total = 0, 0
+        local vis, total, seen = 0, 0, {}
         for _, c in ipairs(W231.HUD_CLIPS) do
             local ok, v = pcall(UIAction.IsVisible, "hud", 0, c)
-            if ok then total = total + 1; if v then vis = vis + 1 end end
+            if ok then total = total + 1; if v then vis = vis + 1; seen[#seen + 1] = c end end
         end
         -- shown = the cvar is not 0 and, where the parts can be read, at least one is visible
         local shown = (cv == nil or cv ~= 0) and (total == 0 or vis > 0)
+        -- WO-232 (p2-m08_j3): the parts a shown HUD had are this player's own (his HUD options); the give-back shows those again
+        if shown and vis > 0 then W231.hudGood = seen end
         return shown, cv, vis, total
     end
     function KCD2MP_W231HudBack(why)
@@ -38778,9 +38780,19 @@ do
             local okC = true
             if cv ~= nil and cv == 0 then okC = pcall(function() System.SetCVar("wh_ui_ShowHud", 1) end) end
             local okE = KCD2MP_W172HudRestore and KCD2MP_W172HudRestore("w231-" .. why)
+            -- WO-232 (p2-m08_j3): after the card and the game's own talk that followed it on the joiner, the cvar was 1 and the element
+            -- shown, and 0 of 3 parts stayed visible for six minutes (until a listen's end gave its clips back, part by part). The parts
+            -- the HUD had when it was last read shown come back the same way (UIAction.SetVisible, as the listen does).
+            local parts = 0
+            if vis == 0 and total > 0 then
+                for _, c in ipairs(W231.hudGood or W231.HUD_CLIPS) do
+                    if pcall(UIAction.SetVisible, "hud", 0, c, true) then parts = parts + 1 end
+                end
+                W231.hudParts = (W231.hudParts or 0) + 1
+            end
             W231.hudBack = (W231.hudBack or 0) + 1
-            mp_log(string.format("W231-HUD exit=%s try=%d: the HUD was hidden (wh_ui_ShowHud=%s, %d of %d parts) -- cvar set=%s, element shown=%s; read again in 1 s [n=%d]",
-                why, try, tostring(cv), vis, total, tostring(okC), tostring(okE), W231.hudBack))
+            mp_log(string.format("W231-HUD exit=%s try=%d: the HUD was hidden (wh_ui_ShowHud=%s, %d of %d parts) -- cvar set=%s, element shown=%s, parts shown=%d; read again in 1 s [n=%d]",
+                why, try, tostring(cv), vis, total, tostring(okC), tostring(okE), parts, W231.hudBack))
             Script.SetTimer(1000, function() pcall(step, try + 1) end)
         end
         Script.SetTimer(1000, function() pcall(step, 1) end)
@@ -38841,6 +38853,10 @@ do
         w232_duel_weapon = "duels: your partner's weapon is read again before his blow is judged (a sword is never judged as a fist)",
         w232_duel_clinch_idle = "duels: a clinch neither of you acts in for 4 seconds is broken for both",
         w232_duel_half = "duels: when you win a clinch, your partner's figure on your screen plays the game's own loser's move",
+        w232_quest_step = "the story: a step the host's quest makes is not made twice on the joiner's game when his own game made it already",
+        w232_scene_tail = "the story: a story conversation the host starts does not wait for the end of a scene whose picture has ended on the joiner's game",
+        w232_follow_wait = "the story: after any scene that moved the host (a fade too), the joiner waits up to 8 seconds for the host's new place before he is left behind",
+        w232_talk_near = "the story: a story conversation starts at once when the partner is free and within 12 m; he joins it as a listener",
     }
     function KCD2MP_W232On(name)
         local v = W232.on[tostring(name)]

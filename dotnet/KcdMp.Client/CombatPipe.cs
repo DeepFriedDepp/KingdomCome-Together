@@ -1987,13 +1987,21 @@ public sealed partial class CombatPipe : IAsyncDisposable
     public readonly record struct QuestApplied(byte Result, bool OldOk, int Old, bool NewOk, int New, string Type);
 
     /// <summary>op 2: one Set&lt;Value&gt; pulse on a quest State (null = the DLL did not answer).</summary>
-    public async Task<QuestApplied?> Wo137ApplyAsync(uint tag, string path, string port, CancellationToken ct = default, bool mirrorTalker = false)
+    public async Task<QuestApplied?> Wo137ApplyAsync(uint tag, string path, string port, CancellationToken ct = default, bool mirrorTalker = false,
+                                                     int? ifFrom = null)
     {
         byte[] pb = Encoding.ASCII.GetBytes(path), qb = Encoding.ASCII.GetBytes(port);
         if (pb.Length == 0 || pb.Length > 400 || qb.Length == 0 || qb.Length > 100) return null;
         // WO-200: [flags:1] after the port -- 1 = the host's own conversation made this change (wo137.h kApplyMirrorTalker)
-        var a = new byte[4 + 2 + pb.Length + 1 + qb.Length + (mirrorTalker ? 1 : 0)];
-        if (mirrorTalker) a[^1] = 1;
+        // WO-232: flag 2 = [from:4] follows: pulsed only while the State still has that value (wo137.h kApplyIfFrom)
+        bool flags = mirrorTalker || ifFrom is not null;
+        var a = new byte[4 + 2 + pb.Length + 1 + qb.Length + (flags ? 1 : 0) + (ifFrom is not null ? 4 : 0)];
+        if (flags)
+        {
+            int fo = 4 + 2 + pb.Length + 1 + qb.Length;
+            a[fo] = (byte)((mirrorTalker ? 1 : 0) | (ifFrom is not null ? 2 : 0));
+            if (ifFrom is { } f) BinaryPrimitives.WriteInt32LittleEndian(a.AsSpan(fo + 1), f);
+        }
         BinaryPrimitives.WriteUInt32LittleEndian(a, tag);
         BinaryPrimitives.WriteUInt16LittleEndian(a.AsSpan(4), (ushort)pb.Length);
         pb.CopyTo(a, 6);

@@ -3,6 +3,7 @@
 // content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
 // WO-232: engine-free checks of the loser's half (wo197_rules.h pair_victim_only_ok). Linked into KCDMP_NativeTests; wo232_tests() returns the number of failures.
 #include <cstdio>
+#include <string>
 
 #include "wo197_rules.h"
 

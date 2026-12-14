@@ -37,7 +37,7 @@ public partial class GameBridge
         return $"MP-W232-STATS {string.Join(' ', W232Switch.Names.Select(n => $"{n}={(W232On(n) ? "on" : "off")}"))} | duel_first_verdicts_sent={Interlocked.Read(ref _w232FirstSent)} " +
                $"duel_shown={shown} duel_corrected={Interlocked.Read(ref _w232Corrected)} duel_shown_mean_ms={(shown > 0 ? Interlocked.Read(ref _w232ShownMsSum) / shown : -1)} " +
                $"duel_shown_max_ms={Interlocked.Read(ref _w232ShownMsMax)} duel_zero_claims_sent={Interlocked.Read(ref _w232ZeroClaims)} " +
-               $"duel_half_asked={Interlocked.Read(ref _w232HalfAsked)} played={Interlocked.Read(ref _w232HalfPlayed)} no_row={Interlocked.Read(ref _w232HalfNoRow)} refused={Interlocked.Read(ref _w232HalfRefused)}";
+               $"duel_half_asked={Interlocked.Read(ref _w232HalfAsked)} played={Interlocked.Read(ref _w232HalfPlayed)} no_row={Interlocked.Read(ref _w232HalfNoRow)} refused={Interlocked.Read(ref _w232HalfRefused)} | quest_steps_not_replayed={Interlocked.Read(ref _w232StepSkipped)} scene_tails_free={Interlocked.Read(ref _w232TailFree)} talks_at_once={Interlocked.Read(ref _w232TalkAtOnce)}";
     }
 
     /// <summary>The 4 Hz session tick: the switches to the script every 60 s, the stats every 30 s.</summary>
@@ -124,5 +124,54 @@ public partial class GameBridge
         if (!_w232FirstVerdict.TryRemove(n, out var first) || first == verdict) return;
         Interlocked.Increment(ref _w232Corrected);
         Wo226DuelLog($"W232-CORRECT blow n={n} first={first} final={verdict}");
+    }
+
+    private long _w232StepSkipped;
+    private readonly ConcurrentDictionary<string, long> _w232OwnStep = new(StringComparer.Ordinal);
+
+    /// <summary>The host has set this State (a host change reached this copy) and this copy's own world has not moved it since.</summary>
+    private bool W232HostValueStands(string path) =>
+        _w232HostRecent.TryGetValue(path, out var h) && (!_w232OwnStep.TryGetValue(path, out long own) || own < h.AtMs);
+
+    /// <summary>w232_quest_step: this copy's own world moved a State (the joiner's own change, before any veto).</summary>
+    private void W232NoteOwnStep(QuestChange c)
+    {
+        if (c.Old == c.New) return;
+        if (_w232OwnStep.Count > 4096) _w232OwnStep.Clear();
+        _w232OwnStep[c.Path] = Environment.TickCount64;
+    }
+
+    /// <summary>w232_quest_step: true = this copy is on the host's new value already (the step is not replayed).</summary>
+    private async Task<bool> W232StepAlreadyThereAsync(QuestChange c)
+    {
+        try
+        {
+            var r = await _combat.Wo137ReadStatesAsync([c.Path]);
+            if (r is not { Count: 1 } || !r[0].Found || !r[0].Ok) return false;
+            int here = r[0].Val;
+            long ago = _w232OwnStep.TryGetValue(c.Path, out long at) ? Environment.TickCount64 - at : -1;
+            if (!W232Switch.StepNotReplayed(c.Port, c.Old, c.New, here, ago)) return false;
+            Interlocked.Increment(ref _w232StepSkipped);
+            Interlocked.Increment(ref _w137Unchanged);
+            Console.WriteLine(FormattableString.Invariant(
+                $"W232-STEP host change #{c.Seq} {c.Path} {c.Port} {c.Old}->{c.New} not replayed: this copy is on {here}{(here == c.New ? " already" : $", where its own world moved it {ago / 1000.0:F1} s ago")} (its own world stepped it)"));
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private long _w232TailFree, _w232TalkAtOnce;
+    private string _w232TailLast = "";
+
+    /// <summary>w232_scene_tail: the joiner counts as free for a story conversation in his scene's tail (logged once a scene).</summary>
+    private void W232NoteTail(byte j, string scene, bool behind = false)
+    {
+        string key = $"{j}:{scene}";
+        if (key == _w232TailLast) return;
+        _w232TailLast = key;
+        Interlocked.Increment(ref _w232TailFree);
+        Console.WriteLine(behind
+            ? $"W232-TAIL joiner {j}: his copy of '{scene}' plays on a moment after its content ended here -- it does not keep a story conversation back (he joins it as a listener when it ends)"
+            : $"W232-TAIL joiner {j}: the content of '{scene}' has ended on his game -- its tail does not keep a story conversation back");
     }
 }
