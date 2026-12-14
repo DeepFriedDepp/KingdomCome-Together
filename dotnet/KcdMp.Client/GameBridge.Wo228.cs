@@ -34,7 +34,7 @@ public partial class GameBridge
         {
             var body = new byte[6];
             body[0] = Protocol.Wo228SubConfig;
-            BitConverter.GetBytes(W228Switch.NativeBits(W228On) | W230Switch.NativeBits(W230On) | W231Switch.NativeBits(W231On)).CopyTo(body, 1);   // WO-230's and WO-231's bits ride here
+            BitConverter.GetBytes(W228Switch.NativeBits(W228On) | W230Switch.NativeBits(W230On) | W231Switch.NativeBits(W231On) | W232Switch.NativeBits(W232On)).CopyTo(body, 1);   // WO-230's, WO-231's and WO-232's bits ride here
             body[5] = Wo218Role();
             await _combat.Wo163Async(Protocol.Wo228Op, body);
         }

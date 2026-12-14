@@ -158,6 +158,7 @@ public partial class GameBridge
                 if ((cflags & Wo197Rules.ClinchRows) != 0 && !(_rowCatalog.IsCompletedSuccessfully && _rowCatalog.Result is { } cc && cc.TryGet(master, out _)))
                 { cflags = (byte)(cflags & ~Wo197Rules.ClinchRows); master = Guid.Empty; slave = Guid.Empty; }
                 string? opp = W202("recoil_clinch") ? _w202OwnOpponent : null;   // WO-202 IV.3: the body this player clinched (the DLL's read)
+                if (Wo226DuelRunning) Wo232ClinchEvent((byte)(cflags & Wo197Rules.ClinchPhaseMask), (cflags & Wo197Rules.ClinchMaster) != 0, true);   // WO-232: the duel's clinch clock
                 what = $"clinch={Wo197Rules.ClinchPhaseName(cflags)} role={((cflags & Wo197Rules.ClinchMaster) != 0 ? "master" : "slave")} row={(master == Guid.Empty ? "-" : master.ToString())} slave_row={(slave == Guid.Empty ? "-" : slave.ToString())} opponent={opp ?? "-"}";
                 return _actionOut.Build(ActionKind.AvatarClinch, ActionPhase.Commit, Wo197Rules.ClinchEvent(ms, cflags, master, slave, opp, W224On("w224_clinch")).ToBytes());
             default:
@@ -285,6 +286,7 @@ public partial class GameBridge
                 dh == Wo224Rules.NameHash("kcd2mp_" + _myGhostId.ToString(CultureInfo.InvariantCulture)))
             {
                 Interlocked.Increment(ref _w226dClinchIn);
+                Wo232ClinchEvent(phase, master, false);   // WO-232: the duel's clinch clock (his repeated enters do not move it)
                 // the host's game says when the two grab each other (the DLL holds the joiner's own start back): the joiner's "I am in
                 // it" is his echo of the host's clinch, repeated while it lasts -- never a start here (a late one began a second clinch)
                 if (phase == Wo197Rules.ClinchEnter && W137Host && !master)   // his "master" enter is his own grab (the DLL let it through)

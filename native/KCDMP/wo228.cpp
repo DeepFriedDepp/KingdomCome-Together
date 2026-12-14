@@ -32,7 +32,8 @@ struct N { const char* n; uint32_t b; };
 const N kNames[] = {{"w228_scene_close", kBitSceneClose}, {"w228_talk_open", kBitTalkOpen}, {"w228_keep_henry", kBitKeepHenry},
                     {"w228_blow_guard", kBitBlowGuard}, {"w228_cam", kBitCam}, {"w228_dance", kBitDance},
                     {"w228_ai_window", kBitAiWindow}, {"w228_head_keep", kBitHead}, {"w228_freeze_hold", kBitFreezeHold}, {"w228_tree_quiet", kBitTreeQuiet},
-                    {"w228_talk_keep", kBitTalkKeep}};
+                    {"w228_talk_keep", kBitTalkKeep}, {"w232_duel_fast", kBitW232DuelFast}, {"w232_duel_reach", kBitW232DuelReach},
+                    {"w232_duel_weapon", kBitW232DuelWeapon}, {"w232_duel_clinch_idle", kBitW232DuelClinchGap}, {"w232_duel_half", kBitW232DuelHalf}};
 }
 
 uint32_t twin_off_bits(const char* names) {

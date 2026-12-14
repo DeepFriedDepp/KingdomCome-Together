@@ -93,5 +93,11 @@ inline bool pair_request_ok(size_t len, uint8_t lenA, uint8_t lenV) {
 }
 inline bool pair_is_query(uint8_t lenA, uint8_t lenV) { return lenA == 0 && lenV == 0; }
 constexpr uint8_t kPairVictimFirst = 0x01;   // the victim's row before the attacker's (the engine's own order: SyncAttack::EnterImpl)
+// WO-232 (mp_w232_duel_half): the attacker is this machine's own player (attacker id 0; his own engine plays his half) -- only the
+// victim's row is played, and the victim must be named
+constexpr uint8_t kPairVictimOnly = 0x02;
+inline bool pair_victim_only_ok(uint32_t attacker, uint32_t victim, uint8_t lenA, uint8_t lenV, uint8_t flags) {
+    return (flags & kPairVictimOnly) != 0 && attacker == 0 && victim != 0 && lenA == 0 && lenV > 0;
+}
 
 } // namespace kcdmp::wo197rules

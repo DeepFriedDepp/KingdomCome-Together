@@ -260,6 +260,8 @@ public partial class GameBridge
             {
                 if (tries > 0) await Task.Delay(Wo224Rules.ClinchStartRetryMs, ct);
                 if (!_w224Clinches.TryGetValue(feid, out var cur) || cur.AtMs != now) break;   // he left it, or entered another, meanwhile
+                // WO-232 research switch: a joiner's own grab in a duel is not mirrored on the host (the engine is not called)
+                if (opp == 0 && byte.TryParse(gid, NumberStyles.None, CultureInfo.InvariantCulture, out byte w232g) && Wo226DuelPvpOpen(w232g) && Wo232RefuseMirror()) { res = 0; break; }
                 var r = await _combat.Wo163Async(Protocol.Wo224OpClinchStart, Wo224Pair(mEid, sEid), ct);
                 res = r is { Ok: true, Payload.Length: >= 1 } x ? x.Payload[0] : (byte)255;
                 if (res != 0) break;

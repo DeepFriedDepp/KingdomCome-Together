@@ -380,7 +380,7 @@ public partial class GameBridge
             if (was == W226DuelPhase.Idle) return;
             id = _w226dId; partner = _w226dPartner;
             _w226dPhase = W226DuelPhase.Idle;
-            if (was == W226DuelPhase.Running) { _w226dEndedWith = partner; Interlocked.Exchange(ref _w226dEndedAt, Environment.TickCount64); }
+            if (was == W226DuelPhase.Running) { Wo232DuelEdge(true); _w226dEndedWith = partner; Interlocked.Exchange(ref _w226dEndedAt, Environment.TickCount64); }
         }
         if (was != W226DuelPhase.Running)
         {
@@ -478,7 +478,12 @@ public partial class GameBridge
                 foreach (byte j in Wo134Peers()) _ = Wo226DuelSendAsync(j, Wo226DuelWire.Cfg, 0, on ? "1" : "0", local ? "1" : "0");
             }
         }
-        if (ph == W226DuelPhase.Running) Wo226DuelBlowsTick(now);
+        if (ph == W226DuelPhase.Running)
+        {
+            Interlocked.CompareExchange(ref _w232AskBase, now, 0);
+            if (W137Host) Wo232ClinchTick(now, partner);   // WO-232: the host breaks a clinch nobody acts in for 4 s
+            Wo226DuelBlowsTick(now);
+        }
     }
 
     private bool _w226dCfgSentLocal;

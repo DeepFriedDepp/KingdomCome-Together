@@ -5,6 +5,7 @@
 #include "wo224.h"
 #include "wo224_rules.h"
 #include "wo226.h"
+#include "wo228.h"
 #include "wo203.h"
 #include "wo163.h"
 #include "wo187.h"
@@ -931,6 +932,9 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
         if (on(kBitClinch)) {
             n = end_clinch(a, b == 0xFFFFFFFFu, "the agent", kEndMinAgeMs);
             if (b != 0xFFFFFFFFu) n += end_clinch(b, false, "the agent", kEndMinAgeMs);
+            // WO-232: the duel's pause between two clinches starts now -- the engine's own grab test asked again 17 ms after this end
+            // (both bodies back in a fresh guard at 0.67 m) and the pause began only at the next poll (bench p1a-du 17:44:03.717/.734)
+            if (n > 0 && wo228::on(wo228::kBitW232DuelClinchGap)) wo226::note_local_clinch(false);
         }
         out[0] = static_cast<uint8_t>(n);
         *outLen = 1;

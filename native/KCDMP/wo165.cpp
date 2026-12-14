@@ -36,6 +36,7 @@
 #include "motion.h"
 #include "rttr_abi.h"
 #include "wo173.h"
+#include "wo228.h"
 
 namespace kcdmp::wo165 {
 namespace {
@@ -45,6 +46,7 @@ constexpr char kCallerLabel[] = "wh::combatmodule::C_CombatActorCollisionProcess
 constexpr char kProcessLabel[] = "RPGProcessHit";
 constexpr char kRpgClass[] = ".?AVC_CombatRPG@combatmodule@wh@@";
 constexpr uint32_t kPlayerEntity = 0x7777;
+constexpr float kDuelReachM = 3.4f;   // WO-232: a duel blow's reach on the defender's screen (the swing's 2.0 m + the field's 0.6-0.8 m drift + slack)
 
 template <class T> bool rd(const void* base, size_t off, T* out) {
     KCDMP_FAULT_READ(site, "wo165::rd");
@@ -321,7 +323,15 @@ Result replay(const Request& rq) {
         float ap[3]{};
         void* aEnt = engine::entity_by_id(rq.attackerEid);
         const float d = (aEnt && engine::entity_world_pos(aEnt, ap)) ? std::sqrt((ap[0] - pos[0]) * (ap[0] - pos[0]) + (ap[1] - pos[1]) * (ap[1] - pos[1])) : -1.0f;
-        const float limit = wo166::swing_reach_limit(rq.attackerEid);
+        float limit = wo166::swing_reach_limit(rq.attackerEid);
+        // WO-232: a duel blow landed on the attacker's own screen; here it arrives a link later and the figure has moved on by then (the
+        // field: 2.63 m and 2.66 m against 2.00 m, two of three of one player's blows thrown away) -- a duel's limit is the sword's
+        // reach plus the two screens' drift
+        if (rq.duelBlow && wo228::on(wo228::kBitW232DuelReach) && limit < kDuelReachM) {
+            if (d >= 0.0f && !wo178rules::in_reach(d, limit))
+                logf("W232-REACH duel blow dist_m=%.2f reach_m=%.2f -> kept (the duel's limit %.2f m: the attacker's engine saw it land)", d, limit, kDuelReachM);
+            limit = kDuelReachM;
+        }
         if (d >= 0.0f && !wo178rules::in_reach(d, limit)) {
             logf("WO178-REACH player blow=missed dist_m=%.2f reach_m=%.2f (the swing's contact distance + slack) attacker=0x%X -- out of reach on this screen: "
                  "nothing applied, the host is told 'missed'", d, limit, rq.attackerEid);

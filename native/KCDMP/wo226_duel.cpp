@@ -53,6 +53,8 @@
 #include "engine.h"
 #include "wo165.h"
 #include "hits.h"
+#include "wo224.h"
+#include "wo228.h"
 #include "script_context.h"
 #include "rttr_abi.h"
 #include "log.h"
@@ -292,6 +294,11 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
             rq.attackerEid = hits::eid_of_name(nm);
             rq.victimEid = 0;   // the local player
             if (!rq.attackerEid) { c_blowsRefused.fetch_add(1); k = std::snprintf(t, sizeof t, "refused=no-figure"); break; }
+            rq.duelBlow = true;
+            // WO-232 (mp_w232_duel_weapon): the figure's weapon slot read again by its engine before it judges (a stale slot reads
+            // "unarmed" with a sword in the hand -- the field's blows were judged with no weapon in the record)
+            int wpnBefore = -1, wpnAfter = -1, wpnR = -2;
+            if (wo228::on(wo228::kBitW232DuelWeapon)) wpnR = wo224::weapon_refresh(rq.attackerEid, "a duel blow", &wpnBefore, &wpnAfter);
             const wo165::Result r = wo165::replay(rq);
             if (r.reason != wo165::kOk) {
                 c_blowsRefused.fetch_add(1);
@@ -300,10 +307,11 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
                 c_blowsJudged.fetch_add(1);
                 if (r.flags[3]) c_pbEngine.fetch_add(1);
                 k = std::snprintf(t, sizeof t, "seq=%u engine=%s returned=%d core=%s blk=%u pb=%u dmgflag=%u broken=%u zm=%u vstate=0x%X block_up_ms=%d "
-                                  "clean=%d pb_rule=%d pb_told=%d",
+                                  "clean=%d pb_rule=%d pb_told=%d wpn=%d:%d->%d",
                                   r.seq, wo165::outcome_name(r.outcome), r.returned ? 1 : 0, r.seen ? "ran" : "not-run", r.flags[0], r.flags[3],
                                   r.flags[2], r.recBroken, r.recZoneMismatch, static_cast<unsigned>(r.victimModel.state),
-                                  upAge < 60.0 ? static_cast<int>(upAge * 1000.0) : -1, g_blockClean ? 1 : 0, rq.perfectForCall ? 1 : 0, r.perfectCall ? 1 : 0);
+                                  upAge < 60.0 ? static_cast<int>(upAge * 1000.0) : -1, g_blockClean ? 1 : 0, rq.perfectForCall ? 1 : 0, r.perfectCall ? 1 : 0,
+                                  wpnR, wpnBefore, wpnAfter);
             }
             break;
         }

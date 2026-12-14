@@ -193,11 +193,55 @@ class Game:
     def button(self, which, down):
         flag = {('left', True): MOUSEEVENTF_LEFTDOWN, ('left', False): MOUSEEVENTF_LEFTUP,
                 ('right', True): MOUSEEVENTF_RIGHTDOWN, ('right', False): MOUSEEVENTF_RIGHTUP}[(which, down)]
+        if not down and self._up_with_no_front(which, flag): return
+        if not down: self._own_front_for_up(which)
         self._check('aim before mouse=%s %s' % (which, 'down' if down else 'up'))
         self.aim()
         i = INPUT(type=INPUT_MOUSE)
         i.u.mi = MOUSEINPUT(0, 0, 0, flag, 0, 0)
         self._send(i, 'mouse=%s %s' % (which, 'down' if down else 'up'))
+
+    def _up_with_no_front(self, which, flag):
+        """WO-232 (bench p1b/p1c): after the left button's down on one game window Windows reported NO foreground window at all for more
+        than 2.5 s, every time; the up was refused and the button stayed down. An UP of a button this session pressed is sent then only
+        when no window at all is in front and the window under the cursor (already on the game's centre) is the game's own -- it can
+        reach nothing else. Another program's window in front still stops everything."""
+        if foreground_is_game(self.pids) or user32.GetForegroundWindow():
+            return False
+        pt = wt.POINT()
+        h = game_window(self.pids)
+        r = wt.RECT()
+        if not h or not user32.GetWindowRect(h, ctypes.byref(r)):
+            return False
+        pt.x, pt.y = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+        user32.WindowFromPoint.restype = wt.HWND
+        under = user32.WindowFromPoint(pt)
+        upid = wt.DWORD()
+        user32.GetWindowThreadProcessId(under, ctypes.byref(upid))
+        if upid.value not in self.pids:
+            return False
+        i = INPUT(type=INPUT_MOUSE)
+        i.u.mi = MOUSEINPUT(0, 0, 0, flag, 0, 0)
+        if user32.SendInput(1, ctypes.byref(i), ctypes.sizeof(INPUT)) != 1:
+            return False
+        self.sent += 1
+        log(self.test, 'mouse=%s up (no window in front; the game\'s own window under the cursor)' % which)
+        return True
+
+    def _own_front_for_up(self, which):
+        """WO-232 (bench p1e-du): a block is a right button held 1.1 s; the other game's window, clicked just before, took the foreground
+        back meanwhile and the up was refused -- the button stayed down and that player blocked the whole stretch. Before the UP of a
+        button this session pressed, the game's own window is brought back to the front (as front() does; nothing is read of any
+        window but its pid). The up is then sent only after the usual check finds the game in front."""
+        if foreground_is_game(self.pids): return
+        h = game_window(self.pids)
+        if not h: return
+        user32.SetForegroundWindow(h)
+        t0 = time.time()
+        while not foreground_is_game(self.pids) and time.time() - t0 < 1.0:
+            if time.time() - t0 > 0.3: user32.SwitchToThisWindow(h, True)
+            time.sleep(0.05)
+        log(self.test, 'front for mouse=%s up: the game window brought back to the front (%s)' % (which, 'in front' if foreground_is_game(self.pids) else 'still not in front'))
 
     def click(self, which, hold_ms=80):
         self.button(which, True)

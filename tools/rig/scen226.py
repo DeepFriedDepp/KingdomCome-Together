@@ -1090,6 +1090,7 @@ def one_duel(r, label, winner, weapon, challenger, mode='knockout', blocks=DUEL_
         th = threading.Thread(target=duel_swinger, args=(att, dfn, sw, stop, 'w226-duel-' + label, blocks if mode == 'knockout' else 0, DUEL_GAPS.get(weapon, DUEL_GAP)), daemon=True); th.start()
     t0 = time.time(); end = None; fighting_max = 0; did = False; last_people = 0; knock_frame = None
     while time.time() - t0 < secs:
+        if mode == 'hold': break                                       # WO-232: the caller's fighters start at once (this wait took 2 s of the duel)
         end = r.a.wait('a', ma['a'], r'W226-PDUEL end id=%d .*reason=(\S+) loser=(\S+) outcome=(\S+)' % row['id'], 2)
         if end: break
         el = time.time() - t0

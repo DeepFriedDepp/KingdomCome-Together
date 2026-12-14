@@ -261,6 +261,7 @@ public partial class GameBridge
                     if ((f.Flags & Wo187Rules.NativeFlagPlayerSync) != 0 && !_w187Combo) return;
                     var ae = new AttackEvent(ms, f.InputClass, Protocol.ZoneFromTableId(f.ZoneTableId), f.AttackType, aflags, f.Row);
                     pkt = _actionOut.Build(ActionKind.Attack, ActionPhase.Commit, ae.ToBytes());
+                    if (Wo226DuelRunning) { Wo232ClinchAct(true); _ = Wo232DuelHalfAsync(f.Row); }   // WO-232: an action holds a duel's clinch open; a clinch strike's loser's half
                     if (_npcTarget is string w191T) Wo191NoteFight(w191T, "a-player-swings-at-it");   // WO-191 2: the copy this player faces
                     what = ae.ToString();
                     break;
@@ -348,7 +349,11 @@ public partial class GameBridge
             return;
         }
         bool ffOpen = _ffSession || duel;
-        if (!ffOpen || victim is not byte vid || _wo121Stream is not Stream s || (health <= 0 && stamina <= 0))
+        // WO-232 (mp_w232_duel_fast): in a duel a blow that cost the figure nothing here is still a blow -- the defender's engine judges it
+        bool zeroDuel = duel && health <= 0 && stamina <= 0 && W232On("w232_duel_fast") && Wo232ZeroClaimIsOwnBlow();
+        if (zeroDuel) Interlocked.Increment(ref _w232ZeroClaims);
+        if (duel && (health > 0 || stamina > 0)) Interlocked.Exchange(ref _w232LastDuelClaimMs, Environment.TickCount64);
+        if (!ffOpen || victim is not byte vid || _wo121Stream is not Stream s || (health <= 0 && stamina <= 0 && !zeroDuel))
         {
             _w121FfOutDropped++;
             Console.WriteLine(line + $" result=dropped reason={(!ffOpen ? "friendly-fire-off" : victim is null ? "unknown-avatar" : _wo121Stream is null ? "no-relay" : "no-damage")}");
@@ -430,6 +435,7 @@ public partial class GameBridge
             {
                 if (!AttackEvent.TryFromBytes(a.Payload, out var ae)) { Console.WriteLine($"MP-ACTION section=inbound ghost={a.SourceGhostId} kind=Attack dispatch=dropped-malformed len={a.Payload.Length}"); return true; }
                 _peerV8AttackAt[a.SourceGhostId] = DateTime.UtcNow;
+                if (Wo226DuelPvpOpen(a.SourceGhostId)) Wo232ClinchAct(true);   // WO-232: his action holds a duel's clinch open
                 Wo173OnAvatarAttack(a.SourceGhostId, ae.Row, catalog, ct);   // WO-173 C1: the row his next hit belongs to; his figure strikes for its window
                 await PlayAvatarRowAsync(a, ae.Row, catalog, ae.ToString(), ct);
                 Wo136OnAvatarAttack(a.SourceGhostId);   // WO-136 Phase 4: the avatar fights what it swings at; the swing threatens it

@@ -108,6 +108,14 @@ public partial class GameBridge
                 if (Wo165Rules.TryParseReplay(text, out uint seq, out string engine, out string refused) && Wo165Rules.Outcome(engine) != HitVerdict.None)
                 {
                     var outcome = Wo165Rules.Outcome(engine);
+                    // WO-232 (mp_w232_duel_fast): the verdict is known now -- it goes back at once; its damage follows the read below
+                    if (W232On("w232_duel_fast"))
+                    {
+                        Interlocked.Increment(ref _w232FirstSent);
+                        _ = Wo226DuelSendAsync(attacker, Wo226DuelWire.Verdict, id, n.ToString(CultureInfo.InvariantCulture),
+                                               $"{HitVerdictMsg.VerdictName(outcome)},-1,-1,first");
+                        Wo226DuelLog(FormattableString.Invariant($"W232-JUDGE blow n={n} first={HitVerdictMsg.VerdictName(outcome)} judge_ms={Environment.TickCount64 - t0} -- sent at once"));
+                    }
                     await Task.Delay(Wo165Rules.DamageReadMs, ct);
                     var d = await _combat.Wo165ReplayDamageAsync(seq, ct);
                     var call = Wo165Rules.Decide(outcome, d?.State ?? 0, d?.Health ?? 0, d?.Stamina ?? 0);
@@ -151,6 +159,13 @@ public partial class GameBridge
         if (d.Verb != Wo226DuelWire.Verdict || d.Id != _w226dId || !int.TryParse(d.A, NumberStyles.None, CultureInfo.InvariantCulture, out int n)) return;
         var f = d.B.Split(',');
         if (f.Length != 4) return;
+        if (f[3] == "first")   // WO-232: the defender's engine judged it; the damage comes in the next word
+        {
+            long since = _w226dPending.TryGetValue(n, out var p0) ? Environment.TickCount64 - p0.At : -1;
+            Wo232DuelShown(n, f[0], since);
+            return;
+        }
+        Wo232DuelFinal(n, f[0]);
         Interlocked.Increment(ref _w226dVerdictsBack);
         long wait = _w226dPending.TryRemove(n, out var p) ? Environment.TickCount64 - p.At : -1;
         Wo226DuelLog($"blow n={n} dir=out verdict={f[0]} hp={f[1]} st={f[2]} how={f[3]} claim={(wait >= 0 ? FormattableString.Invariant($"{p.Hp:F1}/{p.St:F1}") : "?")} wait_ms={wait}");

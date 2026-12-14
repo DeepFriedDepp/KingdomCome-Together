@@ -55,6 +55,7 @@ int wo214_tests(int* passed);              // wo214_tests.cpp (WO-214: one bind,
 int wo215_tests(int* passed);              // wo215_tests.cpp (WO-215: the route, the gait, the ladder, dormant, the ghost fight)
 int wo216_tests(int* passed);
 int wo224_tests(int* passed);              // wo224_tests.cpp (WO-224: the clinch instrument and rules)
+int wo232_tests(int* passed);              // wo232_tests.cpp (WO-232: the loser's half, the dice order)
 int wo218_tests(int* passed);              // wo218_tests.cpp (WO-218: the pipe's batch)
 int wo217_tests(int* passed);              // wo217_tests.cpp (WO-217: the world around the bodies)              // wo216_tests.cpp (WO-216: the host's request replayed, no brains on the joiner)
 int wo213_tests(int* passed);              // wo213_tests.cpp (WO-213: bands, the play-out delay, late postures)
@@ -448,6 +449,12 @@ int main() {
     {
         int fp = 0;
         const int ff = wo224_tests(&fp);
+        g_pass += fp;
+        g_fail += ff;
+    }
+    {
+        int fp = 0;
+        const int ff = wo232_tests(&fp);
         g_pass += fp;
         g_fail += ff;
     }

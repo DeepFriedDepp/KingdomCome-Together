@@ -11,6 +11,7 @@
 #include "wo170_rules.h"
 #include "wo174_rules.h"
 #include "wo176.h"
+#include "wo228.h"
 #include "fault_guard.h"
 
 #include <windows.h>
@@ -152,6 +153,12 @@ struct Watch { void* soul; uint32_t eid; float hp0, st0, dh = 0, ds = 0; uint8_t
                uint8_t kind = 0; uint32_t attackerEid = 0; bool fatal = false; uint8_t outcome = 0; };
 std::vector<Watch> g_watches;   // main thread only
 constexpr double kWatchS = 0.6;
+// WO-232 (mp_w232_duel_fast): a duel blow's claim leaves two frames after its loss landed (or 0.25 s after the hit if nothing landed:
+// a blow that cost the figure nothing is still a blow the defender's engine judges); the 0.6 s measure held every claim back
+constexpr int kDuelLandedFrames = 2;
+constexpr double kDuelNothingS = 0.25;
+std::atomic<uint32_t> c_duelFastClaims{0}, c_duelZeroClaims{0}, c_duelUnmerged{0};
+bool duel_fast() { return kcdmp::respawn::duel_running() && kcdmp::wo228::on(kcdmp::wo228::kBitW232DuelFast); }
 std::atomic<uint64_t> g_playerWuid{0};
 std::atomic<uint32_t> g_playerEid{0};
 std::atomic<PvpFn> g_pvpFn{nullptr};
@@ -870,6 +877,7 @@ void tick() {
             } else ++it;
         }
     }
+    const bool duelFastNow = duel_fast();
     for (const auto& n : nw) {
         bool merged = false;   // a second hit inside the window: same baseline, longer window
         for (auto& w : g_watches) {
@@ -882,6 +890,8 @@ void tick() {
                 w.t0 = now - 10.0;   // ends this frame
                 continue;
             }
+            // WO-232: in a duel each swing is its own claim -- the open one ends this frame (its loss so far is its own), the new one opens
+            if (n.kind == kWatchPvp && duelFastNow) { w.t0 = now - 10.0; w.landedAt = w.landedAt < 0 ? w.frames : w.landedAt; c_duelUnmerged.fetch_add(1); continue; }
             w.t0 = now; w.flags |= n.flags; merged = true; break;
         }
         if (merged && n.kind == kWatchFigure) g_figureWatchesOpen.fetch_sub(1, std::memory_order_relaxed);   // WO-170: the open watch carries it
@@ -935,7 +945,10 @@ void tick() {
             }
             if (dropped) { c_restored.fetch_add(1); if (w.landedAt < 0) w.landedAt = w.frames; }
         }
-        if (live && now - w.t0 < (w.kind == kWatchFigure ? wo170rules::kPutBackS : kWatchS)) { ++it; continue; }
+        if (w.kind == kWatchPvp && duelFastNow && live) {
+            const bool landedEnough = w.landedAt >= 0 && w.frames - w.landedAt >= kDuelLandedFrames;
+            if (!landedEnough && now - w.t0 < kDuelNothingS) { ++it; continue; }
+        } else if (live && now - w.t0 < (w.kind == kWatchFigure ? wo170rules::kPutBackS : kWatchS)) { ++it; continue; }
         if (w.kind == kWatchFigure) {
             char vn[64]{}, an[64]{};
             copy_name(w.eid, vn, sizeof vn); copy_name(w.attackerEid, an, sizeof an);
@@ -968,6 +981,13 @@ void tick() {
             logf("WO121-HITS player hit on avatar eid=0x%X measured hp -%.2f st -%.2f (landed at frame %d of %d) -> %s", w.eid, w.dh, w.ds,
                  w.landedAt, w.frames, !live ? "avatar gone, dropped" : (w.dh > 0 || w.ds > 0) ? (g_ff.load() ? "forwarded" : "dropped (friendly fire off)") : "no damage, nothing sent");
             if (live && (w.dh > 0 || w.ds > 0)) pvp.push_back({w.eid, w.ds, w.dh, w.flags, w.material});
+            else if (live && duelFastNow) { pvp.push_back({w.eid, w.ds, w.dh, w.flags, w.material}); c_duelZeroClaims.fetch_add(1); }
+            if (live && duelFastNow) {
+                const uint32_t k = c_duelFastClaims.fetch_add(1) + 1;
+                if (k <= 200 || k % 50 == 0)
+                    logf("W232-CLAIM duel blow on eid=0x%X hp -%.2f st -%.2f out after %d frames (%.0f ms; landed at frame %d) [n=%u]", w.eid, w.dh, w.ds, w.frames,
+                         (now - w.t0) * 1000.0, w.landedAt, k);
+            }
         } else if (w.kind == kWatchNpc) {
             logf("WO132-HITS npc hit on avatar eid=0x%X by eid=0x%X measured hp -%.2f st -%.2f (landed at frame %d of %d) -> %s", w.eid, w.attackerEid,
                  w.dh, w.ds, w.landedAt, w.frames, !live ? "avatar gone, dropped" : (w.dh > 0 || w.ds > 0) ? "to the agent" : "no damage, nothing sent");

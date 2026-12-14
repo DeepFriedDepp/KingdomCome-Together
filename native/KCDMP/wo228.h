@@ -52,8 +52,14 @@ constexpr uint32_t kBitW231StoryTalk = 1u << 18;    // the talker's story conver
 constexpr uint32_t kBitW231EntryCounts = 1u << 19;  // a joiner's entry into a story place is sent and run in the host's world (wo200.cpp)
 constexpr uint32_t kBitW231StepOnce = 1u << 20;     // the host's world takes no finished step back because of a replay (wo137 / wo200 replay)
 constexpr uint32_t kBitW231DiceOwn = 1u << 21;      // a joiner's minigame start is not replayed into the host's world (wo200.cpp gate)
+// WO-232's switches ride here too (bits 22-26; the agent's W232Switch.NativeBits; its twin is KCDMP_TEST_W232_OFF).
+constexpr uint32_t kBitW232DuelFast = 1u << 22;     // a duel blow's claim leaves when it has landed, a costless blow is still judged, no merge (hits.cpp)
+constexpr uint32_t kBitW232DuelReach = 1u << 23;    // the defender's reach test keeps a duel blow the attacker's engine saw land (wo165.cpp)
+constexpr uint32_t kBitW232DuelWeapon = 1u << 24;   // the figure's weapon slot is read again by its engine before it judges a duel blow (wo226_duel.cpp)
+constexpr uint32_t kBitW232DuelClinchGap = 1u << 25;   // a clinch the mod ends starts the duel's pause at once (wo224.cpp; the agent's w232_duel_clinch_idle)
+constexpr uint32_t kBitW232DuelHalf = 1u << 26;    // the winner's clinch strike: the loser's half on the partner's figure here (wo197.cpp pair, victim only)
 constexpr uint32_t kBitsDefault = kBitsAll | kBitW230SceneBoth | kBitW230StepThread | kBitW231StoryTalk | kBitW231EntryCounts | kBitW231StepOnce |
-                                  kBitW231DiceOwn;
+                                  kBitW231DiceOwn | kBitW232DuelFast | kBitW232DuelReach | kBitW232DuelWeapon | kBitW232DuelClinchGap | kBitW232DuelHalf;
 
 uint8_t role();
 bool on(uint32_t bit);     // the agent's word, less the bench twin's (KCDMP_TEST_W228_OFF=<names>|all)

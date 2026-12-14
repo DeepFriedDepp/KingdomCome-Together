@@ -10,6 +10,8 @@
 #include "wo163.h"
 #include "wo166.h"
 #include "wo187.h"
+#include "wo228.h"
+#include "respawn.h"
 
 #include "anchors.h"
 #include "combat_swing.h"
@@ -40,7 +42,7 @@ std::atomic<uint8_t> g_cats{0x7F};   // Part C: every category on
 std::atomic<uint32_t> c_recoils{0}, c_recoilPb{0}, c_recoilBlock{0}, c_recoilUnknown{0}, c_recoilRow{0}, c_contacts{0}, c_blocked{0},
     c_blockedStab{0}, c_blockedStabNoFa{0}, c_blockedSlash{0},
     c_clinchEnter{0}, c_clinchMove{0}, c_clinchLeave{0}, c_clinchRows{0}, c_pairs{0}, c_pairRefused{0}, c_pairVictimOk{0}, c_pairAttackerOk{0},
-    c_syncGuards{0}, c_syncGuardOk{0}, c_ensure{0}, c_ensureOk{0}, c_ensureRefused{0};
+    c_syncGuards{0}, c_syncGuardOk{0}, c_ensure{0}, c_ensureOk{0}, c_ensureRefused{0}, c_halfOnly{0};
 
 template <class T> bool rd(const void* base, ptrdiff_t off, T* out) {
     if (!base) return false;
@@ -399,6 +401,30 @@ uint8_t pair(const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t* 
         return wo163::kROk;
     }
     if (!pair_is_query(lenA, lenV)) c_pairs.fetch_add(1);
+    // WO-232 (mp_w232_duel_half): the winner's clinch strike in a duel between the players. The attacker is this machine's own player
+    // (his own engine plays his half); the loser's half plays on the partner's figure here -- never on the local player's body, and
+    // only while a duel runs. The figure's combat target is the local player for the row (the engine's paired row asks for its opponent).
+    if (flags & kPairVictimOnly) {
+        const uint32_t pe = player_eid();
+        const char* vn = v ? name_of(v) : "";
+        if (!(g_paired.load() || g_clinch.load()) || !pair_victim_only_ok(a, v, lenA, lenV, flags) || !wo228::on(wo228::kBitW232DuelHalf) || !respawn::duel_running() || !pe ||
+            !body_ok(v) || std::strncmp(vn, "kcd2mp_", 7) != 0) {
+            c_pairRefused.fetch_add(1);
+            return wo163::kRNoActor;
+        }
+        void* vca = nullptr; void* vm = nullptr;
+        uint8_t targets = 0;
+        if (motion::combat_parts(v, false, &vca, &vm) && wo187::set_logical_target(vca, engine::entity_by_id(pe))) targets |= 2;
+        const rttr::SwingResult r = rttr::ghost_swing(v, specV.c_str());
+        if (r == rttr::SwingResult::Ok) { wo187::note_move(v); c_pairVictimOk.fetch_add(1); }
+        const uint32_t k = c_halfOnly.fetch_add(1) + 1;
+        if (k <= kLogFirst || k % 50 == 0)
+            logf("W232-HALF the winner's clinch strike: the loser's half on %s victim_row=\"%s\" -> %u targets=%u [n=%u]", vn, specV.c_str(),
+                 static_cast<unsigned>(r), targets, k);
+        std::memcpy(out, &v, 4); out[4] = static_cast<uint8_t>(r); out[5] = 255; out[6] = targets;
+        *outLen = 7;
+        return wo163::kROk;
+    }
     if (!(g_paired.load() || g_clinch.load()) || !body_ok(a)) { c_pairRefused.fetch_add(1); return wo163::kRNoActor; }
     if (!v) { motion::ModelRead m{}; if (motion::read_model(a, &m)) v = m.opponentEid; }
     if (!body_ok(v)) { c_pairRefused.fetch_add(1); return wo163::kRNoActor; }   // never the local player: his own body is his input's
@@ -581,12 +607,12 @@ int status_text(char* out, int n) {
     return std::snprintf(out, n,
         "wo197 recoil=%s paired=%s clinch=%s guard_engine=%s guard=%s recoils=%u pb=%u block=%u unknown=%u recoil_rows=%u contacts=%u blocked=%u blocked_stab=%u blocked_stab_no_fa=%u blocked_slash=%u "
         "clinch_enter=%u clinch_move=%u clinch_leave=%u clinch_rows=%u pairs=%u pair_refused=%u pair_victim_ok=%u pair_attacker_ok=%u sync_guards=%u "
-        "sync_guard_ok=%u ensure=%u ensure_ok=%u ensure_refused=%u",
+        "sync_guard_ok=%u ensure=%u ensure_ok=%u ensure_refused=%u w232_half=%u",
         g_recoil.load() ? "on" : "off", g_paired.load() ? "on" : "off", g_clinch.load() ? "on" : "off", g_guardEngine.load() ? "on" : "off",
         g_ensure ? "armed" : (g_resolved ? "not-armed" : "unresolved"), c_recoils.load(), c_recoilPb.load(), c_recoilBlock.load(), c_recoilUnknown.load(),
         c_recoilRow.load(), c_contacts.load(), c_blocked.load(), c_blockedStab.load(), c_blockedStabNoFa.load(), c_blockedSlash.load(), c_clinchEnter.load(), c_clinchMove.load(), c_clinchLeave.load(), c_clinchRows.load(),
         c_pairs.load(), c_pairRefused.load(), c_pairVictimOk.load(), c_pairAttackerOk.load(), c_syncGuards.load(), c_syncGuardOk.load(), c_ensure.load(),
-        c_ensureOk.load(), c_ensureRefused.load());
+        c_ensureOk.load(), c_ensureRefused.load(), c_halfOnly.load());
 }
 
 } // namespace kcdmp::wo197

@@ -1860,6 +1860,7 @@ public partial class GameBridge(ClientConfig config)
         Wo229OnConnect(cts.Token);           // WO-229: the switches
         Wo230OnConnect(cts.Token);           // WO-230: the switches
         Wo231OnConnect(cts.Token);           // WO-231: the switches
+        Wo232OnConnect(cts.Token);           // WO-232: the switches
         Wo147OnConnect(cts.Token);           // WO-147: the joiner fights hostile copies, destructive quest steps checked, the leash's stats
         Wo148OnConnect(cts.Token);           // WO-148: carrying on the other screen (the carrier owns the body; the host's world decides)
         Wo154MenuOnConnect(cts.Token);       // WO-154 7b: the mod menu (the saved choices, the host's levers, fast travel)
@@ -6404,6 +6405,9 @@ public partial class GameBridge(ClientConfig config)
                 return;
             case string w231 when w231.StartsWith("w231_", StringComparison.Ordinal):   // WO-231: the switches, the status
                 Wo231OnEvent(name, arg);
+                return;
+            case string w232 when w232.StartsWith("w232_", StringComparison.Ordinal):   // WO-232: the switches, the status
+                Wo232OnEvent(name, arg);
                 return;
             case string w226 when w226.StartsWith("w226_", StringComparison.Ordinal):   // WO-226: the switches, the status
                 Wo226OnEvent(name, arg);

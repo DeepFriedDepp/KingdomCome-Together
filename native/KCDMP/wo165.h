@@ -51,6 +51,9 @@ struct Request {
     // by time (wo226_duel.cpp: his block went up inside the window before this blow); the engine is then told he blocks and reads his
     // PerfectBlockState set for the processor's call alone -- written plainly before it, the prior value put back right after.
     bool perfectForCall = false;
+    // WO-232 (mp_w232_duel_reach): a duel blow -- the attacker's own engine saw it land on his screen; this screen's reach test runs a
+    // link later against where the figure stands now, so its limit is the duel's (wo165.cpp)
+    bool duelBlow = false;
     // Hit fix (after 0.63.9): an NPC victim that has no combat actor yet (a townsman who never fought) gets one the engine's own way
     // (C_Actor::GetOrCreateCombatActor, its own capability gates) for this blow -- the victim only, never the attacker. Without it the
     // replay refused every blow on such an NPC (no-victim-combat-actor), and since WO-210 C.4 / E.2 a refused blow is applied nowhere.

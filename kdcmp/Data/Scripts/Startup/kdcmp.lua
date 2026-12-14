@@ -38829,6 +38829,66 @@ do
     end
 end
 
+-- ===== WO-232: duels finished, the road ahead, dice (docs/WO-232-findings.md) =====
+-- Same shape as WO-231: every switch ships on; the agent tells this file the states (KCD2MP_W232Cfg, with the bench's twins applied);
+-- a console switch here goes to the agent. mp_w232_status lists them. Log tags: W232-CFG, W232-TOGGLE, W232-STATUS.
+do
+    W232 = W232 or {}
+    W232.on = W232.on or {}
+    W232.HELP = {
+        w232_duel_fast = "duels: a blow is judged by your partner's game the moment it lands, and its verdict comes back at once (a blow that costs nothing is still judged)",
+        w232_duel_reach = "duels: a blow your own game saw land is not thrown away as out of reach on your partner's screen",
+        w232_duel_weapon = "duels: your partner's weapon is read again before his blow is judged (a sword is never judged as a fist)",
+        w232_duel_clinch_idle = "duels: a clinch neither of you acts in for 4 seconds is broken for both",
+        w232_duel_half = "duels: when you win a clinch, your partner's figure on your screen plays the game's own loser's move",
+    }
+    function KCD2MP_W232On(name)
+        local v = W232.on[tostring(name)]
+        if v == nil then return true end
+        return v
+    end
+    function KCD2MP_W232Cfg(list)
+        local n = 0
+        for kv in string.gmatch(tostring(list or ""), "[^,]+") do
+            local k, v = string.match(kv, "^%s*([%w_]+)=(%a+)%s*$")
+            if k and W232.HELP[k] then W232.on[k] = (v == "on"); n = n + 1 end
+        end
+        if n > 0 and not W232.told then
+            W232.told = true
+            local parts = {}
+            for k in pairs(W232.HELP) do parts[#parts + 1] = k .. "=" .. (KCD2MP_W232On(k) and "on" or "off") end
+            table.sort(parts)
+            mp_log("W232-CFG " .. table.concat(parts, " "))
+        end
+        return true
+    end
+    function KCD2MP_W232Set(name, arg)
+        local k = tostring(name)
+        if not W232.HELP[k] then mp_log("W232-TOGGLE unknown switch '" .. k .. "'"); return false end
+        local v = KCD2MP_Wo122ParseBool(arg)
+        if v == "bad" then mp_log("mp_" .. k .. ": expected on|off, got '" .. tostring(arg) .. "'"); return false end
+        if v == nil then mp_log("W232-TOGGLE mp_" .. k .. " is " .. (KCD2MP_W232On(k) and "on" or "off")); return true end
+        W232.on[k] = v
+        mp_log("W232-TOGGLE mp_" .. k .. " " .. (v and "on" or "off") .. " -- sent to the agent")
+        KCD2MP_EmitEvent("w232_cfg", k .. "=" .. (v and "on" or "off"))
+        return true
+    end
+    function KCD2MP_W232Status()
+        local parts = {}
+        for k in pairs(W232.HELP) do parts[#parts + 1] = "mp_" .. k .. "=" .. (KCD2MP_W232On(k) and "on" or "off") end
+        table.sort(parts)
+        mp_log("W232-STATUS " .. table.concat(parts, " ") .. " (the agent's numbers follow in its log: MP-W232-STATS)")
+        KCD2MP_EmitEvent("w232_status", "")
+        return true
+    end
+    System.AddCCommand("mp_w232_status", "KCD2MP_W232Status()", "WO-232: every WO-232 switch and the agent's numbers")
+    for k in pairs(W232.HELP) do
+        local fname = "KCD2MP_W232Set_" .. k
+        _G[fname] = function(arg) return KCD2MP_W232Set(k, arg) end
+        System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-232 " .. W232.HELP[k] .. " (default on): mp_" .. k .. " on|off")
+    end
+end
+
 -- ===== WO-229: the stuck joiner, the failed rescue and the text overlay (docs/WO-229-findings.md) =====
 -- Every switch ships on. The agent tells this file the states (KCD2MP_W229Cfg, with the bench's twins applied); a console switch here
 -- goes to the agent, which tells this file back. mp_w229_status lists them and the agent's numbers (MP-W229-STATS).
