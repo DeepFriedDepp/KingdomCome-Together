@@ -1,10 +1,10 @@
-# Known issues (0.66.9)
+# Known issues (0.67.0)
 
 Plain words, for players and testers. Each line says what you may see, what to do about it if anything, and whether a switch changes
-it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-231-findings.md`) have the measurements.
+it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-232-findings.md`) have the measurements.
 
 **Which build is this?** The launcher's status line, the in-game mod menu and a bug report's first lines say "Official build
-0.66.9" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
+0.67.0" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
 runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUILDS.md` explains it.
 
 ## People walking and working
@@ -48,14 +48,29 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
 
 ## Fights
 
-- **The joiner cannot play dice yet:** the game's table does not open for him (a short fade, then nothing). Since 0.66.9 it no
-  longer fades the host's screen. Dice between the two of you work as before (the mod's own dice, WO-6).
+- **The joiner plays the game's dice against its people since 0.67.0** (`mp_w232_dice_npc`, on): talk to a seated dice player and
+  take the dice rows, or press "Play dice" at a town inn's table. The host's world holds that NPC for the joiner while the game
+  runs (the host sees him seated across the table); the stake moves once on each side. On our bench: 5 of 5 games to their end at
+  Nebakov and 3 of 3 at Zelejov's inn, the money right on both games every time. What is not the same as the host's game: **the
+  game's badges were not tried** by the joiner, and **a quest's dice** (the knight in "For Victory!", Ptacek at Nebakov) were not
+  played on our bench. If the table does not open, press `.` and say "dice" and with whom.
+- **Dice between the two of you** at the game's own tables are **not in this build** (planned, cut for time). The mod's own dice
+  (WO-6) work as before.
 - **In the host's duel, the joiner's copy of the opponent can stand in a stiff pose for one to four seconds** now and then
   (once, after the fight, for 49 seconds on our bench); the mod puts the host's movement back each time. The blocks are shown
   since 0.66.9 (10 of 10 on our bench, within a seventh of a second).
 - **A man the host chokes** should stay in the host's hold on the joiner's screen and fall when the host's body falls
-  (`mp_w231_ko_body`, on, 0.66.9); not shown on our bench (no villager to try it on). The joiner may get no takedown prompt
-  when he crouches by the man; not looked into.
+  (`mp_w231_ko_body`, on, 0.66.9); still not shown on our bench: in 0.67.0's tries the bench could not make the host's own
+  takedown happen (12 tries). **The joiner's own takedown** of a villager goes to the host's world and both bodies go down (on our
+  bench, once), but **the prompt may not show on the joiner's screen** when he crouches behind the man; not shown either way.
+  Press `.` and say "takedown" if you see it.
+
+- **A town guard who kills one of you can go straight on to the other standing beside him.** On our bench (0.67.0's soak) a
+  Trosky guard, called by a brawl nearby, found the host with his sword drawn, warned him and then killed him; the host's game then
+  gave the guard the joiner's figure as his next opponent, and the guard's copy on the joiner's screen fought the joiner and killed
+  him too. The host's game decides whom its guard fights (the mod's rule); both woke at the respawn place. Put weapons away in
+  towns, and step away from your partner if a guard comes for him. Press `.` and say "guard" if a guard turns on the one of you
+  who did nothing.
 
 - **An enemy the joiner brings to a quarter of its health goes down wounded, alive** — the game's own rule — and needs the
   finishing blow: use the game's finishing prompt on it (the host's world performs it, about five seconds). On our bench the
@@ -147,15 +162,34 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
   if the mark stays long.
 New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout or a yield; nobody dies.
 
+New in 0.67.0 (`docs/WO-232-findings.md`, section 1): the verdict at once, the clinch that ends by itself, the loser's half of a
+clinch strike, the perfect block's cue and the riposte. Each has its own switch (`mp_w232_status` lists them).
+
+- **Your lock on your partner can drop during a duel, and the mod may not put it back.** If you start the duel with your weapon
+  away and draw it after, the game can end your combat ("no weapon") and the mod does not lock you on again; if something stands
+  between you (a wall corner, a post), the game drops the lock every few seconds. Then your clicks do nothing. Draw your weapon
+  **before** you accept, stand in the open, and press your lock-on key again if your attacks stop. Found in 0.67.0's last checks
+  (2 of 3 town duels on our bench); not fixed in this build. Press `.` and say "duel lock" if it happens.
 - **The two of you do not push each other around.** Each player stands where his own game has him, so in a clinch your partner
-  can look a step or two away, and the losing half of a clinch strike is not played on the loser's body on the winner's screen.
-- **A clinch lasts until one of you strikes or pushes.** It does not end by itself as it does against an ordinary enemy.
-- **Fists at arm's length are one clinch after another.** The game grabs by itself at that distance; a fist duel feels like
-  wrestling with pauses. Step back to throw a punch.
-- **You see whether your blow counted about a second late.** Your partner's game judges it (so his block counts where he
-  pressed it); his flinch or block answer follows your blow by about a second.
-- **The perfect block is a rule of time** — block raised in the last 0.6 s before the blow lands — and has no cue of its own on
-  the screen. The riposte after it is an ordinary swing.
+  can look a step or two away. Since 0.67.0 the losing half of a clinch strike is played on the loser's figure on the winner's
+  screen (`mp_w232_duel_half`).
+- **A clinch neither of you acts in breaks after 4 seconds** (`mp_w232_duel_clinch_idle`; on our bench 4.1–4.8 s, 15 of 15).
+- **Fists at arm's length are still one clinch after another.** The game grabs by itself at that distance: about five seconds after
+  a clinch ends, the host's game starts the next one (it did so with the fix switched off too). Step back to throw a punch.
+  Not compared yet with the game's own fist fight against an NPC.
+- **You see whether your blow counted almost at once** (`mp_w232_duel_fast`): on our bench a seventh of a second in the middle,
+  and at worst 0.7 s when the link stalled. A blow the defender's game charged to stamina only is judged too; a blow your game saw
+  land is not thrown away for a little distance (`mp_w232_duel_reach`); a sword is not judged as a fist (`mp_w232_duel_weapon`).
+- **Our bench's duels had fewer blows a minute than we aim for** (8 to 12 in about half of them): every blow sent was judged, but the
+  bench swings slowly. Tell us if a duel feels slow between real players.
+- **A duel in a town ends when someone near draws a weapon** ("The duel is off: a real fight began."), as since 0.66.0. On our bench
+  once, when a villager who had just come back into the host's range drew on the two of them. Put the weapons away and challenge
+  again.
+- **The perfect block shows the game's own cue and has the game's own window** since 0.67.0 (`mp_w232_duel_cue`): your partner's
+  swing winds up as an NPC's does, the green shield shows on your screen, and the game itself decides whether your block was
+  perfect. **The riposte** after it is the game's riposte on both screens. On our bench: the cue 30 of 30 and the riposte 15 of 15.
+  If a riposte shows as an ordinary swing on your partner's screen, press `.` and say "riposte".
+- **A refused grab** (one the other game would not start) was not tried on our bench: the host's game always started its own first.
 - **A duel that will not go on.** In one bench duel with fists at arm's length neither game would start a clinch any more and
   the joiner's clicks did nothing for the rest of it. A fix is in (the joiner's own grab goes through after 2.5 s); the
   state did not come back in the twenty duels after. If no blow lands for many seconds: step apart, or yield and challenge
@@ -265,12 +299,15 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
   afterwards: on our bench the listener then heard the rest from the fourth line on.
 - **Checked with the ride back to Trosky** (both of you leading) and the wedding's chain. The ride to Nebakov works the same way,
   but no save of ours stood at that moment to try it.
-- **A codex entry** a conversation unlocks goes to the one who talked only.
-- **A step the host has already taken** is no longer taken again from the joiner's conversation (`mp_w231_step_once`, on); the
-  healer's case of your session could not be set up on our bench, so this fix is shown by its tests only. If the quest seems to
-  go back after the joiner's talk, press `.` and say who he talked to.
+- **A codex entry** a conversation unlocks goes to the one who talked only. A fix was written for 0.67.0 but could not be shown on
+  our bench, so it is not in the build.
+- **A step the host has already taken** is no longer taken again from the joiner's conversation (`mp_w231_step_once`, on). Since
+  0.67.0 this is shown on our bench with the healer's own case (3 of 3: the host's world refused the joiner's second healing, the
+  quest did not go back, and the host was not brought into a talk he had already had). If the quest seems to go back after the
+  joiner's talk, press `.` and say who he talked to.
 - **The joiner's HUD** is checked after every conversation, scene and listen and brought back if it is gone (`mp_w231_hud_back`,
-  on). If it stays gone, type `wh_ui_ShowHud 1`, press `.` and say "HUD".
+  on). Since 0.67.0 it is read a quarter of a second after the end: on our bench it was back on his screen within 0.6 s of the
+  end of a talk that ended for want of a partner, 3 of 3. If it stays gone, type `wh_ui_ShowHud 1`, press `.` and say "HUD".
 
 - **The blur after the pause menu in a conversation you listened to** is fixed in 0.66.5 from the 0.66.3 session's logs, but
   we could not stage it on our bench. If the picture stays blurred after you close the menu, press `.` and say "blur".
@@ -304,8 +341,36 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
   one listen in five in some sessions on our bench, not traced). The listen keys are re-asserted once a second; press `.` if it
   still happens and leave with Back.
 
+## The story from the report to Bergov to the siege of Nebakov
+
+New in 0.67.0; `docs/ROAD-AHEAD-0.67.0.md` goes through it quest by quest with what to do.
+
+- **The joiner's game can close at the start of the battle at Nebakov.** Some of the battle's soldiers get no fighting body
+  from the joiner's game (none on the host's), and a fighter's copy that takes one of them as its opponent closed the game. 0.67.0
+  lets such a fighter go on without that opponent (`mp_w232_null_target`, on), but a second place of the same kind (the aim of an
+  archer's copy) can still close the joiner's game: on our bench his game lived through the battle's start once in two runs
+  (without the fix, none of three). **The host's game** closed once of four at the same moment, in the game's own script. Save
+  before the battle. If the joiner's game closes, he starts it again and joins; the battle goes on in the host's world.
+- **If the host is wanted at Trosky** (our save's host was), a guard comes to arrest him right after the talk with Ptacek and
+  holds him while the joiner's talks go on; the mod's "forget" does not stop it. Settle it first: pay the fine or serve the sentence.
+- **Ptacek can be hidden on the joiner's screen** from the escort's start to the end of the raid (4 of 7 bench runs). The host's
+  Ptacek is there. Follow the host.
+- **The card "preparing for the tour"** shows on the screen of the one who talked to Ptacek only.
+- **The burning of Semin's cutscene** did not load on the joiner's game once (1 of 7: the run where the guard held the host); his
+  game waited 30 seconds and went on.
+- **The infirmary brawl after Klara's talk at Nebakov is the host's.** If the joiner starts Klara's talk, the brawl runs on the
+  host's game against the host's own character and the joiner's quest is put back until it ends. **The host starts that talk.**
+- **The optional fist fights in Nebakov's evening** (Bejk, Kecal) are the host's to fight.
+- **The objective's mark on the joiner's map** was where the host's NPC stood up to 1,200 m away when it stood still; a moving
+  one could not be tried on our bench. Press `.` and say "mark" if the joiner's mark lags.
+
 ## Crashes
 
+- **The joiner's game takes much more memory than the game alone near a big fight.** On our bench, ten minutes beside a crowd and
+  fights in Trosky: the joiner's game grew from 7 to 19 GB and then stayed there (0.66.9's code under the same test: 8 to 13 GB;
+  the game without the mod: 8.5 GB the whole time). The host's game did not grow. Not found yet; on a PC with 16 GB the joiner's
+  game may slow or close after such a fight. Close other programs; if the joiner's game slows down after a fight, save, restart
+  it and join again, and send the report.
 - **The host's game closing as he walks into a story place** (the 0.66.5 session, twice at the same door) is a fault of the
   game's own that co-op makes likely: two quest steps finishing in the same stride. 0.66.6 keeps the second step back for
   the instant the first needs (`mp_w230_step_thread`, on): the host walked in five times, the scene played on both screens
@@ -370,6 +435,22 @@ New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout 
 - **The game's combat debug keys** still work in a session when the game runs with developer mode (the Modding Tools build):
   Ctrl+Shift with a number-pad key forces fighters into attacks, blocks or zones. Only the debug **text** is turned off
   (`mp_w229_no_debug_draw`). Do not press them in co-op.
+
+## Fixed in 0.67.0
+
+- **A duel blow that cost only stamina was never judged**, the verdict came about a second late, close blows were thrown away or
+  merged, and a sword could be judged as a fist — each blow is judged at once (a seventh of a second on our bench).
+- **A clinch that held until somebody acted**, and the re-grab 17 ms after the mod ended one — a clinch nobody acts in breaks after
+  4 s, and the duel's pause starts at once.
+- **The perfect block had no cue and the riposte was an ordinary swing** — the game's cue, window and riposte.
+- **The joiner could not play the game's dice** (the table did not open) — it opens, at a seated player's talk and at a town table.
+- **On the road from Trosky to Semin**: a quest step made twice on the joiner's game (one step ahead), story talks held back by
+  the tail of a scene, the joiner left behind after a fade, the HUD's parts gone after a card.
+- **The joiner's clock 9 game minutes behind after the night at Nebakov**, and **the enemy army's scene missing** on his screen
+  when his own nightmare had started first.
+- **The joiner's game closing at the siege's start** where a fighter chose an opponent with no fighting body (one place of two;
+  see above).
+- **The host brought into a talk he had already had** after the joiner's replay of a step the host refused.
 
 ## Fixed in 0.66.9
 

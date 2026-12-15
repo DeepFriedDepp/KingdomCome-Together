@@ -113,8 +113,8 @@ Stretches, in story order:
 - **The feast (Bergov, the knights, Ptacek, the cook, Palecek, Black Bartos and more).** About thirty forced talks and
   polylogs around the hall. Whoever starts one leads; the other is brought beside him before the first line. bench: not yet
   played
-- **The game of dice with the knight.** The joiner cannot play the game's dice (see below). Host plays; joiner watches.
-  bench: not yet played
+- **The game of dice with the knight.** The joiner can play the game's dice since 0.67.0 (see below), but the knight's quest game
+  was not tried; the host plays it to be safe. bench: not yet played
 - **Sleeping until morning.** The quest puts Henry to bed and skips the time, with the clock stopped. This is not the normal
   sleep vote. [inferred] The host's Henry sleeps; the joiner is woken and placed with him. bench: not yet played
 - **The next morning: the march cutscene, then the ride to the valley.** The cutscenes (also a rendered one) are shown to
@@ -179,8 +179,9 @@ Not shared yet:
   brawl ran on the host's game against the host's own Henry (the joiner had no fight at all), and the joiner's quest was put
   back every two minutes until the host's brawl ended. When the host started it, it was his brawl, as it should be.
   <!-- [inferred] Bejk and Kecal: not played on the bench -->
-- **The game's own dice with Ptacek.** The joiner cannot play it. The host plays; the joiner watches.
-  bench: not yet played
+- **The game's own dice with Ptacek.** Since 0.67.0 the joiner can play the game's dice against its people; Ptacek's own game
+  was not tried. Either of you plays; the other watches. bench: the joiner's games with a soldier at Nebakov, 5 of 5 to their
+  end; Ptacek's not yet played
 
 Stretches, in story order:
 - **Arrival and evening: the talk with Michal, "where do I sleep", the talk with Godwin, the lesson in firing a gun.**
@@ -196,14 +197,18 @@ Stretches, in story order:
   (when his own nightmare had started first); in 0.67.0 it played on both screens in the run that met the same order.
 - **The battle: arrows, ladders, the gate being rammed, friends defending, the first and second wave.** All fighters are the
   game's soldiers. This is shared combat and NPC sync, the same as any fight, with the host's Henry as the quest's
-  player. Both fight. bench: not yet played
+  player. Both fight. **The joiner's game can close at the battle's start** (see the list of known problems): save before the
+  battle; if it closes, the joiner starts his game again and joins, and the battle goes on in the host's world.
+  bench: two runs with both players standing in the fortress (fighting nobody). In one the battle went to its end on both games
+  (the gate broken, the attackers inside killed, the same deaths on both games, no ally turned on a player, 29–30 frames a second);
+  in the other the joiner's game closed after the start.
 - **The orders for the gate attack.** A forced talk: whoever starts it leads. bench: not yet played
 - **The gate breaks: the cutscene.** Both see it. bench: not yet played
 - **The reserve attack and the last stand.** Orders for the last stand come as a forced talk. More fighters. Both fight. bench:
   not yet played
 - **Zizka after the gate.** A talk and a warning; whoever starts them leads. bench: not yet played
 - **The finger of God: the final cutscene (a long and a short version).** Both see it. After it the quest ends and "Storm"
-  begins. bench: not yet played
+  begins. bench: played and ended on both screens within a tenth of a second, in the run that went to the battle's end.
 - **The graves cutscenes (three fades) in the evening.** Both see the fades. bench: not yet played
 - **If the host dies or fails** (eight "game over" rules, including the battle's), the host's world ends the quest.
   [inferred] The joiner's own state is not read. bench: not yet played
@@ -224,9 +229,11 @@ are played at Trosky. Whether the warrant matters at Nebakov we do not know.
   joiner's talk with Ptacek ended); one run after the mod's forgetting (the guard came anyway; the run passed every hand-off,
   because the host walked on). Paying or serving the sentence was not played on the bench.
 
-**Dice.** The joiner cannot play the game's dice against the game's people yet (the table does not open for him). The quest's
-dice sit in "For Victory!" (the knight) and "The Finger of God" (Ptacek). The host plays them; the joiner watches. Dice
-between the two of you work as before. bench: not yet played
+**Dice.** Since 0.67.0 the joiner plays the game's dice against the game's people: talk to a seated dice player and take the
+dice rows, or press "Play dice" at a town inn's table. The host's world holds that NPC for him while they play. The quest's
+dice sit in "For Victory!" (the knight) and "The Finger of God" (Ptacek); those two were not tried, so the host plays them.
+Dice between the two of you at the game's tables are not in this build; the mod's own dice work as before. bench: 5 of 5 games
+at Nebakov and 3 of 3 at Zelejov's inn, to their end, the money right on both games.
 
 **The Godwin stretch.** In "Divine Messenger" the host plays Godwin, not Henry. The joiner sees the scenes and the
 conversations of that stretch only, not the riding, walking and fighting. While the host is Godwin, the joiner sees the

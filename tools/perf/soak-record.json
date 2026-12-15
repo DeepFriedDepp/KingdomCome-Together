@@ -1,18 +1,18 @@
 {
- "verdict": "PASS",
- "version": "0.65.0",
+ "verdict": "FAIL",
+ "version": "0.67.0",
  "checks": [
   [
    "PASS",
-   "the last 2 minutes (135.6 FPS) within 10% of the first 2 (145.9)"
+   "the last 2 minutes (85.1 FPS) within 10% of the first 2 (85.1)"
   ],
   [
-   "PASS",
-   "the first 2 minutes (145.9) within 10% of the game without the mod (146.7)"
+   "FAIL",
+   "the first 2 minutes (85.1) within 10% of the game without the mod (114.0)"
   ],
   [
-   "PASS",
-   "the last 2 minutes (135.6) within 10% of the game without the mod (139.0)"
+   "FAIL",
+   "the last 2 minutes (85.1) within 10% of the game without the mod (68.1)"
   ],
   [
    "PASS",
@@ -27,40 +27,42 @@
    "both runs on the same throwaway playline (playline4/save440.whs, playline4/save440.whs)"
   ],
   [
-   "PASS",
-   "enough rows (29, 29)"
+   "FAIL",
+   "enough rows (32, 57)"
   ]
  ],
  "mod": {
-  "label": "w218-b8d-mod",
+  "label": "w232-p5n-mod",
   "save": "playline4/save440.whs",
-  "when": "2026-11-10 22:40:15",
-  "first2_fps": 145.9,
-  "last2_fps": 135.6,
-  "pairs": 2,
+  "when": "2026-12-15 13:26:51",
+  "first2_fps": 85.1,
+  "last2_fps": 85.1,
+  "pairs": 4,
   "notes": [
-   "249s pair 1: the victim at 9, the pair removed before it falls (the watch)"
+   "266s pair 1: the victim at 17, the pair removed before it falls (the watch)",
+   "420s pair 2 attack sent=true hp 100/11",
+   "546s pair 3: the victim at 19, the pair removed before it falls (the watch)"
   ]
  },
  "vanilla": {
-  "label": "w218-b8d-van",
+  "label": "w232-p5n-van",
   "save": "playline4/save440.whs",
-  "when": "2026-11-10 22:47:28",
-  "first2_fps": 146.7,
-  "last2_fps": 139.0
+  "when": "2026-12-15 13:43:29",
+  "first2_fps": 114.0,
+  "last2_fps": 68.1
  },
  "mode": "mod",
- "git_head": "7ef4bc44db4ecda8fc7d661250057570476d4f7d",
+ "git_head": "fc0ab992778a79693137efbe33dc4e387307c8c2",
  "trees": {
-  "native/KCDMP": "343476db262f7f558eccaf677141daa7782bdc6b",
-  "kdcmp/Data/Scripts": "54ff71882cff992d03670cb5df65d3c3159796bf",
+  "native/KCDMP": "e452e197932c3de21c89a7076797da6c8a5355e7",
+  "kdcmp/Data/Scripts": "b6c90c7738cc0aee155c992bcf5dbb75e0518fd5",
   "kdcmp/Data/Libs": "48117994f560c1e3b5fab43cc4edbe34b0ca9b4b",
   "kdcmp/mod.manifest": "f3252427570d33f5638ebbe672e4e637b69a5db0",
-  "dotnet/KcdMp.Client": "ab7d0458c92a25d5d288ca20578e280544d22742",
+  "dotnet/KcdMp.Client": "f1987e6588d91b63297543c11023bca27c783ba7",
   "dotnet/KcdMp.Server": "8d3eb85109f37981b4ceda17a951d000d54ed985",
-  "dotnet/KcdMp.Protocol": "44f978d63e89026a81c13b97ebc7fc60e2ae7d75"
+  "dotnet/KcdMp.Protocol": "67c78e898b621eba5b6f41fac93bac2ca01ede8b"
  },
  "dirty_at_verdict": [],
- "table_mod": "| t (s) | FPS | stat stack | FAULT lines | phase | player hp |\n|---|---|---|---|---|---|\n| 12 | 137.6 | 0 | 0 | crowd | 79 |\n| 22 | 141.8 | 0 | 0 | crowd | 79 |\n| 32 | 145.3 | 0 | 0 | crowd | 79 |\n| 42 | 141.5 | 0 | 0 | crowd | 79 |\n| 52 | 147.6 | 0 | 0 | crowd | 79 |\n| 63 | 147.1 | 0 | 0 | crowd | 79 |\n| 72 | 147.0 | 0 | 0 | crowd | 79 |\n| 82 | 151.3 | 0 | 0 | crowd | 79 |\n| 95 | 145.8 | 0 | 0 | crowd | 79 |\n| 102 | 148.5 | 0 | 0 | crowd | 79 |\n| 112 | 151.0 | 0 | 0 | crowd | 79 |\n| 123 | 146.3 | 0 | 0 | crowd | 79 |\n| 132 | 145.8 | 0 | 0 | crowd | 79 |\n| 142 | 146.6 | 0 | 0 | crowd | 79 |\n| 152 | 146.0 | 0 | 0 | crowd | 79 |\n| 162 | 147.7 | 0 | 0 | crowd | 79 |\n| 172 | 140.2 | 0 | 0 | crowd | 79 |\n| 182 | 144.2 | 0 | 0 | crowd | 79 |\n| 193 | 139.3 | 0 | 0 | fight | 79 |\n| 202 | 137.6 | 0 | 0 | fight | 79 |\n| 213 | 136.6 | 0 | 0 | fight | 79 |\n| 222 | 137.2 | 0 | 0 | fight | 79 |\n| 232 | 134.1 | 0 | 0 | fight | 79 |\n| 242 | 131.7 | 0 | 0 | fight | 79 |\n| 254 | 133.4 | 0 | 0 | fight | 79 |\n| 274 | 128.8 | 0 | 0 | fight | 79 |\n| 283 | 132.1 | 0 | 0 | fight | 79 |\n| 295 | 136.7 | 0 | 0 | fight | 79 |\n| 304 | 132.1 | 0 | 0 | fight | 79 |\n",
- "table_vanilla": "| t (s) | FPS | stat stack | FAULT lines | phase | player hp |\n|---|---|---|---|---|---|\n| 12 | 150.9 | 0 | 0 | crowd | 79 |\n| 22 | 136.4 | 0 | 0 | crowd | 79 |\n| 32 | 145.5 | 0 | 0 | crowd | 79 |\n| 42 | 150.3 | 0 | 0 | crowd | 79 |\n| 52 | 141.6 | 0 | 0 | crowd | 79 |\n| 62 | 154.5 | 0 | 0 | crowd | 79 |\n| 72 | 144.1 | 0 | 0 | crowd | 79 |\n| 85 | 142.2 | 0 | 0 | crowd | 79 |\n| 92 | 155.6 | 0 | 0 | crowd | 79 |\n| 102 | 147.2 | 0 | 0 | crowd | 79 |\n| 112 | 145.8 | 0 | 0 | crowd | 79 |\n| 122 | 155.9 | 0 | 0 | crowd | 79 |\n| 132 | 145.2 | 0 | 0 | crowd | 79 |\n| 142 | 152.7 | 0 | 0 | crowd | 79 |\n| 152 | 146.4 | 0 | 0 | crowd | 79 |\n| 162 | 145.1 | 0 | 0 | crowd | 79 |\n| 173 | 152.2 | 0 | 0 | crowd | 79 |\n| 185 | 144.8 | 0 | 0 | crowd | 79 |\n| 202 | 141.4 | 0 | 0 | fight | 79 |\n| 212 | 140.9 | 0 | 0 | fight | 79 |\n| 222 | 139.9 | 0 | 0 | fight | 79 |\n| 232 | 137.4 | 0 | 0 | fight | 79 |\n| 242 | 137.1 | 0 | 0 | fight | 79 |\n| 252 | 140.6 | 0 | 0 | fight | 79 |\n| 262 | 140.2 | 0 | 0 | fight | 79 |\n| 272 | 132.4 | 0 | 0 | fight | 79 |\n| 282 | 136.4 | 0 | 0 | fight | 79 |\n| 292 | 138.4 | 0 | 0 | fight | 79 |\n| 304 | 136.6 | 0 | 0 | fight | 79 |\n"
+ "table_mod": "| t (s) | FPS | stat stack | FAULT lines | phase | player hp |\n|---|---|---|---|---|---|\n| 12 | 88.7 | 0 | 0 | crowd | 79 |\n| 27 | 89.0 | 0 | 0 | crowd | 79 |\n| 32 | 88.1 | 0 | 0 | crowd | 79 |\n| 43 | 86.6 | 0 | 0 | crowd | 79 |\n| 60 | 78.8 | 0 | 0 | crowd | 79 |\n| 63 | 83.4 | 0 | 0 | crowd | 79 |\n| 75 | 85.1 | 0 | 0 | crowd | 79 |\n| 85 | 84.7 | 0 | 0 | crowd | 79 |\n| 95 | 83.9 | 0 | 0 | crowd | 79 |\n| 108 | 83.8 | 0 | 0 | crowd | 79 |\n| 115 | 84.3 | 0 | 0 | crowd | 79 |\n| 125 | 81.0 | 0 | 0 | crowd | 79 |\n| 133 | 81.2 | 0 | 0 | crowd | 79 |\n| 153 | 79.6 | 0 | 0 | crowd | 79 |\n| 163 | 78.0 | 0 | 0 | crowd | 79 |\n| 178 | 83.5 | 0 | 0 | crowd | 79 |\n| 185 | 82.1 | 0 | 0 | crowd | 79 |\n| 211 | 74.0 | 0 | 0 | fight | 79 |\n| 233 | 82.2 | 0 | 0 | fight | 79 |\n| 257 | 83.8 | 0 | 0 | fight | 79 |\n| 273 | 84.1 | 0 | 0 | fight | 79 |\n| 294 | 81.0 | 0 | 0 | fight | 79 |\n| 327 | 81.3 | 0 | 0 | fight | 79 |\n| 364 | 81.5 | 0 | 0 | fight | 79 |\n| 420 | 83.5 | 0 | 0 | fight | 79 |\n| 453 | 87.5 | 0 | 0 | fight | 79 |\n| 503 | 84.8 | 0 | 0 | fight | 79 |\n| 524 | 86.7 | 0 | 0 | fight | 79 |\n| 552 | 86.7 | 0 | 0 | fight | 79 |\n| 573 | 83.3 | 0 | 0 | fight | 79 |\n| 585 | 83.9 | 0 | 0 | fight | 79 |\n| 601 | 84.5 | 0 | 0 | fight | 79 |\n",
+ "table_vanilla": "| t (s) | FPS | stat stack | FAULT lines | phase | player hp |\n|---|---|---|---|---|---|\n| 12 | 112.6 | 0 | 0 | crowd | 79 |\n| 22 | 113.4 | 0 | 0 | crowd | 79 |\n| 32 | 114.4 | 0 | 0 | crowd | 79 |\n| 42 | 112.5 | 0 | 0 | crowd | 79 |\n| 52 | 114.3 | 0 | 0 | crowd | 79 |\n| 62 | 113.0 | 0 | 0 | crowd | 79 |\n| 75 | 114.5 | 0 | 0 | crowd | 79 |\n| 82 | 114.4 | 0 | 0 | crowd | 79 |\n| 92 | 114.6 | 0 | 0 | crowd | 79 |\n| 102 | 114.9 | 0 | 0 | crowd | 79 |\n| 112 | 114.9 | 0 | 0 | crowd | 79 |\n| 122 | 115.7 | 0 | 0 | crowd | 79 |\n| 132 | 115.2 | 0 | 0 | crowd | 79 |\n| 142 | 116.4 | 0 | 0 | crowd | 79 |\n| 152 | 115.5 | 0 | 0 | crowd | 79 |\n| 165 | 116.4 | 0 | 0 | crowd | 79 |\n| 172 | 116.9 | 0 | 0 | crowd | 79 |\n| 185 | 116.0 | 0 | 0 | crowd | 79 |\n| 204 | 115.5 | 0 | 0 | fight | 79 |\n| 212 | 116.5 | 0 | 0 | fight | 79 |\n| 224 | 114.4 | 0 | 0 | fight | 79 |\n| 232 | 112.0 | 0 | 0 | fight | 79 |\n| 242 | 113.0 | 0 | 0 | fight | 79 |\n| 252 | 112.5 | 0 | 0 | fight | 79 |\n| 266 | 114.3 | 0 | 0 | fight | 79 |\n| 282 | 113.1 | 0 | 0 | fight | 79 |\n| 292 | 111.5 | 0 | 0 | fight | 79 |\n| 304 | 111.3 | 0 | 0 | fight | 79 |\n| 322 | 111.4 | 0 | 0 | fight | 79 |\n| 335 | 110.5 | 0 | 0 | fight | 79 |\n| 346 | 111.7 | 0 | 0 | fight | 79 |\n| 352 | 110.9 | 0 | 0 | fight | 79 |\n| 362 | 104.3 | 0 | 0 | fight | 79 |\n| 375 | 103.4 | 0 | 0 | fight | 79 |\n| 384 | 103.5 | 0 | 0 | fight | 79 |\n| 398 | 87.3 | 0 | 0 | crowd | 23 |\n| 402 | 73.3 | 0 | 0 | crowd | 6 |\n| 412 | 66.0 | 0 | 0 | crowd | 0 |\n| 422 | 70.0 | 0 | 0 | crowd | 0 |\n| 435 | 68.7 | 0 | 0 | crowd | 0 |\n| 442 | 68.6 | 0 | 0 | crowd | 0 |\n| 452 | 68.0 | 0 | 0 | crowd | 0 |\n| 462 | 68.0 | 0 | 0 | crowd | 0 |\n| 472 | 68.1 | 0 | 0 | crowd | 0 |\n| 482 | 67.9 | 0 | 0 | crowd | 0 |\n| 492 | 68.1 | 0 | 0 | crowd | 0 |\n| 502 | 67.7 | 0 | 0 | crowd | 0 |\n| 512 | 68.0 | 0 | 0 | crowd | 0 |\n| 522 | 68.3 | 0 | 0 | crowd | 0 |\n| 532 | 68.1 | 0 | 0 | crowd | 0 |\n| 542 | 68.1 | 0 | 0 | crowd | 0 |\n| 552 | 68.2 | 0 | 0 | crowd | 0 |\n| 562 | 68.1 | 0 | 0 | crowd | 0 |\n| 575 | 68.3 | 0 | 0 | crowd | 0 |\n| 582 | 68.6 | 0 | 0 | crowd | 0 |\n| 592 | 68.1 | 0 | 0 | crowd | 0 |\n| 602 | 68.5 | 0 | 0 | crowd | 0 |\n"
 }

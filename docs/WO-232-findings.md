@@ -1,4 +1,4 @@
-# WO-232 — duels, the road through the siege, dice (findings so far)
+# WO-232 — duels, the road through the siege, dice
 
 Roles only: "the host", "the joiner", "a tester", "the maintainer". Footing marks: [code] read in this repository, [binary] read in
 the game's own code or data, [field] read in the log bundles of an earlier session, [bench] measured on the bench (two copies of the
@@ -7,12 +7,14 @@ game on the maintainer's PC, joined through our relay with the field224 link pla
 "the twin" is the same build with the named switch off (`KCDMP_TEST_W232_OFF`). Run names are the bench's own; their logs, frames
 and sheets are in the WO's notes. Every run loads a copy of a save in the bench's throwaway slot; the real saves were only read.
 
-This file grows phase by phase; the version line and the closing sections come with Phase 6.
+**Version 0.67.0, a release candidate: the soak failed (section 5), so the installer is built by the release-candidate path
+(section 9).** Signed with the project's key; local only: no tag, no GitHub release, no announcement.
 
 Every WO-232 mechanism is **on** by default, each with a console switch; `mp_w232_status` lists them:
 `mp_w232_duel_fast`, `mp_w232_duel_reach`, `mp_w232_duel_weapon`, `mp_w232_duel_clinch_idle`, `mp_w232_duel_half`,
 `mp_w232_quest_step`, `mp_w232_scene_tail`, `mp_w232_follow_wait`, `mp_w232_talk_near`, `mp_w232_clock_stands`,
-`mp_w232_video_own`, `mp_w232_null_target`.
+`mp_w232_video_own`, `mp_w232_null_target`, `mp_w232_dice_npc`, `mp_w232_duel_cue`. WO-231's `mp_w231_step_once` and
+`mp_w231_hud_back` carry this order's Phase 4 changes.
 
 ## 0. The schedule as it went
 
@@ -22,6 +24,12 @@ Hour 0 was 16:49 (2026-12-13, Pacific time). Times are the bench PC's clock.
 |---|---|---|
 | 0 | 18:19 | the no-input-capture gate at hour 0 (PASS, 16:50); the saves backed up and listed; the control run on `main`'s code (scoreboard 12 of 12) 16:54–17:33; the helpers' first briefs. Ended 17:34 |
 | 1 | 22:19 | built from 17:08 (`p1a`–`p1i`); the bench's own faults (input, armour, pace) cost most of the phase; the last duel set ended 02:29, **4 h 10 min past the phase's end**, and the gates and push followed |
+| 2 | 16:49 (12-14) | "Necessary Evil" pushed 08:05 (`8db3ab0`); "For Victory!", Bohuta's stretch and the defence of Nebakov pushed 13:08 (`948f580`); the siege's two runs, then its push with 3.A's first place at 18:58 (`ba956c7`), **2 h 9 min past the phase's end**: the bench was busy with the siege's runs |
+| 3.A | 19:49 | the table at Nebakov met by 17:44 and pushed at 18:58; the town table (Zelejov) needed two more builds and met at 20:19 (**30 min late**); the hold's long safety re-checked at 21:47; pushed with Phase 4 (`fc0ab99`) |
+| 3.B | 08:49 (12-15) | **cut as a whole** at 23:43, by the order's cut list (section 3.2) |
+| 4 | 11:49 | staged from 20:38 beside 3.A; the step taken once met 22:35; DARK written as numbers 20:55; the knocked-out body, the joiner's own knock-out and the objective's place tried and cut (00:19–01:31); the HUD met 04:12; Phase 1's items 6–7 built and met 07:17; pushed 07:31 (`fc0ab99`), **4 h 18 min inside the phase's end** |
+| 5 | 14:19 | the final code built 07:32 (`p5` from `fc0ab99`); the re-checks 07:33–13:01 (two Trosky runs re-run with the bench's staging on, the duel set run three times); the soak four times (the first two not a fair pair, the third stopped by the bench's low-memory guard), its verdict 13:43; the joiner's memory on the control build 13:44–14:02. Ended 14:02 (17 min inside the phase's end) |
+| 6 | 16:49 | PHASE6ROW |
 
 ## 1. Phase 1 — duels
 
@@ -128,6 +136,27 @@ The bench plays each quest from the maintainer's permanent save (a copy in the t
 quest triggers, and checks every hand-off (pair within 5 m, one clock within 2 game minutes, every actor of the step with a body on
 both screens within 60 m, each scene once on each game, the HUD back, no hold line, no checkpoint mismatch, no host-differs
 drop, no backward progress, no crash). The product is `docs/ROAD-AHEAD-0.67.0.md`.
+
+### 2.0 The census [binary] [code]
+
+A helper (H1) listed every row of the game's quest data from "Necessary Evil" to the siege's end, and the first quest after it as
+the boundary. The rows are the cutscenes, faders, cards and time skips; travels and teleports; forced conversations; story places;
+character switches; minigames; set pieces and battle pieces; timers, game-over rules and private areas. Each row was tagged with the
+mechanism of ours that carries it. In all, 577 rows: "Necessary Evil" 110, "For Victory!" 153, "Divine Messenger" 74, "The Finger
+of God" 170, the boundary ("Storm") 70. The full list is in the WO's notes; `docs/ROAD-AHEAD-0.67.0.md` is the road row by row, each
+line with what the bench saw or "bench: not yet played".
+
+**Rows nothing of ours carries** (28 rows, 25 items), read first:
+
+| group | rows | what became of it |
+|---|---|---|
+| A. walking and fighting as another character (the Godwin stretch, "Divine Messenger") | 6 | out of scope by the order (WO-228's rule: the joiner sees that stretch's scenes and conversations; known issue) |
+| B. escorts and tours that lead NPCs along the host's body (the ride to Semin, the escort of Ptacek, the rides of "For Victory!") | 10 | played as the host's (the leash and the near trigger keep the joiner by); known issue: nobody waits for the joiner; Ptacek hidden on the joiner's game during the escort (section 2.1) |
+| C. the quests' scripted duels against "the player" (Hasek, Osina, Florian, Zizka, the infirmary, Pista) | 6 | the host's; the infirmary brawl was played both ways (section 2.4): the joiner must not start Klara's talk; known issue |
+| D. the quests' fist-fight minigames (Bejk, Kecal, Pasko at Nebakov) | 6 | the host's, optional; not played; known issue |
+
+Rows carried by a mechanism that had not been tried on this stretch (the shared scenes, the story talks and entries, the clock,
+the sleep) were the bench's checklist in sections 2.1–2.5.
 
 ### 2.1 "Necessary Evil" (M08) [bench] [code]
 
@@ -388,9 +417,155 @@ This item is fourth on the cut list. It is cut here, with the path above written
 
 What is shown: a still objective is in its place on the joiner's game up to 1,200 m away. A moving one was not staged. No code.
 
+### 4.5b Codex entries for both [code] [bench] — cut
+
+A helper read the quests' codex rewards (228 nodes that give only a codex entry, 195 entries named in quests; three checked against
+the game's own perk table). A mechanism was written: when a codex-only reward of a story talk is given on one game, the other game
+gets the same entry. Staging failed. The field's case (the report to Bergov) was set off in a chain before the last autosave, and
+loading that save does not replay it (`kc1`: no conversation, no reward node on either game). No other staging was found within 30
+minutes, so the item was cut, second in the cut order. Its code is not in the build. It is kept in the WO's notes for the next order.
+
 ### 4.6 "DARK" [bench]
 
 The order: the numbers from Phase 0's frames; if the two screens differ, find why within 45 minutes; if not, write the numbers and
 stop. The three frame pairs of the control run (`c0-on-2`, the control build, the scoreboard), joiner minus host in brightness
 levels (0–255): the seated man −0.8 (mean) / +0.7 (median) / +1.1 (sky); the smith −7.9 / −1.9 / −1.7; the walker +0.4 / −1.4 / +2.6.
 The same within 8 levels in all three. Stopped there.
+
+## 5. The re-checks and the soak, on the final code [bench]
+
+One queue on the final code (`p5`, built from `fc0ab99`, every switch on), the bench's field0 link plan, the real saves' hash list
+MATCH after every run. The WO: anything these find outranks every other open item.
+
+| Re-check | Run | Result |
+|---|---|---|
+| a join; a talk and a trade by each player | `rc5-p` | **PASS**: joined (the host held 66.8 s for the join), the joiner's talk and trade and the host's talk and trade each opened and closed on both games; drops: 5 delivered, 0 doubled, 0 lost |
+| the wedding's chain | `rc5-chain` | **PASS**: every scene once on each game (5 starts, 5 ends), the joiner's longest black with no scene on the host 2.4 s, released 1.1 m from the host; `Missing cleanup area proxy` 0 in both game logs |
+| WO-229's rescue (the host's save and load) | `rc5-rejoin-e` | **PASS**: the joiner back in the host's world by himself (listed to go 53 ms), the loaded save healthy; `Missing cleanup area proxy` 0 in both game logs |
+| WO-230's walk-in | `p5-room_j` | **PASS**: the joiner walked in first; the room's trigger ran in the host's world, the execution scene played on both (started the same second, ended at 390.3 s on both), the Bergov talk after it with the joiner listening 1.5 m beside the host; the clocks equal |
+| WO-231's Trosky chain, the joiner leading | `p5c-trosky_j` | **PASS** (as `p1g-tj1`): Ptacek's talk at once; the forced talk kept back 23.9 s until the host was beside him; the game's guard's arrest chat ended the host's first listen after 1.9 s; the report's join held until the guard was done, then the host heard it: 76.8 s, 19 lines, 2 decisions; `MP-DMG` 0 |
+| WO-231's Trosky chain, the host leading | `p5c-trosky_h` | **PASS** (as `p1f-th1`): the forced talk kept back 30.3 s for the joiner; the joiner heard both talks: 10.9 s (6 lines, 1 decision) and the report 95.0 s (19 of 19 voiced, 2 decisions); put beside the host after his travel (1.6 m); `MP-DMG` 0 |
+| a duel by WO-226's set (four duels and a town duel, three runs) | `rc5-d`, `rc5b-d`, `rc5c-d` | **Not met: one duel short in each run.** What the mod judges held in all three: every blow judged alike on both games (15/15, 19/19, 15/15), the same winner wherever a duel ended, health given back in 5 of 5 each run, no death, no crime line, no one wanted. The duels that did not end: **the town duel** in `rc5-d` and `rc5c-d` (it ended in `rc5b-d`), and duel 0 in `rc5b-d`. Duel 0: the bench's swinger reached one blow every ~31 s (the passing duels ~10 s), and the joiner, who started at 35 health, took three hits of 10.5 and was not floored before the bench yielded at 150 s — the bench's pace. **The town duel is the game's lock on the joiner's game**: in `rc5c-d` the joiner's game logged "Unlocking from opponent due to obstacles" 8 times (the host's game never), each time about 3 s after the mod's lock; the duel spot was a guard's place by the wall, chosen by the bench; in `rc5-d` the mod locked the opponent before the joiner's late-drawn sword was out, the game ended combat "no weapon or no enemy", and the mod's watch, reading its own lock, never locked again — **a fault of the mod's duel lock** (it believes its own record instead of the game's). Found too late in the run to change the build: a fix means a new build and every re-check again (section 0). In KNOWN-ISSUES with what the players should do |
+| one scoreboard run against Phase 0's control | `rc5-on-1` vs `c0-on-2` | **PASS 12 of 12**, as the control. The smith's scene: no fight on either player in either run. The tavern: 13 guests (control 12), the same wait (39 s). The village differs: the bench ended fights near the host in 61 of 228 checks and near the joiner in 21 of 204 (control 0 and 0). Read in the host's log: the bench's host save carries the sword drawn (in the control too); this time a Trosky guard walked past and gave the game's own drawn-weapon warnings three times, then drew — the game's crime reaction to a drawn sword. In the control only a woman nearby said she felt threatened |
+
+The first queue's two Trosky runs (`p5-trosky_j`, `p5-trosky_h`) are void: the bench's queue started the agents without the test
+setting its staging needs, so Ptacek never went to the stables and the talk was never offered. They were run again with it
+(`p5c-…`, above).
+
+**The soak** (`tools/perf/soak.py`, the full release path's gate: 10 minutes on the host's game, a crowd and from minute 3 fights
+beside the player, the frame rate and the engine's stat stack each ~10 s), with the joiner joined, on the final code. Four tries;
+the fourth is the one counted:
+
+| try | what happened | counted? |
+|---|---|---|
+| `soak-p5` | the half with the mod ran two games on this PC, the half without it one; a Trosky guard, called by the soak's fights, killed the host (the bench save's sword drawn), then the joiner (the host's game gave him the joiner's figure next: in KNOWN-ISSUES, "a town guard"); the last 2 minutes ran at the respawn place | no: not a pair |
+| `soak-p5m` | two games in both halves, the host's sword put away first; the joiner's game at the game's full quality (the bench never set its low settings through the console) reached 18.4 GB, and the rig's own guard stopped both games at 7.6 min (free RAM under 500 MB); the half without the mod loaded nothing on the joiner's side | no |
+| `soak-p5n` | two games in both halves at the same place, the joiner at low settings through the console in both, the host's sword put away in both | **yes** |
+
+`soak-p5n`, as measured:
+
+| | with the mod (host and joiner joined) | without the mod (both games, the same save) |
+|---|---|---|
+| crashes | 0 | 0 |
+| frame rate, first 2 minutes | 85.1 | 114.0 |
+| frame rate, last 2 minutes | 85.1 (flat, 74–89 the whole run) | 68.1 (fell from 115 to 68 at 6.6 min, by itself; its logs were overwritten by the next run, cause not read) |
+| stat stack / FAULT lines | 0 in every row / 0 | — |
+| memory, host's game (working set) | 7.3 GB → 6.0 GB (trimmed by Windows: free RAM under 1 GB) | 7.5 → 7.7 GB (private 11.1 → 11.5 GB) |
+| memory, joiner's game (working set) | 6.7 → 19.2 GB (grew during the fights, then flat from 9.4 min) | 8.5 → 8.5 GB (private 12.0 → 12.0 GB) |
+| queue lag (`MP-W207-Q`, 593 samples each) | host: mean 0.8 ms, worst 0.50 s; joiner: mean 1.6 ms, worst 0.06 s | — |
+
+**The verdict: FAIL** (`tools/perf/soak-record.json`): the mod's last 2 minutes within 10 % of its first 2 (PASS), the stat stack 0
+and no FAULT line (PASS), but its first 2 minutes 25 % under the game without the mod and its last 2 minutes 25 % above it (the game
+without the mod fell by itself), and too few rows (32 against 57: the mod's run read its rows more slowly). **The 25 % is not
+explained**: which window was in front was not controlled in either half, and on this bench that alone can halve a game's frame
+rate. **It is not new**: the same half with the mod on Phase 0's control build (`soak-ctlm`, `main`'s code = 0.66.9's) ran at
+75–79 in the first 2 minutes and 66–73 in the fights — 0.67.0 (81–89 / 74–87) is not slower than 0.66.9 under the same conditions.
+
+**The joiner's memory grows in the soak's scene, in 0.66.9 too, more in 0.67.0**: on the control build the joiner's game went
+8.2 → 13.0 GB (working set; private 11.6 → 16.5 GB) and was flat from 7 min; on the final build 6.7 → 19.2 GB (working set) and flat
+from 9.4 min; the game without the mod stayed at 8.5 GB. Not found within the run: what the joiner's game holds after the soak's
+spawned fights. In KNOWN-ISSUES; the next WO's first measure.
+
+By the WO, the soak failed: **the installer is built by the release-candidate path** (section 9).
+
+## 6. The helpers
+
+Sonnet helpers, each briefed with the two absolute rules and "roles only"; none compiled, ran a gate, touched the bench, a game or a
+save, committed or pushed. Their notes are in the WO's notes; every line of helper code was read before it was kept, and every reading
+used here was checked against the game's data or code first.
+
+| helper | piece | used |
+|---|---|---|
+| H1 | the census of the road (section 2.0) | yes: the bench's checklist |
+| H2 | the duel code map (claim, verdict, reach, clinch) | yes: Phase 1's causes |
+| H3 | the dice map and tables | yes: 3.A's cause (the table's requests of a frozen copy) |
+| H4 | the duel bench scenarios (`scen232.py`) | yes, read and fixed in place (the pair's places read beside the fighting) |
+| H5 | WO-231's leftovers: staging, DARK's frame reader | yes: the healer staging (4.1), DARK's numbers (4.6) |
+| H6 | the idle clinch end (code and tests) | yes, read in full and merged |
+| H7 | the road walker (`p232road.py`) | yes, the step checks of Phase 2 |
+| H9, H12 | the dice keys and reading a throw | leads only (3.B, cut) |
+| H10 | the dice dialogue tree to the game's start | yes: 3.A's second fault (a quest talk into the game's own dice dialogue) |
+| H11 | the road document's first draft | yes, rewritten from the bench's results |
+| H13 | a tavern table with a seated player and his hours | **wrong**: the named player stood at his counter; the bench found Zelejov's inn itself |
+| H14 | the terms page for dice between the players | not used (3.B cut) |
+| H15, H17 | the game's dice seats and its dice model (static reading) | leads for the next order (3.B cut) |
+| H16 | the codex rewards | used for 4.5b, then cut |
+
+## 7. The thread and lock audit [code]
+
+Every native change of this order, read for the thread it runs on and the locks it takes:
+- **The engine's own wind-up for a duel figure, the perfect-block verdict, the riposte read and send** (`wo166`, `wo226_duel`,
+  `wo187::player_riposte_row`): the DLL's per-frame tick and the agent's ops, both on the engine's main thread. The riposte read
+  uses the guarded reads (no engine lock under the fault guard); its one cache of a class pointer is main-thread only.
+- **The duel claim at once** (`hits`): the existing hit watch on the main thread; new counters atomic.
+- **The duel's reach and the loser's half** (`wo165`, `wo197`): agent ops on the main thread (`reg_op`), as the code they extend; the
+  half's engine calls (target, row) are the same calls the pair op already makes there.
+- **The dice order** (`talk_hold`): the order op on the main thread, with the held-NPC map it shares with the existing op; the
+  engine's schedule gate, which can run on the engine's worker threads, reads only a fixed array of atomics (no map, no lock).
+- **The quest step "if from"** (`wo137`): the existing apply path, one more compare on the main thread.
+- **The clinch's pause at once** (`wo224`): the existing end of a local clinch on the main thread.
+- **The siege's null target** (`w232nt`): one byte of a jump, located by its neighbouring bytes and left alone if they differ;
+  written once at install and on the switch's change, a single-byte store a running thread reads whole either way, no lock.
+- **The agent and the Lua** (dice order and hold, the HUD's reads, the step's leftover, the clock): the agent's new waits run on
+  their own tasks with interlocked counters; the Lua runs on the engine's main thread as before.
+
+## 8. README status for 0.67.0 (for the maintainer to paste)
+
+`README.md` is the maintainer's and was not touched. The block below is WO-231's (section 12 of its findings) with this order's
+changes; it replaces the README's release badge line, its "Where it's at" table and the "As of" line, and keeps the Known Issues
+link.
+
+The badge (line 11 of the README), once the installer of section 9 is given out:
+
+```html
+<a href="https://github.com/DeepFriedDepp/KingdomCome-Together/releases/latest"><img alt="Latest release" src="https://img.shields.io/badge/latest%20release-v0.67.0-8a3324?style=flat-square"></a>
+```
+
+The table and the two lines under it:
+
+```markdown
+| Works well | Works, but rough | Not yet |
+|---|---|---|
+| Joining a friend's world with your own character, or a new one | Joining each other's conversations: you listen in, vote on answers and see your partner's picture — camera, blur, who stands where; faces and lips are your own game's | Playing far apart (you are kept within about 650 m) |
+| Seeing each other: walking, riding, clothes, weapons | Walking villagers walk on their own feet on the partner's screen, but not always in the same place | Shared chests and shop stock (each player has their own) |
+| Villagers sit, eat and sleep on the same seat or bed on both screens | Duels between the two of you: every blow judged at once, with the game's perfect block and riposte; a fist duel is still one grab after another | Road encounters matching on both screens |
+| Villagers at work hold their tools on both screens: the smith's hammer, the cook's spoon, the weaver's basket | A few works still show with empty hands (a spinner, a scribe, a meal with a spoon), and the smith's tool can lag behind | Stolen marks on shared items |
+| Fighting the same enemies: hits, flinches, knockdowns and deaths show for both | An enemy the joiner beats goes down wounded and needs the game's finishing blow, which takes a few seconds to show | The regular (non-Modding-Tools) game |
+| Enemies notice and fight both players | Grabs in fights: both of you are held and see it; the strike out of a grab is a plain one for the joiner | Dice against each other at the game's tables (not built) |
+| Shared quests: either of you can move a quest forward, a conversation one of you opens is open for the other, and a story place either of you walks into counts for both | Enemy combos play as the same chain on both screens; a finisher is sometimes a plain blow, and some blows on the joiner are still the host's call | Stretches where the host walks and fights as another character (the joiner sees their cutscenes and conversations only) |
+| Looting bodies and dropping items for each other | Story scenes and story conversations play for both, whoever starts them: the other player is brought along and listens from the first line; a black screen of a few seconds can be left at a scene's seams | |
+| Sleeping together, one shared clock | Your partner at a craft: the alchemy bench and the anvil show, and your partner's half of a dance; reading and a few others do not | |
+| Dice against the game's people, for either of you | The story from the report to Bergov to the siege plays for both; the joiner's game can close at the siege's start | |
+| Crime: the host's guards judge both of you | The joiner's game can close now and then | |
+| A horse for each player; trading as the partner | Bows and crossbows: the shot shows, the draw and aim don't | |
+| Every build says whether it is official | Carts follow about a metre off; lip sync and voice chat are unpolished | |
+
+<sub>As of release 0.67.0.</sub>
+
+The full, current list lives in **[Known issues](docs/KNOWN-ISSUES.md)**. What changed in each build is on the
+**[releases page](https://github.com/DeepFriedDepp/KingdomCome-Together/releases)**.
+```
+
+## 9. The installer [bench]
+
+INSTALLER
