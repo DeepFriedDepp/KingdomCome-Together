@@ -8117,7 +8117,8 @@ function KCD2MP_W137TalkTick()
             elseif now >= t.endAt then
                 finish[#finish + 1] = { name, t.endWhy or "dialog-ended" }
             end
-        elseif t.minigame and ((not w.mgOn and now - (t.minigameSince or now) > 8.0) or now - (t.minigameSince or now) > w.minigameMaxS) then
+        elseif t.minigame and ((not w.mgOn and now - (t.minigameSince or now) > ((W232 and W232.diceHold and (W232.diceHold[name] or 0) > now) and 45.0 or 8.0))
+                or now - (t.minigameSince or now) > w.minigameMaxS) then   -- WO-232 3.A: under the host's dice order the table's own start takes ~20 s
             finish[#finish + 1] = { name, w.mgOn and "minigame-max-time" or "minigame-over" }
         end
     end
@@ -38853,11 +38854,13 @@ do
         w232_duel_weapon = "duels: your partner's weapon is read again before his blow is judged (a sword is never judged as a fist)",
         w232_duel_clinch_idle = "duels: a clinch neither of you acts in for 4 seconds is broken for both",
         w232_duel_half = "duels: when you win a clinch, your partner's figure on your screen plays the game's own loser's move",
+        w232_dice_npc = "dice as the joiner against an NPC: the table opens for you, and the NPC in the host's world pays or takes the stake",
         w232_quest_step = "the story: a step the host's quest makes is not made twice on the joiner's game when his own game made it already",
         w232_scene_tail = "the story: a story conversation the host starts does not wait for the end of a scene whose picture has ended on the joiner's game",
         w232_follow_wait = "the story: after any scene that moved the host (a fade too), the joiner waits up to 8 seconds for the host's new place before he is left behind",
         w232_talk_near = "the story: a story conversation starts at once when the partner is free and within 12 m; he joins it as a listener",
         w232_clock_stands = "the clock: while the host's game holds its clock (a story moment, a talk), the joiner's clock stands with it at the same time",
+        w232_null_target = "the battles: a fighter whose chosen opponent has no fighting body on this game goes on without one instead of closing the game",
         w232_video_own = "the story's videos: a video the joiner's own story is already playing is his copy, however early it started; no second copy is played over it",
     }
     function KCD2MP_W232On(name)
@@ -38898,6 +38901,40 @@ do
         mp_log("W232-STATUS " .. table.concat(parts, " ") .. " (the agent's numbers follow in its log: MP-W232-STATS)")
         KCD2MP_EmitEvent("w232_status", "")
         return true
+    end
+    -- 3.A: the host's dice order for this copy -- the talk's minigame hold waits up to 45 s (not 8) for the table's own start
+    -- (the table, the NPC and the player meet at the table's Synchronize, each waiting up to 20 s); off with the game's end
+    W232.diceHold = W232.diceHold or {}
+    function KCD2MP_W232DiceHold(npc, on)
+        W232.diceHold[tostring(npc)] = on and (os.clock() + 45.0) or nil
+        mp_log("W232-DICE " .. tostring(npc) .. (on and ": the talk's minigame hold waits for the table's own start (45 s)" or ": the dice hold ends"))
+        return true
+    end
+    -- 3.A (w232_dice_npc): this player's purse for the agent (wo124 ask), before and after his game at an NPC's table
+    function KCD2MP_W232DiceMoney(tok)
+        local m = -1
+        pcall(function() m = player.inventory:GetMoney() or -1 end)
+        KCD2MP_EmitEvent("wo124_reply", tostring(tok) .. " " .. string.format("%.2f", tonumber(m) or -1))
+        return true
+    end
+    -- 3.A, the host: the joiner's game at this world's NPC is over; the NPC pays (delta > 0: the joiner won) or takes the stake.
+    -- The game's own purse calls (RemoveMoney; ItemUtils.AddMoneyToInventory as the dice table's own end does for a player).
+    function KCD2MP_W232DiceSettle(npc, delta)
+        local e = System.GetEntityByName(tostring(npc))
+        delta = tonumber(delta) or 0
+        if not e or not e.inventory then mp_log("W232-DICE host: the stake of " .. tostring(npc) .. " not settled -- no such NPC in this world"); return false end
+        local before, after = -1, -1
+        pcall(function() before = e.inventory:GetMoney() or -1 end)
+        local ok, err
+        -- dkb9: ItemUtils.AddMoneyToInventory fails on an NPC here ("attempt to call field 'CreateItem' (a nil value)"); money is the
+        -- stackable item 5ef63059-..., counted in tenths of a groschen, and the inventory's own CreateItem adds it
+        if delta > 0 then ok, err = pcall(function() e.inventory:RemoveMoney(delta) end)
+        else ok, err = pcall(function() e.inventory:CreateItem("5ef63059-322e-4e1b-abe8-926e100c770e", 1, math.floor(-delta * 10 + 0.5)) end) end
+        pcall(function() after = e.inventory:GetMoney() or -1 end)
+        if ok and math.abs((after - before) + delta) > 0.05 then ok, err = false, "the purse did not move by the stake" end
+        mp_log(string.format("W232-DICE host: the stake settled on %s: it %s %.2f groschen (purse %.2f -> %.2f) ok=%s%s", tostring(npc),
+            delta > 0 and "pays" or "takes", math.abs(delta), tonumber(before) or -1, tonumber(after) or -1, tostring(ok), ok and "" or (" err=" .. tostring(err))))
+        return ok
     end
     System.AddCCommand("mp_w232_status", "KCD2MP_W232Status()", "WO-232: every WO-232 switch and the agent's numbers")
     for k in pairs(W232.HELP) do

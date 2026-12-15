@@ -333,6 +333,9 @@ public partial class GameBridge
             if (!W137JoinerSession) { Wo137Veto("host-frame-not-joiner"); return; }
             switch (m.Kind)
             {
+                case W232DiceRules.Kind:   // WO-232 3.A: the host's dice order (or its refusal)
+                    Wo232DiceOnHost(m.Text);
+                    return;
                 case Protocol.QuestHostChange when Wo137Rules.TryParseChangeText(m.Text, out var c):
                     if (Wo137Rules.IsDlc(c.Path) || c.QuestLen <= 0) { Wo137Veto("host-change-refused"); return; }
                     if (!Wo137Rules.KeepHostChange(_joinedWorld, _jj?.Phase)) { Wo137Veto("host-change-not-in-host-world"); return; }
@@ -402,6 +405,9 @@ public partial class GameBridge
             {
                 case Protocol.QuestAskOutPortReplay:   // WO-200 I.2: the joiner's conversation's out-port, run on this world's own node
                     Wo200OnReplayAsk(src, m.Tok, m.Text);
+                    return;
+                case W232DiceRules.Kind:   // WO-232 3.A: the joiner's game of dice against this world's NPC (the ask, the result)
+                    Wo232DiceOnAsk(src, m.Text);
                     return;
                 case Wo231EntryRules.AskKind:   // WO-231 Phase 2: the joiner walked into (or out of) a story place
                     Wo231OnEntryAsk(src, m.Text);

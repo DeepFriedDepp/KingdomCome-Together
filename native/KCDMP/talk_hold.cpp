@@ -13,6 +13,7 @@
 #include "npc_drive.h"
 #include "engine.h"
 #include "respawn_actions.h"
+#include "wo228.h"
 
 #include <atomic>
 #include <cctype>
@@ -25,7 +26,7 @@ namespace kcdmp::talkhold {
 
 namespace {
 
-struct Held { double until = 0; double since = 0; uint32_t eid = 0; uint64_t wuid = 0; };
+struct Held { double until = 0; double since = 0; uint32_t eid = 0; uint64_t wuid = 0; bool dice = false; };
 // the held copies' ids for the request gate (any thread): a few slots, written on the main thread
 constexpr int kSlots = 8;
 std::atomic<uint64_t> g_heldWuid[kSlots]{};
@@ -34,6 +35,21 @@ std::atomic<uint32_t> c_refusedReq{0};
 void slot_add(uint64_t w) {
     if (!w) return;
     for (auto& s : g_heldWuid) { uint64_t z = 0; if (s.compare_exchange_strong(z, w)) { g_heldN.fetch_add(1); return; } }
+}
+// WO-232 3.A: the copies under the host's dice order (a subset of the held ones), written on the main thread
+std::atomic<uint64_t> g_diceWuid[kSlots]{};
+std::atomic<uint32_t> c_diceSet{0}, c_diceEnded{0}, c_diceLet{0};
+void dice_add(uint64_t w) {
+    if (!w) return;
+    for (auto& s : g_diceWuid) { uint64_t z = 0; if (s.compare_exchange_strong(z, w)) return; }
+}
+void dice_remove(uint64_t w) {
+    if (!w) return;
+    for (auto& s : g_diceWuid) { uint64_t x = w; if (s.compare_exchange_strong(x, 0)) return; }
+}
+bool dice_ordered(uint64_t w) {
+    for (const auto& s : g_diceWuid) if (s.load(std::memory_order_relaxed) == w) return true;
+    return false;
 }
 void slot_remove(uint64_t w) {
     if (!w) return;
@@ -55,6 +71,8 @@ std::string lower(const char* s) {
 void drop(std::unordered_map<std::string, Held>::iterator it, const char* why, double now) {
     logf("WO221-TALK npc=%s released after %.1f s (%s) -- the mod's lanes ask of it again", it->first.c_str(), now - it->second.since, why);
     if (it->second.eid) g_byEid.erase(it->second.eid);
+    if (it->second.dice) { dice_remove(it->second.wuid); c_diceEnded.fetch_add(1, std::memory_order_relaxed);
+        logf("W232-DICE npc=%s: the host's dice order ends with its conversation's word -- its own schedule is refused again", it->first.c_str()); }
     slot_remove(it->second.wuid);
     g_byName.erase(it);
 }
@@ -106,7 +124,35 @@ int status(char* out, int n) {
                          kLaneNames[1], c_lane[1].load(), kLaneNames[2], c_lane[2].load(), kLaneNames[3], c_lane[3].load(), kLaneNames[4], c_lane[4].load());
 }
 
+uint8_t dice_op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t* outLen) {
+    *outLen = 0;
+    // body[0] is the op itself (wo203::handle passes the whole request, as op() above reads it): [op][on][nl][name]
+    bool on = false;
+    char name[64]{};
+    if (cap < 1 || opc != kOpDiceOrder || !dice_body(body, len, &on, name)) return wo163::kRBadRequest;
+    auto answer = [&](uint8_t code) { out[0] = code; *outLen = 1; return wo163::kROk; };
+    const auto it = g_byName.find(lower(name));
+    if (it == g_byName.end()) return answer(kNotHeld);
+    if (!on) {
+        if (it->second.dice) { it->second.dice = false; dice_remove(it->second.wuid); c_diceEnded.fetch_add(1, std::memory_order_relaxed);
+            logf("W232-DICE npc=%s: the host's dice order ended (the game at the table is over) -- its own schedule is refused again", name); }
+        return answer(kDiceEnded);
+    }
+    if (!wo228::on(wo228::kBitW232DiceNpc) || !wo221::on(wo221::kBitTalkHold)) return answer(kOff);
+    if (!it->second.dice) {
+        it->second.dice = true; dice_add(it->second.wuid); c_diceSet.fetch_add(1, std::memory_order_relaxed);
+        logf("W232-DICE npc=%s (id %u): the host's dice order -- the table's own requests go through for this copy; every other request of "
+             "its own schedule is still refused", name, it->second.eid);
+    }
+    return answer(kDiceSet);
+}
+
+int dice_status(char* out, int n) {
+    return std::snprintf(out, static_cast<size_t>(n), "dice_orders_set=%u ended=%u table_requests_let_through=%u", c_diceSet.load(), c_diceEnded.load(), c_diceLet.load());
+}
+
 const bool kReg = wo203::reg_op(kOpTalk, &op) && wo221::add_status("talk_hold", &status);
+const bool kRegDice = wo203::reg_op(kOpDiceOrder, &dice_op) && wo221::add_status("w232_dice_order", &dice_status);
 
 } // namespace
 
@@ -117,6 +163,11 @@ bool refuses_request(uint64_t npcWuid, const char* requester) {
     bool held = false;
     for (const auto& s : g_heldWuid) if (s.load(std::memory_order_relaxed) == npcWuid) { held = true; break; }
     if (!held || !std::strstr(requester, "(Base-SUBB)")) return false;
+    if (dice_ordered(npcWuid) && dice_table_request(requester)) {   // WO-232 3.A: the host's dice order -- the table's tree carries it out
+        const uint32_t k = c_diceLet.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (k <= 20 || k % 200 == 0) logf("W232-DICE the table's own request of a copy under the host's dice order goes through (%.150s) [n=%u]", requester, k);
+        return false;
+    }
     const uint32_t k = c_refusedReq.fetch_add(1, std::memory_order_relaxed) + 1;
     if (k <= 40 || k % 200 == 0)
         logf("WO221-TALK a held copy's own schedule asked for a state change (%.150s) -- refused the engine's own way (-1: busy); its dialogue's "

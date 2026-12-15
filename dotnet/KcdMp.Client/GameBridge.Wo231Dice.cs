@@ -16,6 +16,7 @@ public partial class GameBridge
         Interlocked.Increment(ref _w231DiceNotSent);
         if (_w231DiceLogged.TryAdd(closure, 1))   // once per conversation
             Console.WriteLine($"W231-DICE joiner: {path} :: {port} -- a minigame this player starts is his own: not sent to the host's world");
+        Wo232DiceStart(port);   // WO-232 3.A: the host's dice order for the copy at the table
     }
 
     private void Wo231DiceRefused(uint closure, string path, string port)

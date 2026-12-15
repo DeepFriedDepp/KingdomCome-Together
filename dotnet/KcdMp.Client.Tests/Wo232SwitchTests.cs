@@ -12,16 +12,16 @@ public class Wo232SwitchTests
 
     [Fact] public void Native_bits_follow_the_switches()
     {
-        Assert.Equal(W232Switch.NativeDuelFast | W232Switch.NativeDuelReach | W232Switch.NativeDuelWeapon | W232Switch.NativeDuelClinchGap |
-                     W232Switch.NativeDuelHalf, W232Switch.NativeBits(_ => true));
+        Assert.Equal(W232Switch.NativeDuelFast | W232Switch.NativeDuelReach | W232Switch.NativeDuelWeapon | W232Switch.NativeDuelClinchGap | W232Switch.NativeNullTarget |
+                     W232Switch.NativeDuelHalf | W232Switch.NativeDiceNpc, W232Switch.NativeBits(_ => true));
         Assert.Equal(0u, W232Switch.NativeBits(_ => false));
         Assert.Equal(W232Switch.NativeDuelReach, W232Switch.NativeBits(n => n == "w232_duel_reach"));
     }
 
-    [Fact] public void Native_bits_are_22_to_26() =>
-        Assert.Equal(new uint[] { 1u << 22, 1u << 23, 1u << 24, 1u << 25, 1u << 26 },
+    [Fact] public void Native_bits_are_22_to_27() =>
+        Assert.Equal(new uint[] { 1u << 22, 1u << 23, 1u << 24, 1u << 25, 1u << 26, 1u << 27 },
                      new[] { W232Switch.NativeDuelFast, W232Switch.NativeDuelReach, W232Switch.NativeDuelWeapon, W232Switch.NativeDuelClinchGap,
-                             W232Switch.NativeDuelHalf });
+                             W232Switch.NativeDuelHalf, W232Switch.NativeDiceNpc });
 
     [Fact] public void Quest_step_is_not_replayed_on_a_copy_already_there()
     {
@@ -100,5 +100,7 @@ public class Wo232SwitchTests
         Assert.False(W232Switch.StandSet(-12));
         Assert.Contains("w232_clock_stands", W232Switch.Names);
         Assert.Contains("w232_video_own", W232Switch.Names);
+        Assert.Contains("w232_null_target", W232Switch.Names);
+        Assert.Equal(1u << 28, W232Switch.NativeNullTarget);
     }
 }

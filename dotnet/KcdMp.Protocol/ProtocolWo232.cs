@@ -16,14 +16,17 @@ public static class W232Switch
     /// attacker's own engine saw land (the two screens differ by the link). w232_duel_weapon -- the partner's figure's weapon is read
     /// again by its engine before it judges a duel blow (a stale weapon slot judges a sword as a fist). w232_duel_clinch_idle -- a
     /// clinch neither player acts in for 4 s is broken for both (the host decides). w232_duel_half -- the winner's clinch strike: the
-    /// partner's figure on the winner's screen plays the loser's half, the game's own row (WO-197 did it for copies).</summary>
+    /// partner's figure on the winner's screen plays the loser's half, the game's own row (WO-197 did it for copies). w232_dice_npc -- the
+    /// joiner's game of dice against an NPC: the host gives a dice order for the copy at the table; its table requests go through.</summary>
     public static readonly string[] Names = ["w232_duel_fast", "w232_duel_reach", "w232_duel_weapon", "w232_duel_clinch_idle", "w232_duel_half",
-        "w232_quest_step", "w232_scene_tail", "w232_follow_wait", "w232_talk_near",
-        "w232_clock_stands", "w232_video_own"];
+        "w232_dice_npc", "w232_quest_step", "w232_scene_tail", "w232_follow_wait", "w232_talk_near",
+        "w232_clock_stands", "w232_video_own", "w232_null_target"];
 
-    /// <summary>The DLL's bits: they ride in WO-228's native word (wo228.h kBitW232*), bits 22-26.</summary>
+    /// <summary>The DLL's bits: they ride in WO-228's native word (wo228.h kBitW232*), bits 22-27.</summary>
     public const uint NativeDuelFast = 1u << 22, NativeDuelReach = 1u << 23, NativeDuelWeapon = 1u << 24, NativeDuelClinchGap = 1u << 25,
-        NativeDuelHalf = 1u << 26;
+        NativeDuelHalf = 1u << 26, NativeDiceNpc = 1u << 27;
+    /// <summary>w232_null_target: the battle's guard (w232nt.cpp): a fighter's target with no combat actor goes on as no target.</summary>
+    public const uint NativeNullTarget = 1u << 28;
 
     public static readonly HashSet<string> DefaultOff = [];
 
@@ -103,5 +106,6 @@ public static class W232Switch
 
     public static uint NativeBits(Func<string, bool> on) =>
         (on("w232_duel_fast") ? NativeDuelFast : 0) | (on("w232_duel_reach") ? NativeDuelReach : 0) | (on("w232_duel_weapon") ? NativeDuelWeapon : 0) |
-        (on("w232_duel_clinch_idle") ? NativeDuelClinchGap : 0) | (on("w232_duel_half") ? NativeDuelHalf : 0);
+        (on("w232_duel_clinch_idle") ? NativeDuelClinchGap : 0) | (on("w232_duel_half") ? NativeDuelHalf : 0) | (on("w232_null_target") ? NativeNullTarget : 0) |
+        (on("w232_dice_npc") ? NativeDiceNpc : 0);
 }

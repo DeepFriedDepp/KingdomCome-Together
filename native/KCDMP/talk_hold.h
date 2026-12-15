@@ -17,6 +17,7 @@
 //
 // Pipe op (the WO-163 family, registered through wo203.h; numbers 190..199 are WO-221's):
 //   194 Talk [on:1][name len:1][name] -> [code:1]   (1 held, 2 released, 3 not held, 4 off)
+#include <cstddef>
 #include <cstdint>
 
 namespace kcdmp::talkhold {
@@ -37,6 +38,38 @@ enum class Lane { Owner, Rows, Seat, Brain, Order, Count };
 // sub-brains -- the one that answers the dialogue among them -- ask as before.
 bool any_held();
 bool refuses_request(uint64_t npcWuid, const char* requester);
+
+// WO-232 3.A (w232_dice_npc; wo228 bit 27): the host's dice order. The joiner's talk with a copy ends into the game's dice table; the
+// table's own behaviour tree (so_diceTable_new.xml: use_challenger, dice_interrupt_playDiceMinigame) asks as the copy's scheduler and
+// was refused by the word above -- the table never opened (0.66.6 field, 7,200 refusals). With the host's order for that copy, the
+// table's requests go through and every other request of its own schedule is still refused; the order ends with the talk's word.
+//   op 233 DiceOrder [on:1][name len:1][name] -> [code:1]   (5 set, 6 ended, 3 not held, 4 off)
+constexpr uint8_t kOpDiceOrder = 233;
+constexpr uint8_t kDiceSet = 5, kDiceEnded = 6;
+// a request of the dice table's own tree (case does not matter): the template's file or one of its dice_* behaviours
+inline bool dice_table_request(const char* requester) {
+    if (!requester) return false;
+    auto has = [&](const char* needle) {
+        for (const char* h = requester; *h; ++h) {
+            const char* a = h; const char* b = needle;
+            while (*a && *b && ((*a >= 'A' && *a <= 'Z') ? *a + 32 : *a) == *b) { ++a; ++b; }
+            if (!*b) return true;
+        }
+        return false;
+    };
+    return has("so_dicetable") || has("(bt)dice_");
+}
+
+// op 233's request as wo203::handle passes it: [op][on][name length][name]. False if it is not that shape (a bad request).
+inline bool dice_body(const uint8_t* body, size_t len, bool* on, char (&name)[64]) {
+    if (!body || len < 4) return false;
+    const uint8_t nl = body[2];
+    if (nl == 0 || nl > 63 || static_cast<size_t>(3) + nl != len) return false;
+    for (uint8_t i = 0; i < nl; ++i) name[i] = static_cast<char>(body[3 + i]);
+    name[nl] = 0;
+    *on = body[1] != 0;
+    return true;
+}
 
 // main thread: is this copy in a conversation now (and the switch on)? `lane` counts who stood down.
 bool holds(uint32_t eid, Lane lane);

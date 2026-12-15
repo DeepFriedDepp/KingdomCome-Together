@@ -147,6 +147,7 @@ public partial class GameBridge
             bool mgWas = _w141Mine.Minigame != ActivityState.NoMinigame, mgNow = r.A.Minigame != ActivityState.NoMinigame;
             _w141Mine = r.A;
             if (mgWas != mgNow) _ = ExecLuaAsync($"if KCD2MP_W137Minigame then KCD2MP_W137Minigame({(mgNow ? "true" : "false")}) end");   // WO-144 3.2
+            if (mgWas != mgNow) Wo232DiceMinigame(mgNow);   // WO-232 3.A: a game under the host's dice order is over -> the stake
             var sent = Wo228Rules.SeatInStretch(W228On("w228_keep_henry"), !host && _w228Stretch, r.A);
             var mine = new List<ActivityRow> { new(_myGhostId, "", sent) };
             Console.WriteLine($"MP-W141 this player: {r.A}");

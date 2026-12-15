@@ -11,7 +11,8 @@ This file grows phase by phase; the version line and the closing sections come w
 
 Every WO-232 mechanism is **on** by default, each with a console switch; `mp_w232_status` lists them:
 `mp_w232_duel_fast`, `mp_w232_duel_reach`, `mp_w232_duel_weapon`, `mp_w232_duel_clinch_idle`, `mp_w232_duel_half`,
-`mp_w232_quest_step`, `mp_w232_scene_tail`, `mp_w232_follow_wait`, `mp_w232_talk_near`, `mp_w232_clock_stands`.
+`mp_w232_quest_step`, `mp_w232_scene_tail`, `mp_w232_follow_wait`, `mp_w232_talk_near`, `mp_w232_clock_stands`,
+`mp_w232_video_own`, `mp_w232_null_target`.
 
 ## 0. The schedule as it went
 
@@ -152,5 +153,64 @@ Runs `p2-m11_hc` (the host leads) and `p2-m11_jc` (the joiner leads), build `p1p
 | the hospital brawl after Klara's talk, the host leading: the joiner's copy of the quest called the brawl over 34 s before the host's game did (one checkpoint put it back, then the host's steps followed) | the copy's own logic, with nobody of its game in the brawl | written down; nothing shown on the joiner's screen |
 | the same brawl, the joiner leading Klara's talk: the brawl ran on the host's game against the host's own character (two minutes; the bench's host stood and lost), while on the joiner's game it ended at once; every checkpoint put the joiner's quest back until the host's brawl ended | the quest's brawl is with "the player", and the host's game runs the quest | Known Issue (a fight the joiner should have needs the duel exception's path; past this run's two-hour rule): the host starts Klara's talk |
 | the host's game closed once at the battle's start trigger (`p2-m11_hc`, 11:36): the game's own Lua "attempt to concatenate a nil value", fatal, on an AI thread, while the battle's ground was switched in | not found: the game's own Lua, on a thread that is not the main one; no frame of the mod in the stack | the same trigger in three more runs (`p2-m11_jc`, `p2-m11_hq`, `p2-m11_hr`): no crash of the host's game; the report kept |
-| the joiner's game closed at the battle's start in all three runs that reached it (`p2-m11_jc`, `p2-m11_hq`, `p2-m11_hr`; one stack, `CombatModule.dll+0xcedb1`, the main thread) | the battle's soldiers are frozen as copies at once on the joiner's game; for 27 of them the engine could not set up their combat actor there (none on the host's game); a defender's copy chose one of them as its target by itself (on the host's game the same defender fought another), and the game's own code takes a branch on such a target that uses the missing actor (`CombatModule.dll+0xde655`) | the next push (the siege's) |
+| the joiner's game closed at the battle's start in all three runs that reached it (`p2-m11_jc`, `p2-m11_hq`, `p2-m11_hr`; one stack, `CombatModule.dll+0xcedb1`, the main thread) | the battle's soldiers are frozen as copies at once on the joiner's game; for 27 of them the engine could not set up their combat actor there (none on the host's game); a defender's copy chose one of them as its target by itself (on the host's game the same defender fought another), and the game's own code takes a branch on such a target that uses the missing actor (`CombatModule.dll+0xde655`) | `w232_null_target` (`w232nt.cpp`): the game's own branch for "no target", one byte of that jump, the bytes around it checked first (another build is left alone); see 2.5 |
+
+### 2.5 The siege (M11, the battle) [bench] [code]
+
+Runs `p2-siege1` and `p2-siege2`, build `p1s` (`w232_null_target` on), the save before the battle (`permanent412`), the bench's two
+players standing in the fortress and fighting nobody; measured over the battle.
+
+| | `p2-siege1` | `p2-siege2` |
+|---|---|---|
+| played to its end | **yes**: the gate broken, the attackers inside killed (8 → 0), the fortress's objective done; the god-finger scene played and ended on both games (host 13:57:01.3, joiner 13:57:01.4), 13 minutes after the battle began | **no**: the joiner's game closed 10 s after the battle began (below) |
+| the same outcome on both games | yes (every quest State of the battle the same; the deaths the same at every 30 s compare, none on one game only) | — |
+| frame rate (host / joiner) | 29–30 / 30 | 29 / 30 until the crash |
+| the joiner's queue (`MP-W207-Q`, the worst of lag, Lua and pipe) | p50 0, p95 0.5 s, p99 6.4 s, max 9.6 s | at most 5.6 s until the crash |
+| allies attacking a player | none on either game; only the attackers chose a player (22 host, 28 joiner) | — |
+| soldiers whose combat actor the joiner's engine could not set up | 34 (the copies parked, `WO215-GHOST`) | 11, nearly all archers and crossbowmen of the ranged groups |
+| a crash | none | the joiner's game: `CombatModule.dll+0x15ab4c`, the main thread, a null read |
+
+**The battle's crash on the joiner, a second place.** The first place (`+0xde655`, 3 of 3 runs before the guard) did not come back in
+either run. In `p2-siege2` the joiner's game closed at another place of the same kind: the aim of a ranged soldier's copy is worked out
+from a part of a combat actor the engine never set up on that game (`+0x15ab38` tests it for null and reads it anyway). The cause is the
+same: battle soldiers whose combat actors the joiner's engine fails to set up (on the host's game none fail). Why they fail on the
+joiner's game only was not found in this run's two hours for this fault; it is in Known Issues. With the guard the joiner's game
+survived the battle's start once in two runs; without it, none of three.
+
+**The leash, falls, people streamed.** The two players stood 1.5–2.2 m apart all through both runs; no fall; the bench measured the
+NPC rows per stats line but not who was on screen, and empty bodies and T-poses were not counted (out of scope for this order).
+
+
+## 3. Phase 3 — dice
+
+### 3.1 The joiner's game against an NPC (`mp_w232_dice_npc`) [field] [bench] [code]
+
+**What was wrong.** In the 0.66.6 field session the joiner talked to a seated dice player, took the dice rows, and no table opened. His
+copy of the NPC was awake for the conversation with its own schedule refused (WO-221 B, 0.65.0), and the table's own behaviour asks
+the copy to sit and play *as that schedule*; the refusal turned it down thousands of times.
+
+**What changed since the earlier work order.** WO-144 (0.42) let a copy keep its brain for the game. WO-221 B, months later, refused
+every request of a copy's schedule during a conversation, and the table's requests are such requests. Now the host decides (AGENTS.md
+rule 4). When the dice dialogue on the joiner's game reaches the game's start, the joiner asks the host for a dice order for that copy.
+The host gives the order only for its own NPC, held for that joiner's conversation; meanwhile the NPC sits at its table in the host's
+world. With the order, the mod lets the table's own requests of the copy through, and every other decision of the copy stays blocked.
+The order ends with the conversation. A second fault came up on the bench and was fixed: when a quest's talk (the Nebakov soldier's)
+goes on into the game's own dice dialogue, that dialogue's game start went unseen, and only a second talk opened the table. The stake:
+the joiner's purse moves by his own game's table, and the host moves the purse of its NPC by the same amount, once.
+
+Runs at `tneb_cverk` (the copy of `save410`). The bench plays with its keys and forces the throws to six 1s.
+
+| run | build | the table after the game's start | the whole game | the stake | the host's screen | the NPC after |
+|---|---|---|---|---|---|---|
+| `dkb9` | `p1t` | the same second | to its end | the joiner lost 5 (6000 → 5995), **the host's NPC not paid**: the money call failed on an NPC | no scene, no fade | free 1 s after |
+| `dkca` | `p1u` | the same second | to its end | the joiner won 5 (6000 → 6005); the host's NPC paid 5 (416.30 → 411.30) | no scene | free; then the joiner's game closed on the **bench's own** dice-forcing call, sent as the game was ending (the mod never makes that call) |
+| `dkcb` | `p1u` | the same second | to its end | the joiner won 5 (6000 → 6005); the host's NPC paid 5 (416.30 → 411.30; both games read 411) | no scene, his HUD up; he sees his partner seated across the soldier | free 1 s after |
+| `dkcc` | `p1u` | the same second | to its end | the joiner won 5 (6000 → 6005); the host's NPC paid 5 (416.30 → 411.30; both games read 411) | no scene | free 1 s after |
+| `dkcd` | `p1u` | the same second | to its end | the joiner won 5 (6000 → 6005); the host's NPC paid 5 (416.30 → 411.30; both games read 411) | no scene | free 1 s after |
+| twin `dkbtw` | `p1t`, switch off | **no table** on either of two talks; the table's requests of the copy refused | — | no money moved | no scene | — |
+
+**The host's own game against an NPC** (`dkch2`, `p1u`): as before. The host took "without a badge" and the beggar's game: the table
+opened, the game was played to its end, he lost 3 (6471 → 6468) and the NPC took it in his world (416 → 419); the joiner's screen
+showed nothing of it. (The first try, `dkch`, chose "with a badge"; the host's Henry has none, and the game's own dialogue asks
+"do you have such a badge?" and goes back to the choice, again and again. That was the bench's choice, not the mod's.)
 

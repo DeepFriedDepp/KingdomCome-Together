@@ -7,6 +7,7 @@
 #define NOMINMAX
 #endif
 #include "wo228.h"
+#include "w232nt.h"
 #include "wo200.h"
 #include "wo228_blow.h"
 #include "wo137.h"
@@ -33,7 +34,8 @@ const N kNames[] = {{"w228_scene_close", kBitSceneClose}, {"w228_talk_open", kBi
                     {"w228_blow_guard", kBitBlowGuard}, {"w228_cam", kBitCam}, {"w228_dance", kBitDance},
                     {"w228_ai_window", kBitAiWindow}, {"w228_head_keep", kBitHead}, {"w228_freeze_hold", kBitFreezeHold}, {"w228_tree_quiet", kBitTreeQuiet},
                     {"w228_talk_keep", kBitTalkKeep}, {"w232_duel_fast", kBitW232DuelFast}, {"w232_duel_reach", kBitW232DuelReach},
-                    {"w232_duel_weapon", kBitW232DuelWeapon}, {"w232_duel_clinch_idle", kBitW232DuelClinchGap}, {"w232_duel_half", kBitW232DuelHalf}};
+                    {"w232_duel_weapon", kBitW232DuelWeapon}, {"w232_duel_clinch_idle", kBitW232DuelClinchGap}, {"w232_duel_half", kBitW232DuelHalf}, {"w232_null_target", kBitW232NullTarget},
+                    {"w232_dice_npc", kBitW232DiceNpc}};
 }
 
 uint32_t twin_off_bits(const char* names) {
@@ -228,6 +230,7 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
             switches(t, sizeof t);
             logf("W228-CFG %s (was 0x%X)", t, was);
         }
+        w232nt::apply(on(kBitW232NullTarget));   // WO-232: the agent's word puts the battle's guard in or out
         const uint32_t eff = bits & ~twin_off();
         std::memcpy(out, &eff, 4);
         *outLen = 4;

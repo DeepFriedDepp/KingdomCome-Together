@@ -331,7 +331,10 @@ public partial class GameBridge
         var cap = new W200Capture { Closure = closure, Seq = closure & 0x7FFFFFFF, Path = path, Port = port, AtMs = W200Now() };
         bool own = Wo200IsOwnTalk(path);
         bool send = W137Joiner && W200("s1_replay") && own && Wo137Text.IsPath(path) && Wo137Text.IsPort(port);
-        if (send && W231On("w231_dice_own") && Wo231Rules.IsMinigameStart(path, port)) { send = false; Wo231DiceNotSent(closure, path, port); }   // WO-231 H8
+        // WO-231 H8; WO-232 3.A (dkb6): a quest's dice talk (Nebakov's soldier) goes on into the game's own dice dialogue, whose path is not
+        // the talk's -- not "own", never sent, and its game start went unseen: no dice order, the table refused. With w232_dice_npc the
+        // start is seen in whatever dialogue this joiner's game runs (Wo232DiceStart still asks only for a copy in his conversation)
+        if ((send || (W137Joiner && W232On("w232_dice_npc"))) && W231On("w231_dice_own") && Wo231Rules.IsMinigameStart(path, port)) { send = false; Wo231DiceNotSent(closure, path, port); }
         var g = Wo200Graph();
         if (g is not null)
         {
