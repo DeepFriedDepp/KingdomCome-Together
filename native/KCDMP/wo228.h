@@ -57,11 +57,12 @@ constexpr uint32_t kBitW232DuelFast = 1u << 22;     // a duel blow's claim leave
 constexpr uint32_t kBitW232DuelReach = 1u << 23;    // the defender's reach test keeps a duel blow the attacker's engine saw land (wo165.cpp)
 constexpr uint32_t kBitW232DuelWeapon = 1u << 24;   // the figure's weapon slot is read again by its engine before it judges a duel blow (wo226_duel.cpp)
 constexpr uint32_t kBitW232DuelClinchGap = 1u << 25;   // a clinch the mod ends starts the duel's pause at once (wo224.cpp; the agent's w232_duel_clinch_idle)
+constexpr uint32_t kBitW232DuelCue = 1u << 29;    // a duel's perfect block is the engine's own against the figure's planned swing (wo226_duel.cpp op 5, wo166 engine_pb)
 constexpr uint32_t kBitW232NullTarget = 1u << 28;  // a fighter's target with no combat actor goes on as no target (w232nt.cpp, one byte of CombatModule)
 constexpr uint32_t kBitW232DuelHalf = 1u << 26;    // the winner's clinch strike: the loser's half on the partner's figure here (wo197.cpp pair, victim only)
 constexpr uint32_t kBitW232DiceNpc = 1u << 27;     // the host's dice order: a talking copy's table requests go through (talk_hold.cpp, op 233)
 constexpr uint32_t kBitsDefault = kBitsAll | kBitW230SceneBoth | kBitW230StepThread | kBitW231StoryTalk | kBitW231EntryCounts | kBitW231StepOnce |
-                                  kBitW231DiceOwn | kBitW232NullTarget | kBitW232DuelFast | kBitW232DuelReach | kBitW232DuelWeapon | kBitW232DuelClinchGap | kBitW232DuelHalf | kBitW232DiceNpc;
+                                  kBitW231DiceOwn | kBitW232NullTarget | kBitW232DuelFast | kBitW232DuelReach | kBitW232DuelWeapon | kBitW232DuelClinchGap | kBitW232DuelHalf | kBitW232DiceNpc | kBitW232DuelCue;
 
 uint8_t role();
 bool on(uint32_t bit);     // the agent's word, less the bench twin's (KCDMP_TEST_W228_OFF=<names>|all)

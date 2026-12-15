@@ -37,6 +37,22 @@ public class W232DiceTests
         Assert.NotNull(W232DiceRules.Refusal(true, false));
     }
 
+    [Fact] public void A_town_table_press_is_a_word_of_its_own()
+    {
+        Assert.True(W232DiceRules.TryParse(W232DiceRules.TableText("tzel_rowdy_3"), out string v, out string n, out _));
+        Assert.Equal("table", v); Assert.Equal("tzel_rowdy_3", n);
+        Assert.False(W232DiceRules.TryParse("table|tzel_rowdy_3|x", out _, out _, out _));
+        Assert.Null(W232DiceRules.TableRefusal(true, false));
+        Assert.NotNull(W232DiceRules.TableRefusal(false, false));
+        Assert.NotNull(W232DiceRules.TableRefusal(true, true));
+    }
+
+    [Fact] public void A_game_of_dice_keeps_the_hosts_hold_past_five_minutes()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(5), W232DiceRules.HoldLimit(false));
+        Assert.True(W232DiceRules.HoldLimit(true) >= TimeSpan.FromMinutes(20));
+    }
+
     [Fact] public void The_stake_is_the_purse_change()
     {
         Assert.Equal(20.0, W232DiceRules.Settle(100, 120));

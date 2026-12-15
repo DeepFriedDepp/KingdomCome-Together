@@ -217,7 +217,44 @@ public partial class GameBridge
     }
 
     /// <summary>The DLL kept a story conversation's start back (event 7): ask the partner to come.</summary>
-    private async Task Wo231OnStoryWaitAsync(string port, string path)
+    private Task Wo231OnStoryWaitAsync(string port, string path)
+    {
+        // WO-232 Phase 4 item 1 (hf1): the joiner's own run of a step's out-port enqueues the step's conversation 18 ms after his replay
+        // left, before the host's word on it. A replay of the same quest module still unanswered: the start waits for that word (up to
+        // 2 s, off this event's thread). Refused as a step already taken in the host's world: the conversation is this game's leftover of
+        // it -- it starts at once here and the host is not brought to it (hf1: he was brought 17.9 m into a talk he had had).
+        if (W137Joiner && W231On("w231_step_once") && W232Switch.QuestModule(path) is { Length: > 0 } mod)
+        {
+            long now0 = W200Now();
+            var pending = _w200Caps.Values.FirstOrDefault(c => c.Ack.Length == 0 && now0 - c.AtMs <= 5_000 && W232Switch.QuestModule(c.Path) == mod);
+            if (pending is not null || W232Switch.LeftoverOfRefusedStep(path, _w232LeftoverPath, Environment.TickCount64 - Volatile.Read(ref _w232LeftoverAtMs)))
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        long t0 = Environment.TickCount64;
+                        while (pending is not null && pending.Ack.Length == 0 && Environment.TickCount64 - t0 < 2_000) await Task.Delay(50);
+                        await Task.Delay(30);
+                        long la = Volatile.Read(ref _w232LeftoverAtMs);
+                        if (la > 0 && W232Switch.LeftoverOfRefusedStep(path, _w232LeftoverPath, Environment.TickCount64 - la))
+                        {
+                            Interlocked.Increment(ref _w232LeftoverTalks);
+                            Console.WriteLine(FormattableString.Invariant($"W232-STEP this player's conversation {path} :: {port} follows the step the host refused {(Environment.TickCount64 - la) / 1000.0:F1} s ago (taken in his world already) -- it starts at once here and the host is not brought to it"));
+                            await Wo231TellReadyAsync(2, "a refused step's leftover");
+                            return;
+                        }
+                        await Wo231StoryWaitCoreAsync(port, path);
+                    }
+                    catch (Exception ex) { Console.WriteLine($"W232-STEP the story start's wait failed: {ex.GetType().Name}: {ex.Message}"); }
+                });
+                return Task.CompletedTask;
+            }
+        }
+        return Wo231StoryWaitCoreAsync(port, path);
+    }
+
+    private async Task Wo231StoryWaitCoreAsync(string port, string path)
     {
         // WO-232 (p2-m08_h3): the DLL kept a start back on its last word (told at most every 250 ms) while the partner was already free
         // and 0.5 m away: "waits for the partner", a bring asked, and the start 9 ms later. Ready now = it starts now, nothing is waited for.

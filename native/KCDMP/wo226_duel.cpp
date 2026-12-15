@@ -52,6 +52,7 @@
 #include "npc_drive.h"
 #include "engine.h"
 #include "wo165.h"
+#include "wo166.h"
 #include "hits.h"
 #include "wo224.h"
 #include "wo228.h"
@@ -74,7 +75,9 @@ constexpr uint8_t kOpDuel = 251;
 std::atomic<uint32_t> c_starts{0}, c_ends{0}, c_refused{0}, c_blows{0}, c_blowsJudged{0}, c_blowsRefused{0}, c_sparOn{0}, c_sparOff{0}, c_sparFail{0};
 std::atomic<uint32_t> c_lockAsks{0}, c_lockHad{0}, c_lockSet{0}, c_lockFail{0};
 constexpr uint32_t kPlayerEntity = 0x7777;   // the player entity id every save binds to (WO-125)
-std::atomic<uint32_t> c_blockUps{0}, c_pbRule{0}, c_pbEngine{0}, c_figTarget{0}, c_offers{0};
+std::atomic<uint32_t> c_blockUps{0}, c_pbRule{0}, c_pbEngine{0}, c_pbW232Engine{0}, c_pbEngineDiffers{0}, c_figTarget{0}, c_offers{0};
+std::atomic<uint32_t> c_ripostesSent{0}, c_ripostesUnread{0};   // WO-232: the player's ripostes sent as his attack / not read
+constexpr uint32_t kFragRiposte = 907;   // CombatAttackRiposteGen (wo209_rules.h's fragment table)
 std::atomic<const void*> g_duelFigCa{nullptr};     // the duel partner's figure's combat actor (the clinch gates ask, any thread)
 std::atomic<uint64_t> g_duelFigUntilMs{0};
 constexpr double kPerfectS = 0.60, kPerfectCleanS = 0.50;
@@ -283,6 +286,20 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
             rq.strikeForCall = (body[3] & 1) != 0;
             const double upAge = qpc_s() - g_blockUpAt;
             rq.perfectForCall = (body[3] & 2) != 0 && g_blockClean && upAge >= 0.0 && upAge <= kPerfectS;
+            // WO-232 (mp_w232_duel_cue): the figure's swing had the engine's own perfect-block slot here -- its verdict is the engine's
+            // (the player's block pressed inside the green shield), not the mod's window
+            int enginePb = -1;
+            if (wo228::on(wo228::kBitW232DuelCue) && (body[3] & 2) != 0) {
+                char fn[32];
+                if (figure_name(body + 11, len - 11, fn, sizeof fn)) enginePb = wo166::engine_pb(hits::eid_of_name(fn));
+                if (enginePb >= 0) {
+                    if ((enginePb == 1) != rq.perfectForCall) c_pbEngineDiffers.fetch_add(1);
+                    rq.perfectForCall = enginePb == 1;
+                    c_pbW232Engine.fetch_add(1);
+                    logf("W232-PBJUDGE figure=%s the engine's own perfect block: %s (the mod's window said %s)", fn, enginePb == 1 ? "yes" : "no",
+                         upAge >= 0.0 && upAge <= kPerfectS && g_blockClean ? "yes" : "no");
+                }
+            }
             if (rq.perfectForCall) c_pbRule.fetch_add(1);
             rq.fields.type = static_cast<int8_t>(body[4]);
             rq.fields.zone = static_cast<int8_t>(body[5]);
@@ -353,6 +370,8 @@ int status(char* out, int n) {
                          c_blowsRefused.load(), c_sparOn.load(), c_sparOff.load(), c_sparFail.load(), c_lockAsks.load(), c_lockHad.load(), c_lockSet.load(),
                          c_lockFail.load(), c_offers.load(), c_figTarget.load(), c_blockUps.load(), c_pbRule.load(), c_pbEngine.load(), kPerfectS, kPerfectCleanS);
     if (k > 0 && k < n - 1)
+        k += std::snprintf(out + k, static_cast<size_t>(n - k), " | w232_duel_cue judged_by_the_engines_slot=%u differs_from_the_window=%u ripostes_sent=%u ripostes_unread=%u", c_pbW232Engine.load(), c_pbEngineDiffers.load(), c_ripostesSent.load(), c_ripostesUnread.load());
+    if (k > 0 && k < n - 1)
         k += std::snprintf(out + k, static_cast<size_t>(n - k), " | watchers walks=%u marked=%u unmarked=%u gone=%u held_now=%zu", c_calmWalks.load(),
                            c_calmSet.load(), c_calmOff.load(), c_calmGone.load(), g_calmed.size());
     return k;
@@ -378,6 +397,26 @@ void duel_tick() {
     const uint32_t peid = pe ? engine::entity_id(pe) : 0;
     motion::ModelRead m{};
     if (!peid || !motion::read_model(peid, &m) || !(m.valid & motion::kMvState)) return;
+    if (wo228::on(wo228::kBitW232DuelCue)) {   // WO-232 (items 6-7): the player's riposte (fragment 907) goes to the partner as his attack
+        static uint32_t s_frag = 0;
+        wo187::ScopeInfo sc[1];
+        if (wo187::read_all_scopes(peid, sc, 1) > 0 && sc[0].ok) {
+            const uint32_t f = sc[0].empty ? 0u : sc[0].frag;
+            if (f != s_frag && f == kFragRiposte) {
+                void* pca = nullptr; void* pmodel = nullptr;
+                uint8_t g[16]{};
+                if (motion::combat_parts(peid, false, &pca, &pmodel) && wo187::player_riposte_row(pca, g)) {
+                    motion::push_local_action(1, 0, g, nullptr);
+                    c_ripostesSent.fetch_add(1);
+                    logf("W232-RIPOSTE native: this player's riposte after a perfect block (the game's own row, read from his PerfectBlock action) goes to the partner [n=%u]", c_ripostesSent.load());
+                } else {
+                    c_ripostesUnread.fetch_add(1);
+                    logf("W232-RIPOSTE native: a riposte fragment with no row read from the PerfectBlock action -- not sent [n=%u]", c_ripostesUnread.load());
+                }
+            }
+            s_frag = f;
+        }
+    }
     const bool b = (m.state & 0x180) != 0;
     if (b == g_blockWas) return;
     const double now = qpc_s();

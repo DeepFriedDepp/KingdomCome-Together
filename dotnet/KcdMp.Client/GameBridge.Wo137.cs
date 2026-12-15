@@ -161,9 +161,10 @@ public partial class GameBridge
                         Wo137Post(Wo137SendCheckpointAsync);
                     }
                     foreach (var (npc, h) in _w137TalkHolds.ToArray())
-                        if (DateTime.UtcNow - h.Since > TimeSpan.FromMinutes(5) && _w137TalkHolds.TryRemove(npc, out _))
+                        if (DateTime.UtcNow - h.Since > W232DiceRules.HoldLimit(W232On("w232_dice_npc") && Wo232DiceGiven(npc)) && _w137TalkHolds.TryRemove(npc, out _))
                         {
-                            Console.WriteLine($"MP-W137 host: {npc} was held for ghost {h.Peer}'s conversation for 5 min -- released (safety)");
+                            Wo232DiceGivenEnd(npc);
+                            Console.WriteLine($"MP-W137 host: {npc} was held for ghost {h.Peer}'s conversation for {(DateTime.UtcNow - h.Since).TotalMinutes:0} min -- released (safety)");
                             _ = ExecLuaAsync($"if KCD2MP_W137HostHold then KCD2MP_W137HostHold(false, \"{npc}\", {h.Peer}, \"timeout\") end");
                         }
                 }
@@ -802,7 +803,7 @@ public partial class GameBridge
     private async Task Wo137HostTalkAsync(byte src, uint tok, bool on, string npc)
     {
         if (on) _w137TalkHolds[npc] = (src, DateTime.UtcNow, tok);
-        else _w137TalkHolds.TryRemove(npc, out _);
+        else { _w137TalkHolds.TryRemove(npc, out _); Wo232DiceGivenEnd(npc); }
         await ExecLuaAsync($"if KCD2MP_W137HostHold then KCD2MP_W137HostHold({B(on)}, \"{npc}\", {src}, \"talk\") end");
         await Wo137SendAsync(Protocol.QuestHostUp, src, Protocol.QuestHostHold, tok, Wo137Rules.TalkText(on, npc));
         Console.WriteLine($"MP-W137 host: ghost {src} {(on ? "talks to" : "finished talking to")} {npc} -- the host's {npc} is {(on ? "HELD (busy: no second conversation here)" : "free again")}");

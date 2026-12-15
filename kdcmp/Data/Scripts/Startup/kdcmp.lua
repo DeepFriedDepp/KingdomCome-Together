@@ -7730,6 +7730,7 @@ function KCD2MP_W137Session(host, joiner, active)
     end
     w.host, w.joiner, w.active = host, joiner, active
     pcall(KCD2MP_W137InstallTalk)
+    if KCD2MP_W232DiceTableInstall then pcall(KCD2MP_W232DiceTableInstall) end   -- WO-232 3.A: a town table's "Play dice"
     if KCD2MP_W151DoorInstall then pcall(KCD2MP_W151DoorInstall) end   -- WO-151 3.9: the door wraps
     if KCD2MP_W195BChestInstall then pcall(KCD2MP_W195BChestInstall) end   -- WO-195B 2a: the chest wraps
     if wasJoiner and not joiner then KCD2MP_W137TalkEndAll("no-longer-joiner") end
@@ -38748,7 +38749,7 @@ do
         W231.hudSeq = (W231.hudSeq or 0) + 1
         W231.hudExits = (W231.hudExits or 0) + 1
         local seq = W231.hudSeq
-        mp_log(string.format("W231-HUD exit=%s -- the HUD is read in 1 s [n=%d]", why, W231.hudExits))
+        mp_log(string.format("W231-HUD exit=%s -- the HUD is read in 0.25 s [n=%d]", why, W231.hudExits))
         local function step(try)
             if W231.hudSeq ~= seq then return end   -- a later exit took over
             local w170 = KCD2MP.w170
@@ -38773,7 +38774,7 @@ do
                 mp_log(string.format("W231-HUD exit=%s try=%d: the HUD is shown (wh_ui_ShowHud=%s, %d of %d parts)", why, try, tostring(cv), vis, total))
                 return
             end
-            if try > 3 then
+            if try > 5 then   -- WO-232: five repairs 0.25 s apart (was three 1 s apart)
                 W231.hudFail = (W231.hudFail or 0) + 1
                 mp_log(string.format("W231-HUD exit=%s: STILL HIDDEN after the retry (wh_ui_ShowHud=%s, %d of %d parts) [fail=%d]", why, tostring(cv), vis, total, W231.hudFail))
                 return
@@ -38792,11 +38793,13 @@ do
                 W231.hudParts = (W231.hudParts or 0) + 1
             end
             W231.hudBack = (W231.hudBack or 0) + 1
-            mp_log(string.format("W231-HUD exit=%s try=%d: the HUD was hidden (wh_ui_ShowHud=%s, %d of %d parts) -- cvar set=%s, element shown=%s, parts shown=%d; read again in 1 s [n=%d]",
+            mp_log(string.format("W231-HUD exit=%s try=%d: the HUD was hidden (wh_ui_ShowHud=%s, %d of %d parts) -- cvar set=%s, element shown=%s, parts shown=%d; read again in 0.25 s [n=%d]",
                 why, try, tostring(cv), vis, total, tostring(okC), tostring(okE), parts, W231.hudBack))
-            Script.SetTimer(1000, function() pcall(step, try + 1) end)
+            Script.SetTimer(250, function() pcall(step, try + 1) end)   -- WO-232 (hf7: repaired at +0.49 s): read back within the order's 1 s
         end
-        Script.SetTimer(1000, function() pcall(step, 1) end)
+        -- WO-232 (Phase 4 item 2, "the HUD on his screen within 1 s"): the first read at 0.25 s, not 1 s; a conversation still open then
+        -- is looked at again 1 s later (try 2), and a hide by the game after the repair is caught by the read 1 s after it
+        Script.SetTimer(250, function() pcall(step, 1) end)
         return true
     end
     -- mp_w231_ko_body. The field (0.66.6, ~21:24): the host's choke sets the NPC's unconscious bit at the grab, ~11 s before its body
@@ -38861,6 +38864,7 @@ do
         w232_talk_near = "the story: a story conversation starts at once when the partner is free and within 12 m; he joins it as a listener",
         w232_clock_stands = "the clock: while the host's game holds its clock (a story moment, a talk), the joiner's clock stands with it at the same time",
         w232_null_target = "the battles: a fighter whose chosen opponent has no fighting body on this game goes on without one instead of closing the game",
+        w232_duel_cue = "duels: the perfect block's green shield and the riposte on the joiner's screen, the game's own, as against an NPC",
         w232_video_own = "the story's videos: a video the joiner's own story is already playing is his copy, however early it started; no second copy is played over it",
     }
     function KCD2MP_W232On(name)
@@ -38907,6 +38911,8 @@ do
     W232.diceHold = W232.diceHold or {}
     function KCD2MP_W232DiceHold(npc, on)
         W232.diceHold[tostring(npc)] = on and (os.clock() + 45.0) or nil
+        local tp = on and W232.tablePress and W232.tablePress[tostring(npc)]
+        if tp then Script.SetTimer(2500, tp) end   -- a town table's "Play dice" waited for this order
         mp_log("W232-DICE " .. tostring(npc) .. (on and ": the talk's minigame hold waits for the table's own start (45 s)" or ": the dice hold ends"))
         return true
     end
@@ -38935,6 +38941,71 @@ do
         mp_log(string.format("W232-DICE host: the stake settled on %s: it %s %.2f groschen (purse %.2f -> %.2f) ok=%s%s", tostring(npc),
             delta > 0 and "pays" or "takes", math.abs(delta), tonumber(before) or -1, tonumber(after) or -1, tostring(ok), ok and "" or (" err=" .. tostring(err))))
         return ok
+    end
+    -- WO-232 3.A (dkz1, the Zelejov inn): a town table's dice player is asked by the TABLE, not by a talk. "Play dice"
+    -- (DiceInteractor.OnUsed, the game's Scripts/Entities/WH/Minigames/DiceInteractor.lua) messages the table's smart object, whose tree
+    -- then asks the seated player to start the dice dialogue (H10 S2). On the joiner's game that player is a copy, paused: the message
+    -- waits in its inbox and nothing starts (a talk to him is refused by the engine while he sits: "Request timed out"). On the
+    -- joiner, the copy seated at that table is woken first the way a talk wakes it (WO-137/WO-166: the host holds its NPC, the copy's
+    -- own decisions stay blocked), and the press is passed on once its brain runs. Only with w232_dice_npc on; the host's is untouched.
+    W232.DICE_SEAT_M = 1.6
+    function KCD2MP_W232DiceSeated(tbl)
+        local tp = tbl and tbl:GetWorldPos()
+        if not tp then return nil end
+        local best, bd = nil, W232.DICE_SEAT_M
+        for name in pairs(KCD2MP.npcPuppets or {}) do
+            local e = System.GetEntityByName(name)
+            local p = e and e:GetWorldPos()
+            if p and math.abs(p.z - tp.z) < 2.0 then
+                local d = math.sqrt((p.x - tp.x) ^ 2 + (p.y - tp.y) ^ 2)
+                if d < bd then best, bd = e, d end
+            end
+        end
+        return best, bd
+    end
+    function KCD2MP_W232DiceTableUse(tbl, user, orig)
+        if not (KCD2MP_W232On("w232_dice_npc") and KCD2MP_W137TalkWanted and KCD2MP_W137TalkWanted()) then return false end
+        if not (tbl and user and player and user.id == player.id) then return false end
+        local npc, d = KCD2MP_W232DiceSeated(tbl)
+        if not npc then return false end
+        local name = npc:GetName()
+        if KCD2MP.w137.talking[name] then return false end
+        local busy = KCD2MP_W166HostBusy and KCD2MP_W166HostBusy(name)
+        if busy then
+            mp_log(string.format("W232-DICE table: %s is busy in the host's world (%s) -- no game", name, tostring(busy)))
+            KCD2MP_ShowNativeToast("They're busy with your partner.")
+            return true
+        end
+        pcall(KCD2MP_W137BeforeTalk, npc, user, "DiceTable")
+        -- dkzt1: woken alone, the copy's seat requests (so_dicetable_new.xml use_challenger) were still refused, so the table had
+        -- nobody to ask. The host is asked for its order first (the agent, W232-DICE); the press follows the order by 2.5 s (the copy
+        -- takes its seat meanwhile), or comes after 8 s without one
+        W232.tablePress = W232.tablePress or {}
+        local done = false
+        local function press()
+            if done then return end
+            done = true; W232.tablePress[name] = nil
+            local ok, err = pcall(orig, tbl, user)
+            if not ok then mp_log("W232-DICE table: the press failed: " .. tostring(err)) end
+        end
+        W232.tablePress[name] = press
+        KCD2MP_EmitEvent("w232_dtable", name)
+        Script.SetTimer(8000, press)
+        mp_log(string.format("W232-DICE table: \"Play dice\" at %s -- its seated player %s (%.1f m) is woken and the host asked for its order; the press follows", tbl:GetName(), name, d))
+        return true
+    end
+    function KCD2MP_W232DiceTableInstall()
+        if type(DiceInteractor) ~= "table" or type(DiceInteractor.OnUsed) ~= "function" then return end
+        if W232.diceWrap and DiceInteractor.OnUsed == W232.diceWrap then return end
+        local orig = DiceInteractor.OnUsed
+        W232.diceWrap = function(self, user)
+            local ok, handled = pcall(KCD2MP_W232DiceTableUse, self, user, orig)
+            if ok and handled then return end
+            if not ok then mp_log("W232-DICE table: " .. tostring(handled)) end
+            return orig(self, user)
+        end
+        DiceInteractor.OnUsed = W232.diceWrap
+        mp_log("W232-DICE wrapped DiceInteractor.OnUsed")
     end
     System.AddCCommand("mp_w232_status", "KCD2MP_W232Status()", "WO-232: every WO-232 switch and the agent's numbers")
     for k in pairs(W232.HELP) do

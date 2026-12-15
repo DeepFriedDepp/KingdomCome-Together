@@ -84,9 +84,43 @@ low after the duel begins so it ends by knockout in 1–2 minutes. Sword at 1.6 
   5 s after each one ends (every ~9 s, in the twin too: the game's), so the joiner's grab always lands inside an engine clinch.
 - **The NPC fist fight**: the first try's bandit never came to the host (65 punches at a rock); the measure is run again against a
   villager at arm's length with the next build.
-- **Items 6–7** (the perfect-block cue, the riposte) are not built yet: Phase 1 ended 4 h past its time and Phases 2 and 3.A come
-  first. If the hours run short they go fifth in the order's cut order, after "DARK", the codex entries, the objective's place and
-  the joiner's own knock-out.
+- **Items 6–7** (the perfect-block cue, the riposte) were built after Phase 3.A, in Phase 4's hours: section 1.4.
+
+### 1.4 The perfect block's cue and the riposte (`mp_w232_duel_cue`) [bench] [code]
+
+**Why there was no cue.** Against an NPC, the game plans the defender's perfect-block slot (the green shield) when the swing winds
+up. A partner's figure swung outside the game's own wind-up (WO-173), so no slot was ever planned for it. The mod judged a perfect
+block by its own rule instead: the block raised in the last 0.6 s. On `p4h-pb` the engine's slot did open on the joiner's screen, but
+no cue was planned against the figure, and every riposte pressed after a perfect block was an ordinary swing (5 of 5).
+
+**Why the riposte was an ordinary swing.** The player's riposte runs inside his perfect-block action. The game never starts it as an
+attack of its own, so the mod's capture of a player's attacks never saw it. The partner's figure was sent nothing, and a press after
+the block went out as the next ordinary swing. A probe (`rp1`, 2 of 2) found the riposte's row in the perfect-block action. It is the
+game's CombatAttackRiposteGen row, the same row the player's body plays.
+
+**Built.**
+- In a duel, the partner's figure's swing winds up the engine's way (as WO-178 does for NPC copies). The engine plans the defender's
+  slots against it, so the cue and the window are the game's own.
+- The defender's verdict on a perfect block is the engine's slot (`W232-PBJUDGE`), not the 0.6 s rule.
+- When the player's riposte starts, its row is read from his perfect-block action and sent to the partner as his attack
+  (`W232-RIPOSTE`). The partner's figure plays the game's riposte on the other screen.
+
+| run | build | perfect blocks | cue on the defender's screen | ripostes after one, sent and played on the other screen | |
+|---|---|---|---|---|---|
+| `p4h-pb` | `p1z` (before) | 10 | 0 | 0 of 5 | not met |
+| `p4m-pb1` | `p2a` (the cue, no riposte send) | 10 | 10 of 10 | 0 of 5 (played on the defender's own screen only) | not met |
+| `p4p-pb1` | `p2c` | 8 | 8 of 8 | 3 of 3 | short: a town NPC drew a weapon by the duel (the bailiff's son, just back in range, ~1 s before the first riposte crossed), and the joiner's game ended it as "a real fight began" (WO-226's rule) |
+| `p4p-pb2` | `p2c` | 10 | 10 of 10 | 5 of 5 | **met** |
+| `p4p-pb3` | `p2c` | 10 | 10 of 10 | 5 of 5 | **met** |
+| `p4q-pb4` | `p2c` | 10 | 10 of 10 | 5 of 5 | **met** |
+| twin `p4p-pbt` | `p2c`, `mp_w232_duel_cue` off | 10 | 0 of 10 | 0 of 5 (each press after one went out as an ordinary swing) | fails, as it should |
+
+**The window.** The engine planned its slots 0.19–0.37 s long (some 0.65 s), the same planning it uses against an NPC's swing. Over
+`pb2`–`pb4` it judged 83 perfect-block claims. Its verdict differed from the old 0.6 s rule twice. The window is the game's own by
+construction: it is the slot the engine itself opened. The bar's "within 100 ms" is therefore met at 0 ms.
+
+**Bar met:** the cue on the defender's screen in 10 of 10 and a riposte after a perfect block that is the game's move on both
+screens in 5 of 5, in three runs (`pb2`, `pb3`, `pb4`); the twin fails on both.
 
 ## 2. Phase 2 — the road through the siege
 
@@ -209,8 +243,154 @@ Runs at `tneb_cverk` (the copy of `save410`). The bench plays with its keys and 
 | `dkcd` | `p1u` | the same second | to its end | the joiner won 5 (6000 → 6005); the host's NPC paid 5 (416.30 → 411.30; both games read 411) | no scene | free 1 s after |
 | twin `dkbtw` | `p1t`, switch off | **no table** on either of two talks; the table's requests of the copy refused | — | no money moved | no scene | — |
 
+**A town table** (Zelejov's inn, `tzel_rowdy_3`, at 19:00). A seated dice player in a town is reached by the table's "Play dice", not
+by a talk: the table asks its seated player to take up the game. On the joiner's game that player is a frozen copy, so nothing came of
+the press (`dkz1`: "Request timed out"). Waking the copy alone was not enough (`dkzt1`): the table asks only once its player has taken
+its seat's own requests, and those were still refused. Now the joiner's "Play dice" first asks the host, before any dialogue; the host
+holds its NPC for him and gives the dice order, and the press follows the order. The host lets the NPC go again if no conversation
+comes of the press within 40 s.
+
+| run | build | the table after the game's start | the whole game | the stake | the host's screen | the NPC after |
+|---|---|---|---|---|---|---|
+| `dkzw1` | `p1w` | 1 s | to its end | the joiner won 5 (6000 → 6005); the host's NPC paid 5 (211 → 206; both games read 206) | no scene | free 1 s after; **but the host's 5-minute safety on the joiner's conversation had let the NPC go 10 s before the game ended** |
+| `dkzw2` | `p1w` | the same second as the order | to its end | the joiner won 5 (6000 → 6005); the host's NPC paid 5 (211 → 206; both games read 206) | no scene, his HUD up; he sees his partner seated across the dice player | free 1 s after |
+| `dkzw3` | `p1w` | 1 s | to its end | the joiner lost 5 (6000 → 5995); the host's NPC took 5 (211 → 216; both games read 216) | no scene | free 1 s after |
+| twin `dkztw` | `p1x`, switch off | **no conversation, no table** on three presses of "Play dice" | — | no money moved | no scene | — |
+
+The 5-minute safety also fired in `dkcb` and `dkcd` at Nebakov, games of more than 5 minutes. Fixed: once the host gives a dice order,
+its hold of the NPC lasts until the conversation's end, with a 30-minute safety. On that build (`p1x`): `dkzx1` at Zelejov, a game of 6
+minutes, the hold held to the game's result (the joiner won 5; the NPC paid, 206 on both games), and `dkn1` at Nebakov again (the joiner
+won 5; 411 on both). In both the old safety still fired a fraction of a second after the result: the result cleared the dice order
+before the conversation's end did. The order now stays until the conversation's end.
+
 **The host's own game against an NPC** (`dkch2`, `p1u`): as before. The host took "without a badge" and the beggar's game: the table
 opened, the game was played to its end, he lost 3 (6471 → 6468) and the NPC took it in his world (416 → 419); the joiner's screen
 showed nothing of it. (The first try, `dkch`, chose "with a badge"; the host's Henry has none, and the game's own dialogue asks
 "do you have such a badge?" and goes back to the choice, again and again. That was the bench's choice, not the mod's.)
 
+
+### 3.2 Dice between the two players (`mp_w232_pdice`) [bench] [code reading] — cut
+
+**Cut as a whole**, by the order's cut list: first its badges, then each player's own dice, then the rest. No players' table is set
+down, and nothing of it is in the build.
+
+**Step 0, what was proven.** The game's own table carries a game against the partner's figure. On the joiner's game,
+`Minigame.StartDice` was called on the table's smart object (the `SmartObjectHolder` "dice_behaviors" that the table's interactor
+links to), with this player and the host's figure as the opponent. The game opened (states 1 → 2 → 3) and the dice and badge page
+was on the joiner's screen (`op3`). There was no crash. The earlier crash (`op1`, PlayerModule+0x373ea3) was the interactor passed as
+the table: the seats are read only from the table's links tagged exactly `seat1` and `seat2` (helper H15, verified). A spawned table
+of our own was tried as well (`sp1`): it was set down, but its two seat points were not, so no game could open on it.
+
+**Why the rest does not fit these hours.** A static map of the game's dice model (helper H17, verified) shows:
+- the requests the screen and the game's own opponent make (hold a die, score, pass) are one set on the game model;
+- the opponent's decisions come from an event-driven AI object on seat 2;
+- the faces are decided in the model before any animation, and the model has its own "override next throw".
+
+That is enough to build on, but three questions each need bench rounds:
+1. Each game seats its own player first, so the host's word on who starts needs the model's first player changed, which is not
+   mapped.
+2. The partner's throw on this game is rolled the moment the turn changes, before his faces can arrive (0.2–0.4 s). Either the
+   moment the dice are shown must be mapped, or the turn's start must be held. The game's own timer for that step fires once: a
+   step swallowed is never asked again.
+3. Silencing the game's opponent is clean only for its decision steps.
+
+The bar also asks for players' tables at every game table in three kinds of place, save safety, a 30-minute watch, a terms page,
+three whole games of three kinds and four kinds of ending.
+
+**Hours the next order wants** (estimate):
+- the core (the game's own table, its NPC stood up by a host order; terms; seat; moves; faces; turns; stake; ends): 25–30 h with
+  the bench;
+- tables of our own at every game table, with the saves and the watch: about 8 h;
+- each player's own dice and badges: about 6 h.
+
+## 4. Phase 4 — WO-231's leftovers
+
+### 4.1 The step taken once (`mp_w231_step_once`, and its new part) [bench] [code]
+
+**Staging.** The healer's offer comes after the captain's duel, and a load does not replay that duel's end. So the bench sets the
+duel's State to "lost" once in the host's world, from the save before the duel (`save406`). The host then talks to Klara and takes
+the healing (the step: `clean` 0 → 1 → 2, the card). The joiner talks to her next, and his game offers the healing again, as in the
+field.
+
+**What the first run showed** (`hf1`, `p1w`). WO-231's refusal worked: the host refused the joiner's replay, the quest did not go
+back, and no second card played on the host. **But the host was moved 17.9 m.** The joiner's own game had run the step already. Its
+follow-up, Klara's talk about the wound, a talk that starts by itself, came 18 ms after his replay left and before the host's word on
+it. WO-231's story-talk rule then brought the host to that talk, which he had already had in his own world.
+
+**Fixed** (it rides `mp_w231_step_once`): when a story talk on the joiner's game belongs to the same quest as a replay still waiting
+for the host's word, the talk waits up to 2 s for that word. If the host refused the step as one already taken, the talk is the
+joiner's game's own leftover: it starts at once there and the host is not brought to it. Log `W232-STEP`.
+
+| run | build | offered again | the host refused | the quest went back | a second card on the host | the host moved |
+|---|---|---|---|---|---|---|
+| `hf1` | `p1w` | yes | 1 | no | none | **17.9 m** (the talk's bring) |
+| `hf2` | `p1x` | yes | 1 | no | none | 0.0 m |
+| `hf3` | `p1x` | yes | 1 | no | none | 0.0 m |
+| `hf4` | `p1x` | yes | 2 | no | none | 0.0 m |
+| twin `hftw` | `p1x`, switch off | yes | 0 | **yes** (2 → 1 → 2) | **one** | **19.3 m** |
+
+### 4.2 The HUD's field ending (`mp_w231_hud_back`) [bench] [code]
+
+**Staging.** In the field, the joiner's own conversation right after a card ended for want of a twin, and his HUD stayed hidden.
+On the bench the joiner's talk with Klara after the healer's card always got its twin (`hf1`–`hf5`, `hf5` with the host 60 m away),
+so the field's end never came by itself. The bench therefore hid the HUD at the talk's start, as the field had it. Two seconds
+later it called the mod's own release for a talk with no twin (`KCD2MP_W179ReleaseDialog("no-twins")`: the game ends the talk, and
+the HUD's repair runs). Each time is read from the joiner's game clock (the `t=` on its log lines); the bench's own poll was too
+slow to judge.
+
+**Fixed.** WO-231's repair read the HUD 1 s after the release and read it back 1 s after a repair. Now the first read is at
+0.25 s, a repair is read back 0.25 s later, and up to five repairs are made.
+
+| run | build | the HUD repaired | read back shown | |
+|---|---|---|---|---|
+| `hf6` | `p1z` (the old read-back) | 0.32 s | 1.31 s | not met |
+| `hf7` | `p1z` | 0.49 s | 1.49 s | not met |
+| `hf8` | `p1z` | 0.32 s | 1.35 s | not met |
+| `hf9` | `p2a` | 0.32 s | 0.59 s | **met** |
+| `hf10` | `p2a` | 0.33 s | 0.58 s | **met** |
+| `hf11` | `p2a` | 0.31 s | 0.57 s | **met** |
+| twin `hftw2` | `p1z`, `mp_w231_hud_back` off | — | never (16 reads, all hidden) | fails, as it should |
+
+### 4.3 The knocked-out body [bench] — cut
+
+**Cut** (last on the order's cut list), after two stagings that never got the host's own takedown to happen. The body that WO-231's
+`mp_w231_ko_body` shapes is therefore still not reproduced on the bench; that switch stays as 0.66.9 shipped it, with no new code.
+
+- `kv2` (`p1y`, Nebakov, `save404`): the host stood 1 m behind six villagers, looking along their facing, and asked the engine to
+  knock each one out (`player.actor:RequestKnockOut`). The engine took each request and did nothing: no body went down on either
+  game. 0 of 6.
+- `kv3` (`p1z`, the same village): the same six by the game's own function behind the prompt (`BasicAIActions.OnKnockout`). The
+  game logged its own `OnKnockout: Dude->…` line each time and no body went down. 0 of 6.
+- The same request made **by the joiner's figure** in the host's world does take (`ko1` below): both bodies down 10 s later.
+  The player's own takedown appears to need what only a held key gives it (the stealth stance and the clinch it opens). That was not
+  driven within the try's 30 minutes.
+
+### 4.4 The joiner's own knock-out [bench] — not met, cut
+
+The bar asks that the prompt be on the joiner's screen and that his takedown play out on both. `ko1` (`p1y`, `save404`):
+- **The request path works.** The game's own `BasicAIActions.OnKnockout` on the joiner's copy of a villager sent the takedown to
+  the host (`WO135-TAKEDOWN ask`). In the host's world the joiner's figure performed it, and the body was down on both games 10 s
+  later (hips 0.56 m and 0.55 m above the ground, the same 12 items).
+- **The prompt was not shown.** The engine's own checks read the same (no answer) for the joiner's copy and for the host's real
+  NPC at the same spot, so the probe's reading proves nothing either way. The try with the real key was void: the joiner had landed on
+  a thatched roof, and the first takedown had made him wanted.
+
+This item is fourth on the cut list. It is cut here, with the path above written down for the next order.
+
+### 4.5 The objective's place [bench] — cut
+
+**Cut** (third on the order's cut list): the bench could not make the objective move.
+- `ob1` (`p1y`, `save402`, Ptacek under escort): the joiner was put 300, 600 and 1,200 m from Ptacek. His game's copy of Ptacek (the
+  entity his compass mark follows) stood within 0.15 m of the host's Ptacek at all three distances. But Ptacek hardly moved in
+  that time.
+- `om1` (`p1z`): a 20 m position write on the host's Ptacek was undone at once by his own escort in the host's world. 0 of 3, void.
+- `of1` (`p1z`): the host was put 25 m away; Ptacek did not follow (0.0 m). 0 of 3, void.
+
+What is shown: a still objective is in its place on the joiner's game up to 1,200 m away. A moving one was not staged. No code.
+
+### 4.6 "DARK" [bench]
+
+The order: the numbers from Phase 0's frames; if the two screens differ, find why within 45 minutes; if not, write the numbers and
+stop. The three frame pairs of the control run (`c0-on-2`, the control build, the scoreboard), joiner minus host in brightness
+levels (0–255): the seated man −0.8 (mean) / +0.7 (median) / +1.1 (sky); the smith −7.9 / −1.9 / −1.7; the walker +0.4 / −1.4 / +2.6.
+The same within 8 levels in all three. Stopped there.

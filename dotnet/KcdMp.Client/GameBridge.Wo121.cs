@@ -262,6 +262,8 @@ public partial class GameBridge
                     var ae = new AttackEvent(ms, f.InputClass, Protocol.ZoneFromTableId(f.ZoneTableId), f.AttackType, aflags, f.Row);
                     pkt = _actionOut.Build(ActionKind.Attack, ActionPhase.Commit, ae.ToBytes());
                     if (Wo226DuelRunning) { Wo232ClinchAct(true); _ = Wo232DuelHalfAsync(f.Row); }   // WO-232: an action holds a duel's clinch open; a clinch strike's loser's half
+                    if (Wo226DuelRunning && (await _rowCatalog) is { } rcat && rcat.TryGet(f.Row, out var rrow) && rrow.Fragment.Contains("Riposte", StringComparison.OrdinalIgnoreCase))
+                        Console.WriteLine($"W232-RIPOSTE out row={rrow.Fragment} -- this player's riposte, the game's own move, sent to the partner as it is");
                     if (_npcTarget is string w191T) Wo191NoteFight(w191T, "a-player-swings-at-it");   // WO-191 2: the copy this player faces
                     what = ae.ToString();
                     break;
@@ -436,6 +438,8 @@ public partial class GameBridge
                 if (!AttackEvent.TryFromBytes(a.Payload, out var ae)) { Console.WriteLine($"MP-ACTION section=inbound ghost={a.SourceGhostId} kind=Attack dispatch=dropped-malformed len={a.Payload.Length}"); return true; }
                 _peerV8AttackAt[a.SourceGhostId] = DateTime.UtcNow;
                 if (Wo226DuelPvpOpen(a.SourceGhostId)) Wo232ClinchAct(true);   // WO-232: his action holds a duel's clinch open
+                if (Wo226DuelPvpOpen(a.SourceGhostId) && catalog is not null && catalog.TryGet(ae.Row, out var rrin) && rrin.Fragment.Contains("Riposte", StringComparison.OrdinalIgnoreCase))
+                    Console.WriteLine($"W232-RIPOSTE in ghost={a.SourceGhostId} row={rrin.Fragment} -- the partner's riposte plays on his figure here as the game's own move");
                 Wo173OnAvatarAttack(a.SourceGhostId, ae.Row, catalog, ct);   // WO-173 C1: the row his next hit belongs to; his figure strikes for its window
                 await PlayAvatarRowAsync(a, ae.Row, catalog, ae.ToString(), ct);
                 Wo136OnAvatarAttack(a.SourceGhostId);   // WO-136 Phase 4: the avatar fights what it swings at; the swing threatens it

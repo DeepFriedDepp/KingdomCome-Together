@@ -723,6 +723,32 @@ std::string director_text(void* ca, int scope) {
     return d.act ? d.name : "none";
 }
 
+// WO-232 (mp_w232_duel_cue, items 6-7): the local player's riposte after a perfect block is played inside his PerfectBlock action (the
+// director's scope 0 stays "PerfectBlock" while fragment 907 CombatAttackRiposteGen runs) and never reaches the capture hooks (p4m-pb1:
+// cap_attack unchanged; the class-2 capture drops at the block's start). The probe (p4o-rp1, 2 of 2 ripostes) read the action's riposte
+// row: +0x80 is an S_CombatActionAttackData whose row GUID (at +0x84, the attack descriptor's layout) is the CombatAttackRiposteGen row the
+// game plays (the full body's Mannequin action carried the same GUID). That row goes to the partner as this player's attack.
+bool player_riposte_row(void* ca, uint8_t out[16]) {
+    const DirAction d = director_scope(ca, 0);
+    if (!d.ok || !d.act || std::strcmp(d.name, "PerfectBlock") != 0) return false;
+    void* data = nullptr;
+    if (!rd(d.act, 0x80, &data) || !data) return false;
+    static const void* s_okVp = nullptr;   // main thread: the data class checked by its RTTI once
+    void* vp = nullptr;
+    if (!rd(data, 0, &vp) || !vp) return false;
+    if (vp != s_okVp) {
+        if (rtti_name(data).find("CombatActionAttackData") == std::string::npos) return false;
+        s_okVp = vp;
+    }
+    uint8_t g[16]{};
+    if (!rd(data, 0x84, &g)) return false;
+    bool any = false;
+    for (uint8_t b : g) any = any || b != 0;
+    if (!any) return false;
+    std::memcpy(out, g, 16);
+    return true;
+}
+
 void tick() {
     const double now = now_s();
     for (auto it = g_wishes.begin(); it != g_wishes.end();) {

@@ -109,6 +109,7 @@ struct DirAction { bool ok = false; int scopes = 0; const void* act = nullptr; c
 DirAction director_scope(void* ca, int scope);
 // "" unreadable, "none", or the scope's action name.
 std::string director_text(void* ca, int scope);
+bool player_riposte_row(void* ca, uint8_t out[16]);   // WO-232: the riposte row of the player's PerfectBlock action (main thread)
 
 void tick();   // main thread, every frame
 uint8_t handle(uint8_t op, const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t* outLen);

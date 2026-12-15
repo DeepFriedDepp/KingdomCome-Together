@@ -20,13 +20,15 @@ public static class W232Switch
     /// joiner's game of dice against an NPC: the host gives a dice order for the copy at the table; its table requests go through.</summary>
     public static readonly string[] Names = ["w232_duel_fast", "w232_duel_reach", "w232_duel_weapon", "w232_duel_clinch_idle", "w232_duel_half",
         "w232_dice_npc", "w232_quest_step", "w232_scene_tail", "w232_follow_wait", "w232_talk_near",
-        "w232_clock_stands", "w232_video_own", "w232_null_target"];
+        "w232_clock_stands", "w232_video_own", "w232_null_target", "w232_duel_cue"];
 
     /// <summary>The DLL's bits: they ride in WO-228's native word (wo228.h kBitW232*), bits 22-27.</summary>
     public const uint NativeDuelFast = 1u << 22, NativeDuelReach = 1u << 23, NativeDuelWeapon = 1u << 24, NativeDuelClinchGap = 1u << 25,
         NativeDuelHalf = 1u << 26, NativeDiceNpc = 1u << 27;
     /// <summary>w232_null_target: the battle's guard (w232nt.cpp): a fighter's target with no combat actor goes on as no target.</summary>
     public const uint NativeNullTarget = 1u << 28;
+    /// <summary>w232_duel_cue: a duel's perfect block is the engine's own against the figure's planned swing (wo226_duel.cpp op 5).</summary>
+    public const uint NativeDuelCue = 1u << 29;
 
     public static readonly HashSet<string> DefaultOff = [];
 
@@ -69,6 +71,26 @@ public static class W232Switch
     public static bool JustMovedByStory(bool known, bool busy, bool selfBusy, long ownSceneEndedAgoMs) =>
         known && !busy && !selfBusy && ownSceneEndedAgoMs >= 0 && ownSceneEndedAgoMs <= JustMovedMs;
 
+    /// <summary>WO-232 Phase 4 item 1 (hf1), with WO-231's w231_step_once: the host refused the joiner's replay of a step already taken in
+    /// his world, but the joiner's own game had run the step's out-port already and its leftovers follow there -- the step's card and a
+    /// forced conversation of the same quest module (Klara's dialog_o_rane after the healing). That conversation is no story talk of the
+    /// two players: the host had it in his own world. It starts at once on the joiner's game and the host is not brought to it (hf1: he was
+    /// brought 17.9 m). True when the story conversation is in the refused step's module (its path less the dialogue's two last parts)
+    /// and the refusal came at most <see cref="StepLeftoverMs"/> ago.</summary>
+    public const long StepLeftoverMs = 60_000;
+
+    public static string QuestModule(string path)
+    {
+        int b = path.LastIndexOf('.');
+        if (b <= 0) return "";
+        int a = path.LastIndexOf('.', b - 1);
+        return a <= 0 ? "" : path[..a];
+    }
+
+    public static bool LeftoverOfRefusedStep(string storyPath, string refusedPath, long refusedAgoMs) =>
+        refusedAgoMs >= 0 && refusedAgoMs <= StepLeftoverMs && QuestModule(storyPath) is { Length: > 0 } m
+        && string.Equals(m, QuestModule(refusedPath), StringComparison.Ordinal);
+
     public static bool SameSceneBehind(ushort flags, bool sameScene, long hostContentEndedAgoMs) =>
         sameScene && TailOnly(flags, 0) && hostContentEndedAgoMs >= 0 && hostContentEndedAgoMs <= SameSceneBehindMs;
 
@@ -107,5 +129,5 @@ public static class W232Switch
     public static uint NativeBits(Func<string, bool> on) =>
         (on("w232_duel_fast") ? NativeDuelFast : 0) | (on("w232_duel_reach") ? NativeDuelReach : 0) | (on("w232_duel_weapon") ? NativeDuelWeapon : 0) |
         (on("w232_duel_clinch_idle") ? NativeDuelClinchGap : 0) | (on("w232_duel_half") ? NativeDuelHalf : 0) | (on("w232_null_target") ? NativeNullTarget : 0) |
-        (on("w232_dice_npc") ? NativeDiceNpc : 0);
+        (on("w232_dice_npc") ? NativeDiceNpc : 0) | (on("w232_duel_cue") ? NativeDuelCue : 0);
 }

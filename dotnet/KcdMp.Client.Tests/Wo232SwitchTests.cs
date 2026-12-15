@@ -13,7 +13,7 @@ public class Wo232SwitchTests
     [Fact] public void Native_bits_follow_the_switches()
     {
         Assert.Equal(W232Switch.NativeDuelFast | W232Switch.NativeDuelReach | W232Switch.NativeDuelWeapon | W232Switch.NativeDuelClinchGap | W232Switch.NativeNullTarget |
-                     W232Switch.NativeDuelHalf | W232Switch.NativeDiceNpc, W232Switch.NativeBits(_ => true));
+                     W232Switch.NativeDuelHalf | W232Switch.NativeDiceNpc | W232Switch.NativeDuelCue, W232Switch.NativeBits(_ => true));
         Assert.Equal(0u, W232Switch.NativeBits(_ => false));
         Assert.Equal(W232Switch.NativeDuelReach, W232Switch.NativeBits(n => n == "w232_duel_reach"));
     }
@@ -73,6 +73,20 @@ public class Wo232SwitchTests
         Assert.False(W232Switch.JustMovedByStory(true, false, false, W232Switch.JustMovedMs + 1));
     }
 
+    [Fact] public void A_refused_steps_own_conversation_is_not_a_story_talk_of_both()
+    {
+        const string q = "Barbora.trosecko.nebakovPruzkum.na_nebakove.jindra_na_nebakove.raneni_a_devecka.pozvanka_na_prochazku.";
+        string step = q + "devecka_klarka__prioritni_leceni.devecka_klarka__prioritni_leceni";
+        string talk = q + "devecka_klara__dialog_o_rane.devecka_klara__dialog_o_ranenyc";
+        Assert.Equal(q.TrimEnd('.'), W232Switch.QuestModule(step));
+        Assert.True(W232Switch.LeftoverOfRefusedStep(talk, step, 4_000));          // hf1: the forced talk 4 s after the refusal
+        Assert.False(W232Switch.LeftoverOfRefusedStep(talk, step, W232Switch.StepLeftoverMs + 1));
+        Assert.False(W232Switch.LeftoverOfRefusedStep(talk, step, -1));
+        Assert.False(W232Switch.LeftoverOfRefusedStep("Barbora.other.module.dlg.dlg", step, 4_000));
+        Assert.False(W232Switch.LeftoverOfRefusedStep(talk, "", 4_000));
+        Assert.Equal("", W232Switch.QuestModule("a.b"));
+    }
+
     [Fact] public void A_free_partner_near_does_not_hold_a_story_talk()
     {
         Assert.True(W232Switch.NearEnough(true, false, false, 10.5f));    // p2-m08_h2: Hasek's talk, partner 10.5 m off
@@ -101,6 +115,9 @@ public class Wo232SwitchTests
         Assert.Contains("w232_clock_stands", W232Switch.Names);
         Assert.Contains("w232_video_own", W232Switch.Names);
         Assert.Contains("w232_null_target", W232Switch.Names);
+        Assert.Contains("w232_duel_cue", W232Switch.Names);
+        Assert.True(W232Switch.Default("w232_duel_cue"));
+        Assert.Equal(1u << 29, W232Switch.NativeBits(n => n == "w232_duel_cue"));   // wo228.h kBitW232DuelCue
         Assert.Equal(1u << 28, W232Switch.NativeNullTarget);
     }
 }

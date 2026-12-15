@@ -86,9 +86,15 @@ public partial class GameBridge
         if (catalog is null || !catalog.TryGet(rowGuid, out var row)) return;
         string gid = ghost.ToString(CultureInfo.InvariantCulture);
         _w173LastRow[gid] = (row, Environment.TickCount64);
-        if (!_w173RealHits || !_isDamageAuthority) return;
+        // WO-232 (mp_w232_duel_cue): in a duel the joiner's game gives the host's figure the same striking window the host's game gives
+        // his: the swing's own timings, so his engine plans the perfect-block slot (the green shield) and, after a perfect block, opens
+        // the riposte -- the game's own, against the partner as against an NPC. The engine's own hit of that window is put back (WO-166's
+        // discard list): the duel's judge still decides the blow.
+        bool duelCue = !_isDamageAuthority && W137JoinerSession && Wo226DuelPvpOpen(ghost) && W232On("w232_duel_cue");
+        if (!duelCue && (!_w173RealHits || !_isDamageAuthority)) return;
         var f = Wo166Rules.StrikeFor(row);
         if (f is null) return;
+        if (duelCue) Interlocked.Increment(ref _w232CueStrikes);
         _ = Wo173FigureStrikeAsync("kcd2mp_" + gid, f.Value, ct);
     }
 

@@ -17,6 +17,8 @@
 #include "wo190_rules.h"
 #include "wo197.h"
 #include "wo197_rules.h"
+#include "wo228.h"
+#include "respawn.h"
 #include <cmath>
 #include "anchors.h"
 #include "fault_guard.h"
@@ -99,6 +101,7 @@ using SetStateFn = void(__fastcall*)(void* prop, int32_t v);
 SetStateFn g_setState = nullptr;
 bool g_setStateResolved = false;
 std::atomic<uint32_t> c_engineWindup{0}, c_engineStrike{0}, c_engineRestore{0}, c_engineOppPlayer{0}, c_engineOppOther{0};
+std::atomic<uint32_t> c_w232DuelFigEngine{0};   // WO-232: a duel partner's figure's swings wound up the engine's way
 
 bool code_bytes(const void* src, void* dst, size_t n) {
     KCDMP_FAULT_READ(site, "wo166::code");
@@ -530,6 +533,8 @@ bool plan_in_fight_on() {
 // true: plan. The copy's soul and the player's, looked up this frame; an unanswered relation plans nothing (fail closed).
 bool plan_allowed(uint32_t eid, const char* name) {
     if (!plan_in_fight_on()) return true;
+    // WO-232 (mp_w232_duel_cue): a duel's partner figure is this player's fight by the duel itself, whatever the skirmish relation reads
+    if (motion::is_avatar_eid(eid) && wo228::on(wo228::kBitW232DuelCue) && respawn::duel_running()) return true;
     const uint32_t pe = player_eid();
     void* cs = eid ? hits::soul_of_eid(eid) : nullptr;
     void* ps = pe ? hits::soul_of_eid(pe) : nullptr;
@@ -735,6 +740,20 @@ bool striking_recently(uint32_t eid) {
     return false;
 }
 
+int engine_pb(uint32_t eid) {
+    const double now = now_s();
+    const Strike* best = nullptr;
+    for (const auto& s : g_strikes)
+        if (s.eid == eid && s.planned > 0 && (!s.done || now - s.lastEnd < 2.0) && (!best || s.begin > best->begin)) best = &s;
+    if (!best) return -1;
+    if (best->pbStage >= 1 || best->pbPending) return 1;
+    motion::ModelRead pm{};
+    const uint32_t pe = player_eid();
+    const bool blocking = pe && motion::read_model(pe, &pm) && (pm.valid & motion::kMvState) && (pm.valid & motion::kMvPerfect) &&
+                          pm.opponentEid == eid && wo166rules::player_perfect_blocks(pm.state, pm.perfectBlock != 0);
+    return blocking ? 1 : 0;
+}
+
 void note_local_hit_dropped(uint32_t eid, float hp, float st) {
     c_localDropped.fetch_add(1);
     const bool ours = striking_recently(eid);
@@ -789,6 +808,10 @@ void tick() {
                     if (!s.targetSet) s.canHitWrote = set_can_hit(model, s.canHit);   // no target: ours, re-written every frame
                     if (oppMe && s.countdown && plan_allowed(s.eid, s.name.c_str())) s.planned = plan_defender_slots(ca);   // the attack's own planning: the perfect-block window
                     wo187::note_plan(s.name.c_str(), oppMe, s.planned, oppMe && s.countdown && s.planned == 0);   // WO-187 A3
+                    if (oppMe && motion::is_avatar_eid(s.eid))   // WO-232 (mp_w232_duel_cue): the partner's swing on this screen
+                        logf("W232-PBCUE figure=%s window=%u slots=%d -- %s", s.name.c_str(), s.n, s.planned,
+                             s.planned > 0 ? "the perfect block's slot (the green shield) planned the engine's way, as for an NPC's swing"
+                                           : "NO slot planned (no countdown, or the two are not in a fight on this game)");
                     (s.canHit ? c_canHitYes : c_canHitNo).fetch_add(1);
                     float wlen = -1, wcls = -1;
                     weapon_dims(ca, &wlen, &wcls);
@@ -1039,8 +1062,14 @@ uint8_t handle(uint8_t op, const uint8_t* body, size_t len, uint8_t* out, size_t
             Strike s;
             s.eid = eid; s.name = name; s.fields = f; s.weapon = weapon;
             s.begin = w.begin_ms / 1000.0; s.end = w.end_ms / 1000.0;
-            // WO-178: a copy (never a partner's figure: its swing is the partner's, WO-173) winds up the engine's way from the row's start
-            s.engine = !motion::is_avatar_eid(eid) && wo178::copy_engine_state_on() && resolve_set_state();
+            // WO-178: a copy (never a partner's figure: its swing is the partner's, WO-173) winds up the engine's way from the row's start.
+            // WO-232 (mp_w232_duel_cue): in a duel the partner's figure does too -- the defender's game is the duel's judge of each blow
+            // (WO-226), and only this way does the engine plan the defender's slots against it, so the perfect block's green shield, the
+            // engine's own window and the riposte after it (OpponentHit) are the game's, as against an NPC (p4h-pb on the raw window:
+            // the slot opened, the riposte pressed after a perfect block was an ordinary swing, 5 of 5)
+            const bool duelFig = motion::is_avatar_eid(eid) && wo228::on(wo228::kBitW232DuelCue) && respawn::duel_running();
+            s.engine = (!motion::is_avatar_eid(eid) || duelFig) && wo178::copy_engine_state_on() && resolve_set_state();
+            if (duelFig && s.engine) c_w232DuelFigEngine.fetch_add(1);
             s.hitAt = s.end - kStrikeTailMs / 1000.0;
             s.hitDist = std::isfinite(hitDist) ? hitDist : 0.0f; s.alignMax = std::isfinite(alignMax) ? alignMax : 0.0f;
             // WO-173: a partner's figure stays striking until the partner's measured hit has arrived (his game reports it a sampler period
@@ -1088,10 +1117,10 @@ int status_text(char* out, int n) {
     if (w0 < 0 || w0 >= n) return w0;
     // WO-187 A3: the shield windows the copies' wind-ups planned (slot types planned) and the plannings refused
     return w0 + std::snprintf(out + w0, n - w0, " engine_state=%s windups=%u engine_strikes=%u engine_restores=%u opp_player=%u opp_other=%u planned=%u plan_refused=%u"
-        " takeovers=%u takeover_kept=%u takeover_failed=%u plan_in_fight=%s plan_out_of_fight=%u plan_unanswered=%u",
+        " takeovers=%u takeover_kept=%u takeover_failed=%u plan_in_fight=%s plan_out_of_fight=%u plan_unanswered=%u w232_duel_figure_engine=%u",
         g_setState ? "armed" : (g_setStateResolved ? "not-armed" : "unresolved"), c_engineWindup.load(), c_engineStrike.load(), c_engineRestore.load(),
         c_engineOppPlayer.load(), c_engineOppOther.load(), c_planned.load(), c_planRefused.load(), c_takeovers.load(), c_takeoverKept.load(),
-        c_takeoverFailed.load(), plan_in_fight_on() ? "on" : "off", c_planOutOfFight.load(), c_planUnanswered.load());
+        c_takeoverFailed.load(), plan_in_fight_on() ? "on" : "off", c_planOutOfFight.load(), c_planUnanswered.load(), c_w232DuelFigEngine.load());
 }
 
 void set_plan_in_fight(bool on) { plan_in_fight_on(); g_planInFight.store(on ? 1 : 0); }

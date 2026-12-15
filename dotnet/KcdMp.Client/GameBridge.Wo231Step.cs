@@ -58,9 +58,13 @@ public partial class GameBridge
 
     /// <summary>The joiner: the host refused his replay as a step already taken -- his local copy of it is dropped and the host's values
     /// asked for (a checkpoint).</summary>
+    private string _w232LeftoverPath = "";
+    private long _w232LeftoverAtMs, _w232LeftoverTalks, _w232CueStrikes;
+
     private async Task Wo231OnStepRefusedAsync(uint closure, string path, int held)
     {
         Interlocked.Increment(ref _w231StepResync);
+        _w232LeftoverPath = path; Volatile.Write(ref _w232LeftoverAtMs, Environment.TickCount64);
         Console.WriteLine(FormattableString.Invariant(
             $"MP-W231 step joiner: replay {closure:X8} ({path}) was a step already taken in the host's world -- its {held} local step(s) are not asked; the host's values are asked for (checkpoint)"));
         await Wo137SendAsync(Protocol.QuestAskUp, Protocol.JoinTargetHost, Protocol.QuestAskResync, 0, "step-once");

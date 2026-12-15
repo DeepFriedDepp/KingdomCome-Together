@@ -31,6 +31,10 @@ public partial class GameBridge
     private double? _w232DiceMoney0;       // the joiner: his purse when the order came
     private long _w232DiceAskedAt;
     private string _w232DiceAskedNpc = "";
+    // the host: the NPCs whose joiner's conversation became a game of dice under its order (its hold's safety waits 30 min, not 5)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> _w232DiceGiven = new(StringComparer.OrdinalIgnoreCase);
+    private bool Wo232DiceGiven(string npc) => _w232DiceGiven.ContainsKey(npc);
+    private void Wo232DiceGivenEnd(string npc) => _w232DiceGiven.TryRemove(npc, out _);
 
     private string Wo232DiceStats() =>
         $"dice_asks={Interlocked.Read(ref _w232DiceAsks)} dice_orders={Interlocked.Read(ref _w232DiceOrders)} dice_refused={Interlocked.Read(ref _w232DiceRefusals)} " +
@@ -62,6 +66,23 @@ public partial class GameBridge
         _ = Wo137SendAsync(Protocol.QuestAskUp, Protocol.JoinTargetHost, W232DiceRules.Kind, 0, W232DiceRules.AskText(npc));
     }
 
+    /// <summary>The joiner: "Play dice" at a town table (dkz1). The table asks its seated player to play only after that player has taken
+    /// its seat's requests (so_dicetable_new.xml's use_challenger), which the copy may not make without the host's order -- so the host
+    /// is asked first, before any dialogue: it holds its NPC for this joiner and gives the order (the press follows it, kdcmp.lua).</summary>
+    private void Wo232DiceTable(string npc)
+    {
+        if (!W137Joiner || !W232On("w232_dice_npc") || !Wo137Text.IsNpc(npc)) return;
+        long now = Environment.TickCount64;
+        lock (_w232DiceLock)
+        {
+            if (_w232DiceNpc == npc || (_w232DiceAskedNpc == npc && now - _w232DiceAskedAt < 20_000)) return;
+            _w232DiceAskedNpc = npc; _w232DiceAskedAt = now;
+        }
+        Interlocked.Increment(ref _w232DiceAsks);
+        Console.WriteLine($"W232-DICE joiner: \"Play dice\" at the table of {npc} -- the host is asked to hold its NPC and give the copy's dice order");
+        _ = Wo137SendAsync(Protocol.QuestAskUp, Protocol.JoinTargetHost, W232DiceRules.Kind, 0, W232DiceRules.TableText(npc));
+    }
+
     /// <summary>The host: a joiner's dice ask, or his game's result.</summary>
     private void Wo232DiceOnAsk(byte src, string text)
     {
@@ -71,14 +92,47 @@ public partial class GameBridge
             Interlocked.Increment(ref _w232DiceAsksIn);
             bool held = _w137TalkHolds.TryGetValue(npc, out var h) && h.Peer == src;
             string? why = W232DiceRules.Refusal(W232On("w232_dice_npc"), held);
+            if (why is null) _w232DiceGiven[npc] = DateTime.UtcNow;
             if (why is null) Console.WriteLine($"W232-DICE host: ghost {src}'s game of dice with {npc} -- the dice order is given (the NPC stays held at its table here; its purse settles at the end)");
             else Console.WriteLine($"W232-DICE host: ghost {src}'s game of dice with {npc} -- refused: {why}");
             _ = Wo137SendAsync(Protocol.QuestHostUp, src, W232DiceRules.Kind, 0, why is null ? W232DiceRules.OrderText(npc) : W232DiceRules.RefusedText(npc, why));
             return;
         }
+        if (verb == "table")
+        {
+            Interlocked.Increment(ref _w232DiceAsksIn);
+            bool other = _w137TalkHolds.TryGetValue(npc, out var h0) && h0.Peer != src;
+            string? why = W232DiceRules.TableRefusal(W232On("w232_dice_npc"), other);
+            if (why is not null)
+            {
+                Console.WriteLine($"W232-DICE host: ghost {src}'s \"Play dice\" at the table of {npc} -- refused: {why}");
+                _ = Wo137SendAsync(Protocol.QuestHostUp, src, W232DiceRules.Kind, 0, W232DiceRules.RefusedText(npc, why));
+                return;
+            }
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    if (!_w137TalkHolds.ContainsKey(npc)) await Wo137HostTalkAsync(src, 0, true, npc);
+                    var since = _w137TalkHolds.TryGetValue(npc, out var h1) ? h1.Since : default;
+                    _w232DiceGiven[npc] = DateTime.UtcNow;
+                    Console.WriteLine($"W232-DICE host: ghost {src}'s \"Play dice\" at the table of {npc} -- its NPC is held here for him and the dice order is given");
+                    await Wo137SendAsync(Protocol.QuestHostUp, src, W232DiceRules.Kind, 0, W232DiceRules.OrderText(npc));
+                    // no conversation came of it in 40 s (his own talk's hold replaces this one): the NPC is free again
+                    await Task.Delay(40_000);
+                    if (_w137TalkHolds.TryGetValue(npc, out var h2) && h2.Peer == src && h2.Since == since)
+                    {
+                        Console.WriteLine($"W232-DICE host: no conversation of ghost {src} with {npc} came of his \"Play dice\" in 40 s -- the NPC is released");
+                        await Wo137HostTalkAsync(src, 0, false, npc);
+                    }
+                }
+                catch (Exception ex) { Console.WriteLine($"W232-DICE host: the table's hold of {npc} failed: {ex.Message}"); }
+            });
+            return;
+        }
         if (verb == "result" && double.TryParse(rest, NumberStyles.Float, CultureInfo.InvariantCulture, out double delta))
         {
-            Interlocked.Increment(ref _w232DiceSettled);
+            Interlocked.Increment(ref _w232DiceSettled);   // the hold's long safety stays until the conversation's own end (dkn1: the 5-min one fired between the result and the end)
             Console.WriteLine(FormattableString.Invariant($"W232-DICE host: ghost {src}'s game with {npc} is over: the joiner {(delta > 0 ? "won" : "lost")} {Math.Abs(delta):0.##} -- the NPC here {(delta > 0 ? "pays" : "takes")} it"));
             _ = ExecLuaAsync(FormattableString.Invariant($"if KCD2MP_W232DiceSettle then KCD2MP_W232DiceSettle(\"{npc}\", {delta:0.##}) end"));
             return;

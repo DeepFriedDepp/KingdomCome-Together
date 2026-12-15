@@ -20,6 +20,9 @@ public static class W232DiceRules
     public static string AskText(string npc) => "ask|" + npc;
     public static string ResultText(string npc, double delta) => FormattableString.Invariant($"result|{npc}|{delta:0.##}");
     public static string OrderText(string npc) => "order|" + npc;
+    /// <summary>The joiner's "Play dice" at a town table whose seated player is this copy (dkz1): the host holds its NPC for him and
+    /// gives the order before any dialogue, so the copy can take its seat's own requests and the table can ask it to play.</summary>
+    public static string TableText(string npc) => "table|" + npc;
     public static string RefusedText(string npc, string why) => $"refused|{npc}|{why}";
 
     /// <summary>"ask|npc", "order|npc", "refused|npc|why", "result|npc|delta" -> its parts; false on anything else.</summary>
@@ -32,7 +35,7 @@ public static class W232DiceRules
         verb = p[0]; npc = p[1]; rest = p.Length > 2 ? p[2] : "";
         return verb switch
         {
-            "ask" or "order" => p.Length == 2,
+            "ask" or "order" or "table" => p.Length == 2,
             "refused" => p.Length == 3 && rest.Length is > 0 and <= 80,
             "result" => p.Length == 3 && double.TryParse(rest, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && Math.Abs(d) <= MaxDelta,
             _ => false,
@@ -41,6 +44,15 @@ public static class W232DiceRules
 
     /// <summary>The host's word on a joiner's ask: null = the order is given; else why not. The host's real NPC must be held for that
     /// joiner's own conversation (WO-137's talk hold: the NPC sits at its table in this world while the joiner plays it there).</summary>
+    /// <summary>The host's word on a joiner's "Play dice" at a town table: null = it holds its NPC for him and gives the order.</summary>
+    public static string? TableRefusal(bool switchOn, bool heldForAnother) =>
+        !switchOn ? "w232_dice_npc is off on the host" : heldForAnother ? "the host's NPC is in another conversation" : null;
+
+    /// <summary>How long the host keeps a joiner's conversation hold before its safety lets the NPC go: 5 minutes for a talk; 30 for a talk that
+    /// became a game of dice under the host's order (dkzw1, dkcb, dkcd: a game runs 5-6 minutes, and the 5-minute safety freed the host's
+    /// NPC 10 s before the joiner's game ended). The talk's end releases it at once either way.</summary>
+    public static TimeSpan HoldLimit(bool diceGame) => TimeSpan.FromMinutes(diceGame ? 30 : 5);
+
     public static string? Refusal(bool switchOn, bool heldForThatJoiner) =>
         !switchOn ? "w232_dice_npc is off on the host" : !heldForThatJoiner ? "the host's NPC is not held for this joiner's conversation" : null;
 
