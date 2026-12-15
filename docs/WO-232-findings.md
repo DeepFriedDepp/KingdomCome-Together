@@ -29,7 +29,7 @@ Hour 0 was 16:49 (2026-12-13, Pacific time). Times are the bench PC's clock.
 | 3.B | 08:49 (12-15) | **cut as a whole** at 23:43, by the order's cut list (section 3.2) |
 | 4 | 11:49 | staged from 20:38 beside 3.A; the step taken once met 22:35; DARK written as numbers 20:55; the knocked-out body, the joiner's own knock-out and the objective's place tried and cut (00:19–01:31); the HUD met 04:12; Phase 1's items 6–7 built and met 07:17; pushed 07:31 (`fc0ab99`), **4 h 18 min inside the phase's end** |
 | 5 | 14:19 | the final code built 07:32 (`p5` from `fc0ab99`); the re-checks 07:33–13:01 (two Trosky runs re-run with the bench's staging on, the duel set run three times); the soak four times (the first two not a fair pair, the third stopped by the bench's low-memory guard), its verdict 13:43; the joiner's memory on the control build 13:44–14:02. Ended 14:02 (17 min inside the phase's end) |
-| 6 | 16:49 | PHASE6ROW |
+| 6 | 16:49 | the gates on the final code 14:03–14:09 (all PASS); the documents committed 14:10 (`a46361d`); the installer by the release-candidate path 14:13–14:27, signed ("Official build 0.67.0"); the push and the last no-input-capture gate from 14:28. Ended about 14:48, 2 h inside the phase's end |
 
 ## 1. Phase 1 — duels
 
@@ -568,4 +568,18 @@ The full, current list lives in **[Known issues](docs/KNOWN-ISSUES.md)**. What c
 
 ## 9. The installer [bench]
 
-INSTALLER
+`tools/Build-Installer.ps1 -Version 0.67.0 -ReleaseCandidate` from a clean clone of `a46361d` (the start saves copied in), signed with
+the project's key (set for that build's process only). **The release-candidate path**, because the soak failed (section 5); the
+build says so itself: "not soak-tested: release candidate, not for public release".
+
+| | |
+|---|---|
+| file | `KingdomComeTogether-Setup-0.67.0-a46361d-2612152213.exe` |
+| size | 108,636,739 bytes (103.6 MB) |
+| SHA-256 | `b3533793690b60865aeaf4f09743bd914e8de8e9de72a3968906b92304067de4` |
+| build id | `a46361d-2612152213` |
+| official check | **"Official build 0.67.0 (signed by the project's key; every file as signed)"**, 13 files signed |
+| the build's gates | the install tests 41/41; the no-input-tooling gate (1,039 files, 0 hits), the no-screenshot gate (0 hits) and the no-input-capture gate (PASS) over the payload; the relay fault-mode gate 37/37; the live save round trip on the bench (PASS: the weapon drawn before and after a save and reload, the save healthy, 0 stuck fights); the real saves' hash list MATCH after it |
+| where | on this PC only: no tag, no GitHub release, no announcement |
+
+The launcher build warns NU1903 (System.Text.Json 10.0.0), as 0.66.9's did; not changed here.
