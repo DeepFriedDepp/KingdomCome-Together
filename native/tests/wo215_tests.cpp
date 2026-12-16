@@ -152,6 +152,29 @@ int wo215_tests(int* passed) {
     WCHECK(!ghost_fight(false, true, 1, 1, 60.0), "the twin (ghost_fight off): never");
     WCHECK(!ghost_fight(true, false, 1, 1, 60.0) && !ghost_fight(true, true, 0, 0, 60.0), "not in combat, or no opponent: nothing to clear");
 
+    // ---- WO-233 H16 the measuring step: which link of the combat-actor validate's chain is null (first break wins)
+    {
+        const ChainRead good{true, true}, nul{true, false}, bad{false, false};
+        WCHECK(classify_chain(false, false, good, good, good) == GhostLink::NoBody, "no entity of that name: no_body");
+        WCHECK(classify_chain(true, false, good, good, good) == GhostLink::NoActor, "an entity with no C_Actor: no_actor");
+        WCHECK(classify_chain(true, true, nul, good, good) == GhostLink::PNull, "[actor+0x2F0] null: p_null (even if later reads would be null too)");
+        WCHECK(classify_chain(true, true, nul, nul, nul) == GhostLink::PNull, "the first null link is named, not the last");
+        WCHECK(classify_chain(true, true, bad, good, good) == GhostLink::PUnreadable, "a faulted first read is not a null");
+        WCHECK(classify_chain(true, true, good, nul, good) == GhostLink::INull, "[P+0x18] null: i_null");
+        WCHECK(classify_chain(true, true, good, bad, good) == GhostLink::IUnreadable, "i unreadable");
+        WCHECK(classify_chain(true, true, good, good, nul) == GhostLink::QNull, "[[P+0x18]+0x18] null: q_null");
+        WCHECK(classify_chain(true, true, good, good, bad) == GhostLink::QUnreadable, "q unreadable");
+        WCHECK(classify_chain(true, true, good, good, good) == GhostLink::Whole, "all three present: whole (the failure is past the chain)");
+        // every outcome has its own distinct name (the status line counts them by name)
+        bool distinct = true;
+        for (int a = 0; a < static_cast<int>(GhostLink::kCount); ++a)
+            for (int b = a + 1; b < static_cast<int>(GhostLink::kCount); ++b)
+                if (!std::strcmp(ghost_link_name(static_cast<GhostLink>(a)), ghost_link_name(static_cast<GhostLink>(b)))) distinct = false;
+        WCHECK(distinct && !std::strcmp(ghost_link_name(GhostLink::PNull), "p_null") && !std::strcmp(ghost_link_name(GhostLink::Whole), "whole"), "the outcome names");
+        WCHECK(look_line_due(1) && look_line_due(40) && !look_line_due(41) && look_line_due(50) && !look_line_due(51), "the first 40 lines in full, then every 25th");
+        WCHECK(ghost_look(true) && !ghost_look(false), "the twin: the 'dormant' switch off, no look");
+    }
+
     *passed = g_pass;
     return g_fail;
 }

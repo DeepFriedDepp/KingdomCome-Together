@@ -111,7 +111,22 @@ public partial class GameBridge
         _w215GhostToldMs[name] = now;
         long k = Interlocked.Increment(ref _w215GhostTold);
         if (k <= 50 || k % 50 == 0) Console.WriteLine($"MP-W215 ghost {name}: the engine could not set up its combat actor -> the mod unbinds and parks it [n={k}]");
+        if (W215On("dormant")) _ = Wo215GhostLookAsync(name);   // WO-233 H16: asked first, so the read comes before the park (hide, pause) where it can; no behaviour
         _ = ExecLuaAsync($"if KCD2MP_W215Ghost then KCD2MP_W215Ghost(\"{name}\") end");
+    }
+
+    /// <summary>WO-233 H16: tell the DLL a copy's combat actor failed; it reads the validate's chain raw and logs WO215-GHOST-LOOK. Measuring only.</summary>
+    private async Task Wo215GhostLookAsync(string name)
+    {
+        try
+        {
+            var nb = Encoding.ASCII.GetBytes(name.Length > 60 ? name[..60] : name);
+            var body = new byte[1 + nb.Length];
+            body[0] = (byte)nb.Length;
+            nb.CopyTo(body, 1);
+            await _combat.Wo163Async(Protocol.Wo215OpGhostLook, body);
+        }
+        catch { }
     }
 
     /// <summary>A.0's probe on one body: the request the DLL builds the engine's own way (op 152), its answer logged.</summary>

@@ -15,6 +15,8 @@
 //   151 Status -> text
 //   152 Probe (A.0, the bench): [mode:1][nameLen:1][name][x y z yaw:4f][gait:1][secs:2] -> [ok:1][id:4][why...]
 //        mode 1 order (exact when gait has bit 0x80) / 2 stop / 3 follow a line for secs (a new order every frame) / 4 release
+//   154 GhostLook [nameLen:1][name] -> [link:1] (WO-233 H16, the joiner's measuring step: why a copy's combat actor failed; one log line; rides
+//        the "dormant" switch, the one the mod's Lua marks a ghost under)
 //   153 Tune [correctCm:2][perFrame:1]([minMs:2][stepCm:2][maxMs:2][leadMs:2]([approachCm:2])) -> the same eleven values back (13 bytes)
 //        (mp_route_correct_m; the route's per-frame mode and its cadence -- the bench's sweep; 0xFFFF / 0xFF leave a value as it is)
 #include <cstddef>
@@ -24,7 +26,7 @@
 
 namespace kcdmp::wo215 {
 
-constexpr uint8_t kOpConfig = 150, kOpStatus = 151, kOpProbe = 152, kOpTune = 153;
+constexpr uint8_t kOpConfig = 150, kOpStatus = 151, kOpProbe = 152, kOpTune = 153, kOpGhostLook = 154;
 
 bool on(uint32_t bit);   // the agent's word, less the bench twin's
 bool route_armed();      // A.0's request was found on this build (and has not faulted)
@@ -88,6 +90,9 @@ bool dormant_host(uint32_t eid, void* ent, const char* name, double now);
 // unbound, parked, reported, never left standing; E reads the set. Main thread.
 void note_ghost(uint32_t eid, const char* name);
 bool ghost(uint32_t eid);
+// WO-233 H16 (the joiner, main thread; op 154): why did the engine fail this copy's combat actor? Reads the validate's chain actor+0x2F0 ->
+// +0x18 -> +0x18 raw (no engine call), logs WO215-GHOST-LOOK with the first null link, counts it. Returns the link (wo215_rules.h GhostLink).
+uint8_t ghost_look_op(const char* name);
 
 void tick();   // main thread, every frame: the probe's follow and windows, the status lines
 int status(char* out, int n);
