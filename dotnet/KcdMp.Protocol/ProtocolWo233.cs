@@ -57,11 +57,17 @@ public static class W233Switch
     /// field's torture talk, 20:32:16-17). The script's own (no DLL bit).
     /// w233_obj_either -- an objective finished by either player counts for both: a journal objective the joiner's own world completes (an engine
     /// item trigger over his inventory: the herb objectives) is asked of the host, which pulses the same completion while its State still has
-    /// the joiner's old value (Phase 4 A).</summary>
+    /// the joiner's old value (Phase 4 A).
+    /// w233_join_first -- the listener is beside the host and listening before a story conversation's first line: (a) a WO-231 placement
+    /// whose wait was ended (the host's "go") or overtaken by the led conversation's own bring while its spot was looked for is not made
+    /// (bench p2-rr1: a 3 s space test finished after both and put the leader back 141 m off, at the host's place before the fade; the
+    /// listen's first try was refused, "farther than 30 m", and the joiner heard the first line as a subtitle only); (b) a listener the
+    /// host's story moved away from (more than 30 m) is placed at the offer and joins at once, not a second later (bench p2-rh1: placed
+    /// 2.2 s after the offer, joined after the first line had begun). The agent's own (no DLL bit).</summary>
     public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host",
         "w233_story_reward", "w233_story_memory", "w233_profile_fast", "w233_host_ff", "w233_scene_seat",
         "w233_duel_quiet", "w233_duel_lock", "w233_duel_ease", "w233_duel_ledger", "w233_seat_host", "w233_pose_smooth", "w233_talk_tail",
-        "w233_twin_anim", "w233_obj_either"];
+        "w233_twin_anim", "w233_obj_either", "w233_join_first"];
 
     public static readonly HashSet<string> DefaultOff = [];
 

@@ -30,6 +30,7 @@ public partial class GameBridge
 
     private void Wo231OnConnect(CancellationToken ct) => _ = Wo231TellModAsync();
 
+    private long _w231BringStale;
     private long _w231Waits, _w231StartedBeside, _w231GaveUp, _w231Brought, _w231BringRefused, _w231BringsAsked, _w231MovesSkipped, _w231FollowStale, _w231Arrests;
     private long _w231ReadyTold = -1, _w231ReadyToldMs;
     private long _w231WaitSinceMs, _w231PartnerFreeSinceMs, _w231WaitMaxMs;
@@ -40,7 +41,7 @@ public partial class GameBridge
     private long _w231HostTravelMs;
 
     private string Wo231StatsLine() =>
-        $"MP-W231-STATS {string.Join(' ', W231Switch.Names.Select(n => $"{n}={(W231On(n) ? "on" : "off")}"))} | talk_waits={Interlocked.Read(ref _w231Waits)} started_beside={Interlocked.Read(ref _w231StartedBeside)} late_joins={Interlocked.Read(ref _w231GaveUp)} wait_max_ms={Interlocked.Read(ref _w231WaitMaxMs)} brought={Interlocked.Read(ref _w231Brought)} bring_refused={Interlocked.Read(ref _w231BringRefused)} brings_asked={Interlocked.Read(ref _w231BringsAsked)} moves_skipped_in_talk={Interlocked.Read(ref _w231MovesSkipped)} follows_stale={Interlocked.Read(ref _w231FollowStale)} arrests_seen={Interlocked.Read(ref _w231Arrests)} arrest_join_holds={Interlocked.Read(ref _w231ArrestHolds)} wait_resent={Interlocked.Read(ref _w231WaitResent)}{Wo231MoreStats()}{Wo231EntryStats()}{Wo231StepStats()}";
+        $"MP-W231-STATS {string.Join(' ', W231Switch.Names.Select(n => $"{n}={(W231On(n) ? "on" : "off")}"))} | talk_waits={Interlocked.Read(ref _w231Waits)} started_beside={Interlocked.Read(ref _w231StartedBeside)} late_joins={Interlocked.Read(ref _w231GaveUp)} wait_max_ms={Interlocked.Read(ref _w231WaitMaxMs)} brought={Interlocked.Read(ref _w231Brought)} bring_stale={Interlocked.Read(ref _w231BringStale)} bring_refused={Interlocked.Read(ref _w231BringRefused)} brings_asked={Interlocked.Read(ref _w231BringsAsked)} moves_skipped_in_talk={Interlocked.Read(ref _w231MovesSkipped)} follows_stale={Interlocked.Read(ref _w231FollowStale)} arrests_seen={Interlocked.Read(ref _w231Arrests)} arrest_join_holds={Interlocked.Read(ref _w231ArrestHolds)} wait_resent={Interlocked.Read(ref _w231WaitResent)}{Wo231MoreStats()}{Wo231EntryStats()}{Wo231StepStats()}";
 
     /// <summary>The 4 Hz session tick: the switches to the script every 60 s, the stats every 30 s, the partner's word every tick.</summary>
     private void Wo231Tick(long n)
@@ -366,8 +367,21 @@ public partial class GameBridge
             }
             _w179OwnMoveMs = Environment.TickCount64;
             Wo228NotePlaced();   // a scene's move: no trespass of his own (WO-233)
-            var pr = await W229PlaceAsync(at.Item1, at.Item2, at.Item3, 1.5f, "the partner's story conversation (WO-231)");
+            // WO-233 (w233_join_first): bench p2-rr1 -- this placement's space test took 3 s; meanwhile the host said "go" and the led
+            // conversation's own bring put this player beside the host; the stale spot (the host's place before the fade) won, 141 m off
+            long began = Environment.TickCount64;
+            string? Stale() => !W233On("w233_join_first") ? null
+                : _w231BringTo is not { } cur || cur.AtMs != bt.AtMs ? "the partner's wait was ended or replaced while the spot was looked for"
+                : Volatile.Read(ref _w233BringStartMs) >= began ? "the conversation this player leads brought him beside the host meanwhile" : null;
+            var pr = await W229PlaceAsync(at.Item1, at.Item2, at.Item3, 1.5f, "the partner's story conversation (WO-231)", stale: Stale);
             Wo228NotePlaced();
+            if (pr is null && Stale() is { } staleWhy)
+            {
+                Interlocked.Increment(ref _w231BringStale);
+                if (_w231BringTo is { } still && still.AtMs == bt.AtMs) _w231BringTo = null;
+                Console.WriteLine($"W231-TALK not brought to the partner's story conversation: {staleWhy}");
+                return;
+            }
             if (pr is { Ok: true })
             {
                 Interlocked.Increment(ref _w231Brought);

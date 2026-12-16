@@ -1001,6 +1001,20 @@ public partial class GameBridge
     {
         if (auto) _w228AutoOffers[src] = (cid, Environment.TickCount64, 0, false, false, false, 0);
         else _w228AutoOffers.TryRemove(src, out _);
+        // WO-233 (w233_join_first): a far listener the host's story moved away from is placed now, not at the next scene tick
+        if (auto && W137Joiner && W228On("w228_listen") && W233On("w233_join_first") && Wo228FarAfterStory(src, Environment.TickCount64))
+            _ = Wo228SceneTickAsync();
+    }
+
+    /// <summary>WO-233: the host's story (a scene, or the stretch) moved the host within the last moments and this player stands beyond the
+    /// listening range -- the script's own 30 m rule will refuse the join, so the placement comes first.</summary>
+    private bool Wo228FarAfterStory(byte starter, long now)
+    {
+        if (!W228On("w228_scene_follow") || !W137Joiner || starter != Wo228HostId() || !_ghostLastPos.TryGetValue(starter, out var hp)) return false;
+        float mx = _w179HavePos ? _w179X : _lastX, my = _w179HavePos ? _w179Y : _lastY;
+        bool moved = _w228Stretch || (_w228StretchEndMs > 0 && now - _w228StretchEndMs < Wo228Rules.StoryMovedWindowMs) ||
+                     _w228Host.LastPlayed(now, _ => true, Wo228Rules.StoryMovedWindowMs) is not null;
+        return moved && Wo179Rules.Dist2D(mx, my, hp.X, hp.Y) > Wo228Rules.ListenRangeM;
     }
 
     private void Wo228OnOfferGone(byte src, int cid)
@@ -1043,7 +1057,11 @@ public partial class GameBridge
         foreach (var kv in _w228AutoOffers)
         {
             var o = kv.Value;
-            if (o.Done || now - o.SinceMs < Wo228Rules.ListenRetryMs || now - o.AskedMs < Wo228Rules.ListenAskGapMs) continue;
+            if (o.Done) continue;
+            // WO-233 (w233_join_first): bench p2-rh1 -- the host's Fader moved him 145 m and his story conversation started 2 ms later; the
+            // script's first try was refused ("farther than 30 m") and this placement waited for its second: joined after the first line
+            bool atOnce = W233On("w233_join_first") && !o.Placed && Wo228FarAfterStory(kv.Key, now);
+            if (!atOnce && (now - o.SinceMs < Wo228Rules.ListenRetryMs || now - o.AskedMs < Wo228Rules.ListenAskGapMs)) continue;
             bool known; string anchor = "";
             lock (_w3cLock) { known = _w3cOffers.TryGetValue(kv.Key, out var off) && off.Cid == o.Cid; if (known) anchor = off.Anchor; }
             if (!known) { _w228AutoOffers.TryRemove(kv.Key, out _); continue; }
@@ -1054,12 +1072,18 @@ public partial class GameBridge
                 float d = Wo179Rules.Dist2D(mx, my, hp.X, hp.Y);
                 bool moved = _w228Stretch || (_w228StretchEndMs > 0 && now - _w228StretchEndMs < Wo228Rules.StoryMovedWindowMs) ||
                              _w228Host.LastPlayed(now, _ => true, Wo228Rules.StoryMovedWindowMs) is not null;
-                if (Wo228Rules.ListenPlaces(moved, o.Placed, now - o.SinceMs, d))
+                if (Wo228Rules.ListenPlaces(moved, o.Placed, now - o.SinceMs, d, atOnce))
                 {
                     _w228AutoOffers[kv.Key] = o with { Placed = true };
                     Interlocked.Increment(ref _w228ListenPlaced);
-                    Console.WriteLine(FormattableString.Invariant($"W228-LISTEN conversation {o.Cid} of the host stands and this player is {d:F0} m away {(_w228Stretch ? "while the host plays another character" : "after the story moved the host")} -- placed at the host"));
-                    _ = Wo228PlaceAtHostAsync("the host's conversation, started where the story took him", force: true);   // not awaited: the next ask is a second away
+                    Console.WriteLine(FormattableString.Invariant($"W228-LISTEN conversation {o.Cid} of the host stands and this player is {d:F0} m away {(_w228Stretch ? "while the host plays another character" : "after the story moved the host")} -- placed at the host{(atOnce ? " at the offer (WO-233)" : "")}"));
+                    if (atOnce)
+                    {
+                        // placed first, then asked: the script's 30 m rule reads him where he now stands (the ask below)
+                        Interlocked.Increment(ref _w233ListenAtOnce);
+                        await Wo228PlaceAtHostAsync("the host's conversation, started where the story took him", force: true, quick: true);
+                    }
+                    else _ = Wo228PlaceAtHostAsync("the host's conversation, started where the story took him", force: true);   // not awaited: the next ask is a second away
                 }
             }
             Interlocked.Increment(ref _w228ListenRetries);
@@ -1175,7 +1199,9 @@ public partial class GameBridge
     private int _w228Placing;
 
     /// <summary>Item 3: this player beside the host's Henry (within 5 m), his clock the host's; then what is true is logged.</summary>
-    private async Task Wo228PlaceAtHostAsync(string why, bool force = false)
+    /// <param name="quick">WO-233 (w233_join_first): the listen's placement at the offer -- back as soon as he stands beside the host (the
+    /// clock and the look 3 s later are the scene follow's; the join is asked right after this).</param>
+    private async Task Wo228PlaceAtHostAsync(string why, bool force = false, bool quick = false)
     {
         if (Wo231KeepStill($"the scene follow ({why})")) return;   // WO-231 Phase 1 item 4
         if (Interlocked.CompareExchange(ref _w228Placing, 1, 0) != 0) return;
@@ -1201,6 +1227,7 @@ public partial class GameBridge
                 }
                 Volatile.Write(ref _w228PlacedMs, Environment.TickCount64);
             }
+            if (quick) { Console.WriteLine(FormattableString.Invariant($"W228-FOLLOW {why}: this player was {d0:F1} m from the host -- {placed} (the listen's join is asked now)")); return; }
             string clock = await Wo228ClockToHostAsync();
             Console.WriteLine(FormattableString.Invariant($"W228-FOLLOW {why}: this player was {d0:F1} m from the host -- {placed}; {clock}"));
             await Task.Delay(3000);
