@@ -70,6 +70,11 @@ int w231_set(uint8_t mode, char* out, int n);
 // WO-233 (mp_w233_story_host), the joiner: the agent's word on a held copy of a hosted story talk -- mode 0 = drop it (the host's world
 // plays it), 1 = run it here (the host's world did not take it); an empty path = every held copy.
 int w233_hosted(uint8_t mode, const char* path, size_t pathLen, char* out, int n);
+// WO-233 item 5 (kSubW233Reward): 0 the host takes its queue (AddReward paths, and "S <dialogue> <sequence> <role>" for a chosen line);
+// 1 the leader gives an AddReward; 2 the leader gives a chosen line's speech XP and reputation ("<dialogue> <sequence> <target> <npcs>");
+// 3 the host: the led conversation ended
+int w233_reward(uint8_t mode, const char* path, size_t pathLen, char* out, int n);
+int w233_ledger(uint8_t mode, const char* path, size_t pathLen, const char* name, size_t nameLen, char* out, int n);   // WO-233 P4 B (kSubW233Ledger)
 int w231_status(char* out, int n);
 // WO-231 Phase 2 (mp_w231_entry_counts), the host: kind 0 = reset (forget every place), 1 = the joiner's entry or leave of an area
 // trigger (path, port), queued for the next frame. Returns the status text's length.

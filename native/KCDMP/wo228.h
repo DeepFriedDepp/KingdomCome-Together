@@ -30,6 +30,8 @@ constexpr uint8_t kSubEnqueued = 5;   // [len][name] -> "known=0|1 age_ms=<n>": 
 constexpr uint8_t kSubW231Talk = 6;   // [mode] 0 = the partner is not beside this player, 1 = he is (or there is none), 2 = run every waiting start now -> status text
 constexpr uint8_t kSubW233Hosted = 9; // [mode][pathLen u16][path] WO-233 the joiner's held copy of a hosted story talk: 0 = drop it, 1 = run it (empty path = every one) -> status text
 constexpr uint8_t kSubW233Dlg = 8;    // [cmd][arg i32] WO-233 the leader's answer (wo233_dlg.h kCmd*) -> status text
+constexpr uint8_t kSubW233Reward = 10; // [mode][pathLen u16][path] WO-233 item 5: 0 = the host takes its refused reward paths (one a line), 1 = give one here
+constexpr uint8_t kSubW233Ledger = 11; // [mode][pathLen u16][path][nameLen u8][name] WO-233 P4 B: 0 = read a choice's used flag, 1 = mark it, 2 = take the reads
 constexpr uint8_t kSubW231Entry = 7;  // [kind][pathLen u16][path][portLen][port] (kind 0 = reset, nothing after it) -> status text
 
 // the native word's bits (the agent's W228Switch.NativeNames, in order)
@@ -45,6 +47,8 @@ constexpr uint32_t kBitFreezeHold = 1u << 8;  // a frozen copy keeps its guards 
 constexpr uint32_t kBitTreeQuiet = 1u << 9;   // none of a woken copy's behaviour-tree subbrains is updated in its running state: its trees are never resumed, so never torn down (wo226_sched.cpp)
 constexpr uint32_t kBitTalkKeep = 1u << 10;  // a copy in a conversation here is the conversation's: not frozen again by the census, given no order, its order's guards taken off (wo216.cpp, carry_out.cpp)
 constexpr uint32_t kBitsAll = (1u << 11) - 1;
+// WO-233's host fast-forward watch rides in bit 11 (outside kBitsAll; the agent's W233Switch.NativeBits; its twin is KCDMP_TEST_W233_OFF)
+constexpr uint32_t kBitW233HostFF = 1u << 11;   // the host's NPCs' end FastForward past 5 s: logged, never cancelled (wo201.cpp)
 // WO-230's switches ride in this word's upper half (the agent sends them with WO-228's: one op, one word; its own twin is the agent's,
 // KCDMP_TEST_W230_OFF). They are no part of kBitsAll: KCDMP_TEST_W228_OFF=all leaves them alone.
 constexpr uint32_t kBitW230SceneBoth = 1u << 16;    // a scene a joiner's replayed step starts is started in the host's world (wo200.cpp gate)
@@ -65,7 +69,9 @@ constexpr uint32_t kBitW232DuelHalf = 1u << 26;    // the winner's clinch strike
 constexpr uint32_t kBitW232DiceNpc = 1u << 27;     // the host's dice order: a talking copy's table requests go through (talk_hold.cpp, op 233)
 // WO-233's switch rides here too (bit 30; the agent's W233Switch.NativeBits; its twin is KCDMP_TEST_W233_OFF).
 constexpr uint32_t kBitW233StoryHost = 1u << 30;   // a story conversation a joiner's step starts is played by the host's world; his copy never starts (wo200.cpp gate, w231_tick)
-constexpr uint32_t kBitsDefault = kBitW233StoryHost | kBitsAll | kBitW230SceneBoth | kBitW230StepThread | kBitW231StoryTalk | kBitW231EntryCounts | kBitW231StepOnce |
+constexpr uint32_t kBitW233StoryReward = 1u << 15;  // the led conversation's rewards the host's Henry is refused are given in the leader's game; codex stays with both (wo200.cpp)
+constexpr uint32_t kBitW233ProfileFast = 1u << 31;  // the quest-layer op finds the profile manager by its known route first (wo189.cpp; bench p2-rh2: 0.5-0.9 s a call)
+constexpr uint32_t kBitsDefault = kBitW233StoryHost | kBitW233StoryReward | kBitW233ProfileFast | kBitW233HostFF | kBitsAll | kBitW230SceneBoth | kBitW230StepThread | kBitW231StoryTalk | kBitW231EntryCounts | kBitW231StepOnce |
                                   kBitW231DiceOwn | kBitW232NullTarget | kBitW232DuelFast | kBitW232DuelReach | kBitW232DuelWeapon | kBitW232DuelClinchGap | kBitW232DuelHalf | kBitW232DiceNpc | kBitW232DuelCue;
 
 uint8_t role();

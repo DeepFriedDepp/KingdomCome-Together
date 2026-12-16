@@ -160,6 +160,7 @@ public partial class GameBridge
         Wo183OnEngineLine(line);              // WO-183: a punishment dialogue (the crime process) -- never consumes
         Wo231OnEngineLine(line);              // WO-231: the guard's arrest chat with a listener ends the listen -- never consumes
         Wo233OnEngineLine(line);              // WO-233 Phase 2: the host's led conversation starts or ends -- never consumes
+        Wo233MemoryOnEngineLine(line);        // WO-233 Phase 4 B: a story conversation's choices (their memory goes to the joiner) -- never consumes
         if (line.StartsWith(Wo184Rules.ObserverPrefix, StringComparison.Ordinal) || line.Contains(Wo184Rules.RefusedMarker, StringComparison.Ordinal)
             || line.StartsWith(Wo184Rules.ExitDialogLine, StringComparison.Ordinal) || line.StartsWith("OnChatWithFocus: ", StringComparison.Ordinal)) return;
         Wo172OnEngineLine(line);              // WO-172 H1: the trade screen's own UI sounds -- never consumes

@@ -10,8 +10,10 @@
 #include "fault_guard.h"
 #include "log.h"
 #include "npcstate.h"
+#include "wo228.h"
 
 #include <windows.h>
+#include <psapi.h>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -59,11 +61,13 @@ template <class T> bool rd(const void* base, ptrdiff_t off, T* out) {
 
 // Committed, readable memory at p (a VirtualQuery, the last region kept): the .data scan below reads every qword as a pointer, and
 // most are not (floats, ids) -- each was a counted fault (0.61.0/0.61.5 field and rig: wo189::read 269 a session)
+std::atomic<uint32_t> c_vq{0};   // WO-233: the VirtualQuery calls readable() made (the quest-layer op's cost line reads the difference)
 bool readable(const void* p) {
     static uintptr_t lo = 0, hi = 0;
     const auto a = reinterpret_cast<uintptr_t>(p);
     if (!fault::plausible_address(a) || (a & 7) != 0) return false;
     if (a >= lo && a + 8 <= hi) return true;
+    c_vq.fetch_add(1, std::memory_order_relaxed);
     MEMORY_BASIC_INFORMATION mbi{};
     if (VirtualQuery(p, &mbi, sizeof mbi) != sizeof mbi || mbi.State != MEM_COMMIT) return false;
     const DWORD prot = mbi.Protect & 0xFF;
@@ -396,6 +400,7 @@ using ReleaseFn = void* (*)(void* h, uint32_t flags);
 GetMgrFn g_getMgr = nullptr; EnableFn g_enable = nullptr; ReleaseFn g_releaseFn = nullptr;
 int g_entOff = -1, g_vecOff = -1, g_mgrO1 = -1, g_mgrO2 = -1;
 bool g_mgrScanned = false;
+size_t g_lastProfiles = 0;   // the profile vector's length at its last read (the cost line)
 bool g_pfResolved = false;
 const char* g_pfWhy = "not resolved";
 std::unordered_map<std::string, void*> g_handles;   // main thread: the handles this DLL took, by profile name
@@ -426,6 +431,14 @@ bool resolve_profiles() {
 void* profile_manager() {
     if (!resolve_profiles()) return nullptr;
     void* gi = engine::game_iface();
+    // WO-233 (w233_profile_fast): the two-level route the manager was found on is read first, guarded and checked by the manager's
+    // vftable, with no VirtualQuery. Bench p2-rh2: the entity-module route below never finds it on this build, so every call ran its
+    // 128-slot search (a VirtualQuery a slot) before reaching this route -- 0.5-0.9 s of the main thread a call on the joiner, 19-23 s a
+    // report run; 6-9 s for the host's one list at a join, past the agent's wait (33 of 34 join catch-ups of WO-232/233 never read).
+    if (wo228::on(wo228::kBitW233ProfileFast) && g_mgrO1 >= 0) {
+        void* p = nullptr; void* m = nullptr;
+        if (rd(gi, g_mgrO1, &p) && p && rd(p, g_mgrO2, &m) && m && is_a(m, g_vftMgr)) return m;
+    }
     if (void* ent = pointer_to(gi, g_vftEnt, 0x400, &g_entOff)) {
         void* mgr = nullptr;
         KCDMP_FAULT_CALL(site, "wo189::GetGameProfileManager");
@@ -460,6 +473,7 @@ bool profiles(void* mgr, void*** begin, size_t* count) {
         if (n > 20000 || (static_cast<char*>(e) - static_cast<char*>(b)) % 8) return false;
         if (!rd(b, 0, &first) || !is_a(first, g_vftProfile)) return false;
         *begin = static_cast<void**>(b); *count = n;
+        g_lastProfiles = n;
         return true;
     };
     if (g_vecOff >= 0 && at(g_vecOff)) return true;
@@ -472,9 +486,35 @@ std::string profile_name(void* p) {
     return rd(p, kProfileName, &s) && text_at(s, &out, 120) ? out : "";
 }
 
+// WO-233 (w233_profile_fast): the level's profiles by name, built once per profile vector (its begin and length; a load makes a new one)
+// and each hit checked again (its class and its name). A layer change then touches one profile instead of every one of the level's.
+std::unordered_map<std::string, void*> g_profIndex;
+void** g_profIndexB = nullptr;
+size_t g_profIndexN = 0;
+std::atomic<uint32_t> c_profIndexBuilds{0};
 void* profile_by_name(void* mgr, const std::string& name) {
     void** b = nullptr; size_t n = 0;
     if (!profiles(mgr, &b, &n)) return nullptr;
+    if (wo228::on(wo228::kBitW233ProfileFast)) {
+        if (b != g_profIndexB || n != g_profIndexN) {
+            g_profIndex.clear();
+            for (size_t i = 0; i < n; ++i) {
+                void* p = nullptr;
+                if (!rd(b, static_cast<ptrdiff_t>(i * 8), &p) || !is_a(p, g_vftProfile)) continue;
+                std::string nm = profile_name(p);
+                if (!nm.empty()) g_profIndex.emplace(std::move(nm), p);   // the first of a name, as the scan below finds it
+            }
+            g_profIndexB = b; g_profIndexN = n;
+            c_profIndexBuilds.fetch_add(1);
+            logf("WO233-PROFILE-INDEX built: %zu named profiles of %zu in this level's vector [builds=%u]", g_profIndex.size(), n, c_profIndexBuilds.load());
+        }
+        auto it = g_profIndex.find(name);
+        if (it != g_profIndex.end()) {
+            if (is_a(it->second, g_vftProfile) && profile_name(it->second) == name) return it->second;
+            g_profIndexB = nullptr;   // the index is stale: the scan below answers, the next call builds it again
+        }
+        // a name the index does not hold: the scan below answers (a level's profiles do not change, so this is a name it lacks)
+    }
     for (size_t i = 0; i < n; ++i) {
         void* p = nullptr;
         if (rd(b, static_cast<ptrdiff_t>(i * 8), &p) && is_a(p, g_vftProfile) && profile_name(p) == name) return p;
@@ -635,7 +675,26 @@ uint8_t handle(uint8_t op, const uint8_t* body, size_t len, uint8_t* out, size_t
         case kOpProfile: {
             if (len < 2 || cap < 5) return wo163::kRBadRequest;
             const uint8_t sub = body[1];
+            // WO-233: what this call costs the main thread, and where (logged when it is slow, and for the first calls of a session)
+            struct Cost {
+                uint8_t sub; double t0 = 0, tMgr = 0; uint32_t vq0 = 0; DWORD pf0 = 0; std::string name;
+                static double now_ms() { LARGE_INTEGER c, f; QueryPerformanceCounter(&c); QueryPerformanceFrequency(&f); return 1000.0 * c.QuadPart / f.QuadPart; }
+                static DWORD faults() { PROCESS_MEMORY_COUNTERS pm{}; pm.cb = sizeof pm; return K32GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof pm) ? pm.PageFaultCount : 0; }
+                explicit Cost(uint8_t s) : sub(s), t0(now_ms()), vq0(c_vq.load()), pf0(faults()) {}
+                ~Cost() {
+                    static std::atomic<uint32_t> calls{0}, logged{0};
+                    const double total = now_ms() - t0;
+                    const uint32_t k = calls.fetch_add(1) + 1;
+                    if (!(k <= 8 || (total >= 20.0 && logged.load() < 60) || k % 50 == 0)) return;
+                    logged.fetch_add(1);
+                    logf("WO233-PROFILE-COST sub=%u fast=%d total_ms=%.1f manager_ms=%.1f rest_ms=%.1f profiles=%zu virtualquery=%u page_faults=%lu "
+                         "name=%s [n=%u]", sub, wo228::on(wo228::kBitW233ProfileFast) ? 1 : 0, total, tMgr - t0, total - (tMgr - t0), g_lastProfiles,
+                         c_vq.load() - vq0, static_cast<unsigned long>(faults() - pf0), name.empty() ? "-" : name.c_str(), k);
+                }
+            } cost(sub);
+            if (sub >= 2 && sub <= 4 && len >= 3 && len == 3u + body[2]) cost.name.assign(reinterpret_cast<const char*>(body + 3), body[2]);
             void* mgr = profile_manager();
+            cost.tMgr = Cost::now_ms();
             if (sub == 1) {   // list the active ones
                 if (len != 4) return wo163::kRBadRequest;
                 uint16_t start = 0; std::memcpy(&start, body + 2, 2);
@@ -663,6 +722,7 @@ uint8_t handle(uint8_t op, const uint8_t* body, size_t len, uint8_t* out, size_t
             if (sub == 5) {   // a load: every handle this DLL took points into the world that is gone -- forgotten, never released
                 const size_t k = g_handles.size();
                 g_handles.clear();
+                g_profIndex.clear(); g_profIndexB = nullptr; g_profIndexN = 0;   // WO-233: the name index too
                 if (k) logf("WO189-PROFILE a load: %zu handle(s) of this DLL forgotten (never released into a new world)", k);
                 out[0] = static_cast<uint8_t>(k > 255 ? 255 : k); *outLen = 1;
                 return wo163::kROk;

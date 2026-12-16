@@ -88,7 +88,147 @@ public class W233StoryHostTests
         Assert.True(W233Switch.Default("w233_story_host"));
         Assert.Equal(1u << 30, W233Switch.NativeBits(n => n == "w233_story_host"));
         Assert.Equal(0u, W233Switch.NativeBits(_ => false));
-        Assert.Equal(0u, W233Switch.NativeBits(n => n != "w233_story_host"));
+        Assert.Equal(0u, W233Switch.NativeBits(n => n != "w233_story_host") & W233Switch.NativeStoryHost);
+    }
+
+    [Fact]
+    public void The_reward_switch_is_listed_and_rides_in_its_own_bit()
+    {
+        Assert.Contains("w233_story_reward", W233Switch.Names);
+        Assert.True(W233Switch.Default("w233_story_reward"));
+        Assert.Equal(1u << 15, W233Switch.NativeBits(n => n == "w233_story_reward"));
+        Assert.Equal(0u, W233Switch.NativeStoryReward & W233Switch.NativeStoryHost);
+        Assert.True(W233Switch.TwinOff("w233_story_reward", "w233_story_reward"));
+        Assert.Equal((byte)10, W233Switch.Wo228SubReward);
+    }
+
+    [Fact]
+    public void The_profile_switch_is_listed_on_and_rides_in_the_words_last_free_bit()
+    {
+        Assert.Contains("w233_profile_fast", W233Switch.Names);
+        Assert.True(W233Switch.Default("w233_profile_fast"));
+        Assert.Equal(1u << 31, W233Switch.NativeBits(n => n == "w233_profile_fast"));
+        // no other WO-233 bit, and none of WO-232's (22-29) or WO-233 P3's (12-14)
+        Assert.Equal(0u, W233Switch.NativeProfileFast & (W233Switch.NativeStoryHost | W233Switch.NativeStoryReward | 0x3FC0_7000u));
+        Assert.True(W233Switch.TwinOff("w233_profile_fast", "w233_profile_fast"));
+    }
+
+    [Fact]
+    public void The_host_ff_switch_is_listed_on_and_rides_outside_wo228s_own_bits()
+    {
+        Assert.Contains("w233_host_ff", W233Switch.Names);
+        Assert.True(W233Switch.Default("w233_host_ff"));
+        Assert.Equal(1u << 11, W233Switch.NativeBits(n => n == "w233_host_ff"));
+        Assert.Equal(0u, W233Switch.NativeHostFF & ((1u << 11) - 1));   // wo228.h kBitsAll: KCDMP_TEST_W228_OFF=all leaves it alone
+        Assert.Equal(0u, W233Switch.NativeHostFF & (W233Switch.NativeProfileFast | W233Switch.NativeStoryHost | W233Switch.NativeStoryReward | 0x3FC0_7000u));
+    }
+
+    [Fact]
+    public void A_partners_new_seat_waits_for_this_games_scene_and_nothing_else_does()
+    {
+        // bench p2-kj2, the host at 01:39:07.571: kcd2mp_1 -> sitting obj=0864CD03D75DADFA owns=1, 0.5 s before the host's content ended
+        var spot = new ActivityState(ActivityState.Sitting, 0, 0x0864CD03D75DADFAul, ActivityState.NoUnstance, 0, ActivityState.NoMinigame, 0, ActivityState.FlagOwnsPos);
+        var bench = spot with { StanceObj = 0x1111 };
+        var getUp = ActivityState.None with { Unstance = 5, UnstanceObj = 0x2222 };
+        Assert.True(Wo233Rules.SeatWaitsForScene(true, true, ActivityState.None, spot));     // the Klara case
+        Assert.True(Wo233Rules.SeatWaitsForScene(true, true, bench, spot));                  // another seat is a new seat too
+        Assert.True(Wo233Rules.SeatWaitsForScene(true, true, ActivityState.None, getUp));    // an unstance owns a spot as well
+        Assert.False(Wo233Rules.SeatWaitsForScene(true, true, spot, spot));                  // the seat the figure has stays
+        Assert.False(Wo233Rules.SeatWaitsForScene(true, true, spot, ActivityState.None));    // standing up never waits
+        Assert.False(Wo233Rules.SeatWaitsForScene(true, false, ActivityState.None, spot));   // no scene of this game: as before
+        Assert.False(Wo233Rules.SeatWaitsForScene(false, true, ActivityState.None, spot));   // the twin: as before
+        Assert.Contains("w233_scene_seat", W233Switch.Names);
+        Assert.True(W233Switch.Default("w233_scene_seat"));
+        Assert.Equal(0u, W233Switch.NativeBits(n => n == "w233_scene_seat"));   // the agent's own rule: no DLL bit
+    }
+
+    [Theory]
+    [InlineData("Barbora.trosecko.nebakovPruzkum.storyProgressReward")]
+    [InlineData("Barbora.trosecko.nebakovPruzkum.zpatky_na_troskach.bergov__report_z_nebakovske_mise_a_start_m08.malePodezdreni")]
+    public void A_reward_path_goes_over_the_bus_and_back(string path)
+    {
+        string text = Wo233Rules.RewardText(path);
+        Assert.True(Wo233Rules.IsStoryOp(text));
+        Assert.True(Wo233Rules.TryParseReward(text, out string back));
+        Assert.Equal(path, back);
+        Assert.False(Wo233Rules.TryParseSkip(text, out _));
+        Assert.False(Wo233Rules.TryParseLed(text, out _, out _, out _));
+        Assert.False(Wo233Rules.TryParseBring(text, out _, out _, out _));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("V r ")]
+    [InlineData("V r nodots")]
+    [InlineData("V r a.b c.d")]
+    [InlineData("V s 12")]
+    public void A_bad_reward_text_is_refused(string? text) => Assert.False(Wo233Rules.TryParseReward(text, out _));
+
+    [Fact]
+    public void The_hosts_take_is_one_path_a_line()
+    {
+        Assert.Empty(Wo233Rules.RewardPaths(null));
+        Assert.Empty(Wo233Rules.RewardPaths(""));
+        Assert.Equal(new[] { "a.b.c", "d.e" }, Wo233Rules.RewardPaths("a.b.c\nd.e\n"));
+        Assert.True(Wo233Rules.RewardTailMs >= 10_000);
+    }
+
+    [Fact]
+    public void A_kept_line_is_read_from_the_hosts_take()
+    {
+        const string dlg = "Barbora.trosecko.nebakovPruzkum.zpatky_na_troskach.bergov__report_z_nebakovske_mise_a_start_m08";
+        var lines = Wo233Rules.RewardPaths($"{dlg}.codexKat\nS {dlg} seq126 OTA_Z_BERGOVA\n");
+        Assert.False(Wo233Rules.TryParseLineRecord(lines[0], out _, out _, out _));
+        Assert.True(Wo233Rules.TryParseLineRecord(lines[1], out string d, out string s, out string r));
+        Assert.Equal((dlg, "seq126", "OTA_Z_BERGOVA"), (d, s, r));
+        Assert.False(Wo233Rules.TryParseReward("V r S x", out _));
+        Assert.False(Wo233Rules.TryParseLineRecord("S a.b c", out _, out _, out _));
+        Assert.False(Wo233Rules.TryParseLineRecord("S ab c d", out _, out _, out _));
+        Assert.False(Wo233Rules.TryParseLineRecord("S a.b c.d e", out _, out _, out _));
+    }
+
+    [Fact]
+    public void A_lines_reputation_goes_to_its_roles_npc_in_the_leaders_game()
+    {
+        var roles = new Dictionary<string, string> { ["OTA_Z_BERGOVA"] = "ttro_bergov", ["PTACEK"] = "tkop_ptacek" };
+        string[] npcs = ["tkop_ptacek", "ttro_bergov"];
+        Assert.Equal(("ttro_bergov", "tkop_ptacek,ttro_bergov"), Wo233Rules.LineTarget("OTA_Z_BERGOVA", roles, npcs));
+        Assert.Equal(("-", "tkop_ptacek,ttro_bergov"), Wo233Rules.LineTarget("-", roles, npcs));          // no role: every NPC, as the host's
+        Assert.Equal(("?", "tkop_ptacek,ttro_bergov"), Wo233Rules.LineTarget("ZAJATEC", roles, npcs));    // not known: the XP only
+        Assert.Equal(("?", "tkop_ptacek,ttro_bergov"), Wo233Rules.LineTarget("OTA_Z_BERGOVA", null, npcs));
+        Assert.Equal(("tkop_ptacek", "tkop_ptacek"), Wo233Rules.LineTarget("PTACEK", null, ["tkop_ptacek"]));   // one NPC needs no map
+        Assert.Equal(("?", "-"), Wo233Rules.LineTarget("PTACEK", null, []));
+    }
+
+    [Fact]
+    public void The_path_letters_are_let_past_the_bus_budget_and_nothing_else_is()
+    {
+        string reward = Wo233Rules.RewardText(Report[..Report.LastIndexOf('.')] + ".codexKat");
+        string line = Wo233Rules.LineText(Report[..Report.LastIndexOf('.')], "henry_chce_vyslech_po_zlym", "ttro_bergov", "tkop_ptacek,ttro_bergov");
+        string mem = Wo233Memory.Text(Report, "henry_chce_vyslech_po_zlym");
+        foreach (string t in new[] { reward, line, mem })
+        {
+            Assert.True(t.Length > Protocol.W164TextMax, t);   // why the budget had to move: 0.67.2's first build refused these
+            Assert.True(Wo233Rules.IsLongText(t) && t.Length <= Wo233Rules.LongTextMax && Wo233Rules.LongTextMax <= Protocol.W164WireTextMax, t);
+        }
+        Assert.False(Wo233Rules.IsLongText(Wo233Rules.LedText(Report, 1)));
+        Assert.False(Wo233Rules.IsLongText(Wo233Rules.SkipText(4)));
+    }
+
+    [Fact]
+    public void A_line_goes_over_the_bus_and_back()
+    {
+        string text = Wo233Rules.LineText("a.b.c", "seq4", "ttro_bergov", "tkop_ptacek,ttro_bergov");
+        Assert.Equal("V q a.b.c seq4 ttro_bergov tkop_ptacek,ttro_bergov", text);
+        Assert.True(Wo233Rules.TryParseLine(text, out string job));
+        Assert.Equal("a.b.c seq4 ttro_bergov tkop_ptacek,ttro_bergov", job);
+        Assert.False(Wo233Rules.TryParseLine("V q a.b.c seq4 x", out _));
+        Assert.False(Wo233Rules.TryParseLine("V q a.b.c seq4  x y", out _));
+        Assert.False(Wo233Rules.TryParseLine("V q abc seq4 x y", out _));
+        Assert.False(Wo233Rules.TryParseLine("V r a.b.c", out _));
+        Assert.False(Wo233Rules.TryParseLine(null, out _));
+        Assert.False(Wo233Rules.TryParseReward(text, out _));
+        Assert.False(Wo233Memory.TryParse(text, out _, out _));
     }
 
     [Fact]
@@ -161,5 +301,76 @@ public class W233StoryHostTests
         Assert.NotNull(doc.SelectSingleNode("//superaction[@name='skip_dialog']/action[@name='kcd2mp_listen_skip'][@map='dialog']"));
         Assert.Equal(1, doc.SelectNodes("//control")!.Count);   // the key stays the game's
         Assert.Contains("kcd2mp_listen_skip", KeybindPak.DialogActions);
+    }
+}
+
+public class W233MemoryTests
+{
+    private const string Head = "Barbora.trosecko.nebakovPruzkum.zpatky_na_troskach.bergov__report_z_nebakovske_mise_a_start_m08.bergov__report_z_nebakovske_mise_a_start_m08";
+
+    [Fact]
+    public void The_engines_choice_row_gives_its_conversation_and_sequence()
+    {
+        // p2-rj5's host kcd.log, conversation 436's second decision
+        var r = Wo233Memory.ParseChoiceRow($"[ID: 436] 3) {Head}.dec34.henry_mucit_nechce [used=false][priority=0]");
+        Assert.NotNull(r);
+        Assert.Equal(436, r!.Value.Cid);
+        Assert.Equal($"{Head}.dec34.henry_mucit_nechce", r.Value.SeqPath);
+        Assert.Equal("henry_mucit_nechce", Wo233Memory.SeqName(r.Value.SeqPath));
+        Assert.StartsWith(Head + ".", r.Value.SeqPath);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("[ID: 436] Dialog ending [Ex0: Dude]")]
+    [InlineData("[ID: 436] DialogCommand-Cut: dialogId=436, who=HENRY")]
+    [InlineData("[ID: x] 1) a.b [used=false]")]
+    [InlineData("[ID: 436] a) a.b [used=false]")]
+    [InlineData("[ID: 436] 1) nodots [used=false]")]
+    [InlineData("Topic index '1' selected.")]
+    public void Other_lines_are_not_choice_rows(string? line) => Assert.Null(Wo233Memory.ParseChoiceRow(line));
+
+    [Fact]
+    public void A_mark_goes_over_the_bus_and_back()
+    {
+        string t = Wo233Memory.Text(Head, "henry_chce_vyslech_po_zlym");
+        Assert.True(Wo233Rules.IsStoryOp(t));
+        Assert.True(Wo233Memory.TryParse(t, out string p, out string n));
+        Assert.Equal(Head, p);
+        Assert.Equal("henry_chce_vyslech_po_zlym", n);
+        Assert.False(Wo233Rules.TryParseReward(t, out _));
+        Assert.False(Wo233Rules.TryParseSkip(t, out _));
+        Assert.False(Wo233Memory.TryParse("V u nodots name", out _, out _));
+        Assert.False(Wo233Memory.TryParse("V u a.b c.d", out _, out _));
+        Assert.False(Wo233Memory.TryParse("V u a.b", out _, out _));
+        Assert.False(Wo233Memory.TryParse("V r a.b", out _, out _));
+    }
+
+    [Fact]
+    public void The_body_is_the_dlls_layout()
+    {
+        var b = Wo233Memory.Body(Wo233Memory.ModeMark, "a.b", "seq1");
+        Assert.Equal(new byte[] { 11, 1, 3, 0, (byte)'a', (byte)'.', (byte)'b', 4, (byte)'s', (byte)'e', (byte)'q', (byte)'1' }, b);
+    }
+
+    [Fact]
+    public void The_reads_are_parsed_and_bad_lines_skipped()
+    {
+        var a = Wo233Memory.ParseAnswers($"1 {Head}|henry_chce_vyslech_po_zlym\n0 {Head}|henry_mucit_nechce\n-1 a.b|x\nbad\n2\n");
+        Assert.Equal(3, a.Count);
+        Assert.Equal((1, Head, "henry_chce_vyslech_po_zlym"), a[0]);
+        Assert.Equal(0, a[1].Result);
+        Assert.Equal(-1, a[2].Result);
+        Assert.Empty(Wo233Memory.ParseAnswers(null));
+    }
+
+    [Fact]
+    public void Open_world_talks_stay_each_games_own()
+    {
+        Assert.True(Wo233Memory.IsStory(Head));
+        Assert.False(Wo233Memory.IsStory("Barbora.open_world.minihry.kostky.dialog"));
+        Assert.False(Wo233Memory.IsStory(""));
+        Assert.Contains(Wo233Memory.Switch, W233Switch.Names);
+        Assert.True(W233Switch.Default(Wo233Memory.Switch));
     }
 }

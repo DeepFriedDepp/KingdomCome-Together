@@ -178,7 +178,9 @@ public partial class GameBridge
                 if (waitMs > 0) await Task.Delay(waitMs);
                 if (W179NotInWorld || !_ghostLastPos.TryGetValue(partner, out pp)) break;
                 _w179OwnMoveMs = Environment.TickCount64;
+                Wo228NotePlaced();   // a scene's move: no trespass of his own (WO-233)
                 var pr = await W229PlaceAsync(pp.X, pp.Y, pp.Z, 1.5f, $"after the partner's scene '{scene}'");
+                Wo228NotePlaced();
                 if (pr is { Ok: true })
                 {
                     placed = FormattableString.Invariant($"placed beside him at ({pr.After[0]:F1}, {pr.After[1]:F1}, {pr.After[2]:F1}) {(Environment.TickCount64 - t0) / 1000.0:F1} s after its end");
@@ -200,7 +202,9 @@ public partial class GameBridge
             if (Wo179Rules.Dist2D(pp.X, pp.Y, pp0.X, pp0.Y) <= Wo228Rules.WithHostM) return;   // this player walked off himself: his own to do
             // what started next by itself (a conversation) moved the partner after this player was placed: once more, to where he stands now
             _w179OwnMoveMs = Environment.TickCount64;
+            Wo228NotePlaced();
             var again = await W229PlaceAsync(pp.X, pp.Y, pp.Z, 1.5f, $"after the partner's scene '{scene}' (what started next moved him)");
+            Wo228NotePlaced();
             if (again is { Ok: true }) Interlocked.Increment(ref _w230Placed); else Interlocked.Increment(ref _w230PlaceNot);
             await Task.Delay(2000);
             if (!_ghostLastPos.TryGetValue(partner, out pp)) return;

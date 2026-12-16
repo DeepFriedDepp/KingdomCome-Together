@@ -592,7 +592,7 @@ bool swap_slot(void* const* vft, size_t slot, void* repl, void** orig) {
 // ---------------------------------------------------------------------------
 // Apply: one Set<Value> pulse on a quest State (the engine's own entry).
 // ---------------------------------------------------------------------------
-Applied apply(const char* path, const char* portNm, Val* before, Val* after, bool ifFrom, int32_t from) {
+Applied apply(const char* path, const char* portNm, Val* before, Val* after, bool ifFrom, int32_t from, bool benchModule = false) {
     *before = Val{}; *after = Val{};
     if (!A.apply) return Applied::Unarmed;
     void* node = find_node(path);
@@ -601,9 +601,9 @@ Applied apply(const char* path, const char* portNm, Val* before, Val* after, boo
     void* port = nullptr;
     do {
         if (!is_state(node)) { res = Applied::NotAState; break; }
-        {   // under a C_Quest (the same rule as the detector): nothing else is ever pulsed
+        {   // under a C_Quest (the same rule as the detector): nothing else is ever pulsed -- but the bench's staging (kApplyBenchModule)
             char qp[kMaxPath + 64]; size_t qe = 0;
-            if (!node_path(node, qp, sizeof qp, &qe) || qe == 0) { res = Applied::NotAQuest; break; }
+            if (!node_path(node, qp, sizeof qp, &qe) || (qe == 0 && !benchModule)) { res = Applied::NotAQuest; break; }
         }
         decode(static_cast<char*>(node) + kOffStateValue, before);
         if (ifFrom && before->valid && before->ok && before->i != from) { res = Applied::NotFrom; break; }   // WO-232
@@ -1356,7 +1356,7 @@ uint8_t handle(const uint8_t* req, size_t n, uint8_t* out, size_t cap, size_t* o
         Val b{}, a{};
         if (aflags & kApplyMirrorTalker) wo200::set_mirror_talker(true);
         if ((aflags & kApplyMirrorTalker) && (aflags & kApplyLedTalker)) wo200::set_mirror_led(true);
-        const Applied r = apply(path, port, &b, &a, ifFrom, from);
+        const Applied r = apply(path, port, &b, &a, ifFrom, from, (aflags & kApplyBenchModule) != 0);
         if (aflags & kApplyMirrorTalker) wo200::set_mirror_talker(false);
         wo200::set_mirror_led(false);
         logf("WO137-APPLY tag=%u %s :: %s -> %s (from %d to %d, %s)", tag, path, port, applied_text(r), b.i, a.i, a.type);

@@ -159,6 +159,9 @@ constexpr uint8_t kApplyIfFrom = 2;
 // WO-233 item 5 (with kApplyMirrorTalker): the host's conversation was one this joiner leads -- its rewards and money are his here
 // (wo200::set_mirror_led)
 constexpr uint8_t kApplyLedTalker = 4;
+// WO-233 (the bench's staging only: the agent sends it for its KCDMP_TEST_W228 verb "pulsem", nothing else does): a State of a quest MODULE
+// (a character's streaming module such as ota_z_bergova, not under a C_Quest) may be pulsed -- the step a story's own scene would have made
+constexpr uint8_t kApplyBenchModule = 8;
 bool punish_gate_armed();
 uint32_t punish_skipped();
 

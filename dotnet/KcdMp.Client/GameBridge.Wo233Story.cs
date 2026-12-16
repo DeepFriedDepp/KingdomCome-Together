@@ -39,6 +39,126 @@ public partial class GameBridge
         public int PickRow = -1;
         public long PickAtMs;
         public long Picks, HostHeld, HostMays;
+        public long EndMs = -1;
+        public string[] Npcs = [];   // the talk's NPCs (its head line), for a chosen line's reputation in the leader's game
+    }
+    private long _w233RewardsCarried, _w233RewardsIn, _w233LinesCarried, _w233LinesIn, _w233LinesUnmapped;
+
+    // ---- w233_scene_seat: a partner's new seat waits while this game's own scene plays or positions ----------------------------------
+    private readonly ConcurrentDictionary<byte, ActivityState> _w233SeatWaiting = new();
+    private long _w233SeatsWaited, _w233SeatsTaken;
+
+    /// <summary>True: the row waits (kept for the scene's release). Called before the row is stored or applied.</summary>
+    private bool Wo233SeatWaits(byte peer, ActivityState had, ActivityState want)
+    {
+        if (!Wo233Rules.SeatWaitsForScene(W233On("w233_scene_seat"), Wo233SceneHoldsSeats(), had, want))
+        {
+            _w233SeatWaiting.TryRemove(peer, out _);   // a later row that is no new seat, or no scene any more: it is the one that counts
+            return false;
+        }
+        bool first = !_w233SeatWaiting.ContainsKey(peer);
+        _w233SeatWaiting[peer] = want;
+        if (first)
+        {
+            long n = Interlocked.Increment(ref _w233SeatsWaited);
+            Console.WriteLine($"W233-SEAT player {peer}: {want} waits -- this game's own scene ({string.Join(", ", _w151Scenes.Keys)}) plays or positions; taken at its release [n={n}]");
+        }
+        return true;
+    }
+
+    /// <summary>A scene of this game plays (its content, up to <see cref="Wo233Rules.SeatSceneMaxMs"/>) or positions its people (content over,
+    /// not positioned, up to the guard's give-up).</summary>
+    private bool Wo233SceneHoldsSeats()
+    {
+        if (_w151Scenes.IsEmpty) return false;
+        long now = Environment.TickCount64;
+        foreach (var s in _w151Scenes.Values)
+            if (s.EndAtMs == 0 ? now - s.PlayAtMs < Wo233Rules.SeatSceneMaxMs : !s.Positioned && now - s.EndAtMs < (long)(SceneMaxS * 1000)) return true;
+        return false;
+    }
+
+    /// <summary>A scene positioned, released or given up: the seats that waited for it are taken now, once no scene of this game holds them.</summary>
+    private async Task Wo233SeatsAfterSceneAsync()
+    {
+        if (_w233SeatWaiting.IsEmpty || Wo233SceneHoldsSeats()) return;
+        foreach (var (peer, a) in _w233SeatWaiting.ToArray())
+        {
+            if (!_w233SeatWaiting.TryRemove(peer, out _)) continue;
+            Interlocked.Increment(ref _w233SeatsTaken);
+            Console.WriteLine($"W233-SEAT player {peer}: {a} taken now -- this game's scene was released");
+            var row = new List<ActivityRow> { new(peer, "", a) };
+            try
+            {
+                if (W141Host) await Wo141OnRowsAsync(Protocol.ActivityPeerDown, peer, Protocol.ActivityKindPlayer, row);
+                else if (W141Joiner) await Wo141OnRowsAsync(Protocol.ActivityHostDown, 0, Protocol.ActivityKindPlayer, row);
+            }
+            catch (Exception ex) { Console.WriteLine($"W233-SEAT player {peer}: not taken after the scene: {ex.Message}"); }
+        }
+    }
+
+    /// <summary>Item 5 (the host): the rewards its gate refused for the host's Henry in the conversation the joiner leads go to the leader's
+    /// game -- taken from the DLL every second while it plays and for <see cref="Wo233Rules.RewardTailMs"/> after its end.</summary>
+    private async Task Wo233CarryRewardsAsync(W233Led led)
+    {
+        if (!W233On("w233_story_reward")) return;
+        while (true)
+        {
+            await Task.Delay(1000);
+            long end;
+            lock (_w233Lock) end = led.EndMs;
+            string? reply = null;
+            try
+            {
+                var r = await _combat.Wo163Async(Protocol.Wo228Op, new byte[] { W233Switch.Wo228SubReward, 0 });
+                reply = r is { Ok: true } x ? Encoding.ASCII.GetString(x.Payload) : null;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or ObjectDisposedException) { }
+            foreach (string path in Wo233Rules.RewardPaths(reply))
+            {
+                if (Wo233Rules.TryParseLineRecord(path, out string dlg, out string seq, out string role))
+                {
+                    // a chosen line's speech XP and reputation (the DLL kept them from the host's Henry): the role's NPC from the talk's map
+                    _w204Roles.TryGetValue(led.Cid, out var roles);
+                    var (target, npcs) = Wo233Rules.LineTarget(role, roles, led.Npcs);
+                    if (target == "?" && role != "?") Interlocked.Increment(ref _w233LinesUnmapped);
+                    Interlocked.Increment(ref _w233LinesCarried);
+                    Console.WriteLine($"W233-REWARD host: line {seq} of {dlg} (reputation to role {role} = {target}) is the leader's (player {led.Leader}) -- sent to his game");
+                    await Wo179SendAsync(Wo233Rules.LineText(dlg, seq, target, npcs), led.Leader == 0xFF ? null : led.Leader);
+                    continue;
+                }
+                Interlocked.Increment(ref _w233RewardsCarried);
+                Console.WriteLine($"W233-REWARD host: {path} is the leader's (player {led.Leader}) -- sent to his game");
+                await Wo179SendAsync(Wo233Rules.RewardText(path), led.Leader == 0xFF ? null : led.Leader);
+            }
+            if (end >= 0 && Environment.TickCount64 - end > Wo233Rules.RewardTailMs) return;
+            if (Environment.TickCount64 - led.StartMs > 30 * 60_000) return;   // a bound: no conversation plays half an hour
+        }
+    }
+
+    /// <summary>Item 5 (the leader): a line he chose in the host's world -- his own game gives its speech XP and reputation change.</summary>
+    private async Task Wo233GiveLineAsync(byte src, string job)
+    {
+        if (!W137Joiner || !W233On("w233_story_reward")) return;
+        Interlocked.Increment(ref _w233LinesIn);
+        try
+        {
+            var r = await _combat.Wo163Async(Protocol.Wo228Op, Wo233Rules.HostedBody(W233Switch.Wo228SubReward, 2, job));
+            Console.WriteLine($"W233-REWARD leader: line {job} from player {src}'s world is this player's -- {(r is { Ok: true } ? "given here on the game's next frame (the DLL's W233-REWARD leader line says how)" : "NOT given: no answer from the DLL")}");
+        }
+        catch (Exception ex) { Console.WriteLine($"W233-REWARD leader: line {job} not given: {ex.Message}"); }
+    }
+
+    /// <summary>Item 5 (the leader): a reward of the conversation this player led in the host's world -- his own game gives it.</summary>
+    private async Task Wo233GiveRewardAsync(byte src, string path)
+    {
+        if (!W137Joiner || !W233On("w233_story_reward")) return;
+        Interlocked.Increment(ref _w233RewardsIn);
+        try
+        {
+            var r = await _combat.Wo163Async(Protocol.Wo228Op, Wo233Rules.HostedBody(W233Switch.Wo228SubReward, 1, path));
+            Console.WriteLine($"W233-REWARD leader: {path} from player {src}'s world is this player's -- {(r is { Ok: true } ? "given here (on the game's next frame)" : "NOT given: no answer from the DLL")}");
+        }
+        catch (Exception ex) { Console.WriteLine($"W233-REWARD leader: {path} not given: {ex.Message}"); }
     }
     private readonly object _w233Lock = new();
     private (string Path, uint Closure, long AtMs)? _w233LedPending;
@@ -61,7 +181,44 @@ public partial class GameBridge
         _w233Held[h] = held;
         long noticeAgo = _w233Notices.TryGetValue(h, out long at) ? Environment.TickCount64 - at : -1;
         Console.WriteLine(FormattableString.Invariant($"W233-STORY this joiner's copy of {path} :: {port} is held (closure {closure:X8}){(noticeAgo >= 0 ? $" -- the host's word for it came {noticeAgo / 1000.0:F1} s ago" : " -- waiting for the host's word")}"));
+        // item 2: he will be brought beside the host inside the host's fade (~9 s). Off the horse NOW, not when the bring comes: the 0.67.2
+        // bench (p2-rj2) took 8.5 s to dismount after the bring and placed him 2 s after the first line.
+        if (W233StoryOn) _ = Task.Run(Wo233DismountAsync);
         await Wo233DecideHeldAsync(held);
+    }
+
+    private int _w233Dismounting;
+
+    /// <summary>Item 2: the leader off his horse (the game's own dismount, WO-114). True = not mounted (any more).</summary>
+    private async Task<bool> Wo233DismountAsync()
+    {
+        bool fresh = LuaBusyFresh(out _, out bool mounted);
+        if (!mounted) return true;
+        if (Interlocked.CompareExchange(ref _w233Dismounting, 1, 0) != 0)
+        {
+            for (int i = 0; i < 40 && Volatile.Read(ref _w233Dismounting) != 0; i++) await Task.Delay(100);   // the other call's result
+            LuaBusyFresh(out _, out bool still);
+            return !still;
+        }
+        try
+        {
+            long t0 = Environment.TickCount64;
+            bool off = false, answered = false;
+            // p2-rj2: the "mounted" the agent held was stale (his ride had ended 4 s before; the busy frames were late) and the joiner's
+            // console answered each ask late: 8.5 s of asks for a player on foot. One ask (it also starts the game's own dismount); no answer
+            // with stale data = on foot as far as anything fresh says; a "yes" is asked again while the dismount plays (at most 8 s).
+            for (int i = 0; i < 16 && !off && Environment.TickCount64 - t0 < 8000; i++)
+            {
+                string r = await AskModAsync("KCD2MP_Wo114Dismount", 1500);
+                if (r.Contains("mounted=", StringComparison.Ordinal)) answered = true;
+                off = r.Contains("mounted=no", StringComparison.Ordinal);
+                if (!answered && !fresh) { off = true; break; }
+                if (!off) await Task.Delay(250);
+            }
+            Console.WriteLine($"W233-BRING dismounted for the conversation this joiner leads: {(off ? answered ? "yes" : "assumed (no answer, nothing fresh says mounted)" : "NO")} ({Environment.TickCount64 - t0} ms)");
+            return off;
+        }
+        finally { Volatile.Write(ref _w233Dismounting, 0); }
     }
 
     private async Task Wo233DecideHeldAsync(W233Held held)
@@ -81,6 +238,9 @@ public partial class GameBridge
     private void Wo233OnBus(byte src, string text)
     {
         if (Wo233Rules.TryParseSkip(text, out int skipCid)) { Wo233OnLeaderSkip(src, skipCid); return; }
+        if (Wo233Rules.TryParseReward(text, out string rewardPath)) { _ = Wo233GiveRewardAsync(src, rewardPath); return; }
+        if (Wo233Rules.TryParseLine(text, out string lineJob)) { _ = Wo233GiveLineAsync(src, lineJob); return; }
+        if (Wo233Memory.TryParse(text, out string memPath, out string memName)) { _ = Wo233MemoryOnBusAsync(src, memPath, memName); return; }
         if (Wo233Rules.TryParseBring(text, out float bx, out float by, out float bz)) { Wo233OnBring(src, bx, by, bz); return; }
         if (!Wo233Rules.TryParseLed(text, out uint hash, out uint closure, out string tail)) { Interlocked.Increment(ref _w164Malformed); return; }
         Interlocked.Increment(ref _w233NoticesIn);
@@ -108,24 +268,14 @@ public partial class GameBridge
                 for (int i = 0; i < 40 && (W179NotInWorld || _where is GameWhere.Loading or GameWhere.Menu); i++) await Task.Delay(250);
                 float d = Dist3(Wo231Me(), (x, y, z));
                 if (d <= 3f) { Console.WriteLine(FormattableString.Invariant($"W233-BRING already beside the host ({d:F1} m) for the conversation this joiner leads: not moved")); return; }
-                LuaBusyFresh(out _, out bool mounted);
-                if (mounted)
-                {
-                    bool off = false;
-                    for (int i = 0; i < 6 && !off; i++)
-                    {
-                        string r = await AskModAsync("KCD2MP_Wo114Dismount", 2000);
-                        off = r.Contains("mounted=no");
-                        if (!off) await Task.Delay(500);
-                    }
-                    Console.WriteLine($"W233-BRING dismounted before being brought to the conversation this joiner leads: {(off ? "yes" : "NO")}");
-                    await Task.Delay(300);
-                }
+                if (!await Wo233DismountAsync()) Console.WriteLine("W233-BRING still mounted: brought anyway");
                 foreach (int waitMs in new[] { 0, 1000, 2000 })
                 {
                     if (waitMs > 0) await Task.Delay(waitMs);
                     _w179OwnMoveMs = Environment.TickCount64;
+                    Wo228NotePlaced();   // bench p2-rj5..7 were saved from a trespass only by the black screen
                     var pr = await W229PlaceAsync(x, y, z, 1.5f, "the conversation this joiner leads in the host's world (WO-233)");
+                    Wo228NotePlaced();
                     if (pr is { Ok: true })
                     {
                         Interlocked.Increment(ref _w233Brought);
@@ -215,11 +365,13 @@ public partial class GameBridge
             lock (_w233Lock) pend = _w233LedPending;
             if (pend is not { } p || Environment.TickCount64 - p.AtMs > Wo233Rules.LedStartMs) return;
             if (Wo204Rules.ParseDialogueHead(line) is not { } head || head.Path != p.Path || Wo203CamRules.ParseTalk(line) is not { } t) return;
-            var led = new W233Led { Cid = t.Cid, Leader = Wo233LeaderOf(p.Closure), Path = p.Path, StartMs = Environment.TickCount64 };
+            var led = new W233Led { Cid = t.Cid, Leader = Wo233LeaderOf(p.Closure), Path = p.Path, StartMs = Environment.TickCount64,
+                                    Npcs = Wo203ConvRules.ParseOwnConversation(line) is { } own ? own.Others : [] };
             lock (_w233Lock) { _w233Led = led; _w233LedPending = null; }
             Interlocked.Increment(ref _w233LedTalks);
             Console.WriteLine(FormattableString.Invariant($"W233-LEAD conversation {t.Cid} ({p.Path}) starts in the host's world {(Environment.TickCount64 - p.AtMs) / 1000.0:F1} s after the gate let it run -- player {led.Leader} leads it: his answers are taken, the host's own confirm and skip wait"));
             _ = Wo233DlgAsync(W233Switch.DlgLedOn, 0, "the led conversation started");
+            _ = Wo233CarryRewardsAsync(led);
             lock (_w233Lock) led.NativeOn = true;
             return;
         }
@@ -228,6 +380,9 @@ public partial class GameBridge
         W233Led? l;
         lock (_w233Lock) { l = _w233Led; if (l is null || l.Cid != end) return; _w233Led = null; }
         Console.WriteLine(FormattableString.Invariant($"W233-LEAD conversation {l.Cid} ended after {(Environment.TickCount64 - l.StartMs) / 1000.0:F1} s: the leader's picks {l.Picks}, the host's own confirms held {l.HostHeld}, the host allowed to answer {l.HostMays} time(s)"));
+        lock (_w233Lock) l.EndMs = Environment.TickCount64;
+        // item 5: its later lines are the host's own again (the DLL's line window closes)
+        _ = _combat.Wo163Async(Protocol.Wo228Op, new byte[] { W233Switch.Wo228SubReward, 3 });
         if (l.NativeOn) _ = Wo233DlgAsync(W233Switch.DlgLedOff, 0, "the led conversation ended");
     }
 
@@ -354,5 +509,6 @@ public partial class GameBridge
         $"led_picks={Interlocked.Read(ref _w233LedPicks)} led_host_held={Interlocked.Read(ref _w233LedHostHeld)} led_host_may={Interlocked.Read(ref _w233LedHostMays)} " +
         $"led_skips={Interlocked.Read(ref _w233LedSkips)} skips_ignored={Interlocked.Read(ref _w233SkipsIgnored)} skips_sent={Interlocked.Read(ref _w233SkipsSent)} " +
         $"led_changes={Interlocked.Read(ref _w233LedChanges)} brings_sent={Interlocked.Read(ref _w233BringsSent)} brings_in={Interlocked.Read(ref _w233BringsIn)} " +
-        $"brought={Interlocked.Read(ref _w233Brought)} bring_refused={Interlocked.Read(ref _w233BringRefused)}";
+        $"brought={Interlocked.Read(ref _w233Brought)} bring_refused={Interlocked.Read(ref _w233BringRefused)} " +
+        $"rewards_carried={Interlocked.Read(ref _w233RewardsCarried)} rewards_in={Interlocked.Read(ref _w233RewardsIn)} lines_carried={Interlocked.Read(ref _w233LinesCarried)} lines_in={Interlocked.Read(ref _w233LinesIn)} lines_unmapped={Interlocked.Read(ref _w233LinesUnmapped)} seats_waited={Interlocked.Read(ref _w233SeatsWaited)} seats_taken_after={Interlocked.Read(ref _w233SeatsTaken)} " + Wo233MemoryStats();
 }

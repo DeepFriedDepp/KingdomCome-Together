@@ -22,6 +22,7 @@
 #include "inline_hook.h"
 #include "hook_prologues.h"
 #include "wo143.h"
+#include "wo228.h"
 #include <windows.h>
 #include <atomic>
 #include <cstdio>
@@ -217,6 +218,41 @@ bool walk_one(void* e, void* x) {
     return rd(c->mgr, static_cast<ptrdiff_t>(c->field), &now) && now == 0;   // the manager reads 0 again: stop walking
 }
 
+// WO-233 (w233_host_ff, wo228 bit 11): the host's own world -- a watch, never a cancel. A scene's end FastForward (a SkipTime's hour) runs on
+// the host's own NPCs and ends by itself; a sleep's runs longer. Bench p2-kj1/kj2 (the Klara scene the joiner's step started in the host's
+// world) held its positioning 90 s; the root was the partner's figure sat on the scene's own end spot (the agent's w233_scene_seat), not an
+// NPC. This watch says, once 5 s into an episode and then every 15 s, how long the host's FastForward has run and how many NPCs it still
+// counts, so a stuck one is seen in the log; it cancels nothing (the host's NPCs are the real ones: a cancel would leave them short of
+// their schedule's places).
+constexpr uint64_t kHostFfStuckMs = 5000, kHostFfEveryMs = 15000;
+uint64_t g_hostFfAt = 0, g_hostFfLastLog = 0;
+int32_t g_hostFfFirst = 0;
+bool g_hostFfLogged = false;
+std::atomic<uint32_t> c_hostFfEpisodes{0}, c_hostFfStuck{0}, c_hostFfLongestS{0};
+void host_ff_tick() {
+    const bool on = g_role.load() == kRoleHost && wo228::on(wo228::kBitW233HostFF);
+    void* mgr = on ? wo141::x::npc_manager() : nullptr;
+    int32_t running = 0;
+    if (!mgr || !is_a(mgr, g_vftNpcMgr) || !rd(mgr, static_cast<ptrdiff_t>(g_runField.load()), &running) || running <= 0) {
+        if (g_hostFfAt && g_hostFfLogged)
+            logf("W233-HOSTFF the host's FastForward ended %.1f s after it began (count %d at its start)", (now_ms() - g_hostFfAt) / 1000.0, g_hostFfFirst);
+        g_hostFfAt = 0;
+        g_hostFfLogged = false;
+        return;
+    }
+    const uint64_t t = now_ms();
+    if (!g_hostFfAt) { g_hostFfAt = t; g_hostFfFirst = running; g_hostFfLogged = false; c_hostFfEpisodes.fetch_add(1); return; }
+    const uint64_t ran = t - g_hostFfAt;
+    if (ran < kHostFfStuckMs || (g_hostFfLogged && t - g_hostFfLastLog < kHostFfEveryMs)) return;
+    if (!g_hostFfLogged) c_hostFfStuck.fetch_add(1);
+    g_hostFfLogged = true;
+    g_hostFfLastLog = t;
+    const uint32_t s = static_cast<uint32_t>(ran / 1000);
+    if (s > c_hostFfLongestS.load()) c_hostFfLongestS.store(s);
+    logf("W233-HOSTFF the host's FastForward still runs %.1f s into its episode: count %d now (%d at its start) -- watched, not cancelled",
+         ran / 1000.0, running, g_hostFfFirst);
+}
+
 } // namespace
 
 // ===========================================================================
@@ -241,6 +277,7 @@ void install() {
 void tick() {
     wo201near::tick();
     wo201ranged::tick();
+    host_ff_tick();
     const bool on = (g_bits.load() & 1) != 0 && g_stopSlot.load() != 0;
     const bool joinerIn = g_role.load() == kRoleJoiner && g_joined.load();
     if (!on || !joinerIn) { g_inEpisode = false; return; }
@@ -295,10 +332,11 @@ void on_pipe_closed() {
 int status_text(char* out, int n) {
     return std::snprintf(out, static_cast<size_t>(n),
         "WO201 role=%u joined=%d bits=%u ff_resolver=%s stop_slot=0x%zX running_field=0x%llX walks=%u stopped=%u episodes=%u no_npc=%u combat_ends=%u "
-        "dude2=%s flag_off=0x%llX save_gate=%d save_souls=%u save_clears=%u dude2_sets=%u",
+        "dude2=%s flag_off=0x%llX save_gate=%d save_souls=%u save_clears=%u dude2_sets=%u host_ff_episodes=%u host_ff_over_5s=%u host_ff_longest_s=%u",
         g_role.load(), g_joined.load() ? 1 : 0, g_bits.load(), g_why, g_stopSlot.load(), static_cast<long long>(g_runField.load()),
         c_walks.load(), c_stopped.load(), c_episodes.load(), c_noNpc.load(), c_combatEnds.load(),
-        g_dude2Why, static_cast<long long>(g_flagOff.load()), g_saveGateArmed ? 1 : 0, c_saveSouls.load(), c_saveClears.load(), c_dude2Sets.load());
+        g_dude2Why, static_cast<long long>(g_flagOff.load()), g_saveGateArmed ? 1 : 0, c_saveSouls.load(), c_saveClears.load(), c_dude2Sets.load(),
+        c_hostFfEpisodes.load(), c_hostFfStuck.load(), c_hostFfLongestS.load());
 }
 
 uint8_t handle(uint8_t op, const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t* outLen) {
