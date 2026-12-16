@@ -669,8 +669,21 @@ public class Wo228Tests
         Assert.Equal(-1.073f, rows[1].Yaw, 3);
         Assert.Equal("if KCD2MP_W228Pose then KCD2MP_W228Pose(0, 193, \"" + two + "\") end", Wo228Rules.PoseLua(0, 193, rows));
         Assert.False(Wo228Rules.TryParsePose("v1|193|x\") os.exit() --,1,2,3,0", out _, out _));
-        Assert.False(Wo228Rules.TryParsePose("v2|193|" + two, out _, out _));
+        Assert.False(Wo228Rules.TryParsePose("v3|193|" + two, out _, out _));
         Assert.True(Wo228Rules.TryParsePose("v1|193|", out _, out var none) && none.Length == 0);
+        // WO-233 Phase 4 D: the twin's whole-body fragment as a sixth field; the lane says v2 then; the script's call keeps five
+        const string withFrag = "Dude,2248.91,2025.03,105.90,2.069,ADLG_Torturer_In;ttkc_drozd,2240.34,2020.37,105.06,-1.073";
+        Assert.Equal((3u, 2, withFrag), Wo228Rules.ParsePoses(Answer(3, 2, withFrag))!.Value);
+        string t2 = Wo228Rules.PoseText(5, withFrag);
+        Assert.Equal("v2|5|" + withFrag, t2);
+        Assert.True(Wo228Rules.TryParsePose(t2, out _, out var r2));
+        Assert.Equal("ADLG_Torturer_In", r2[0].Frag);
+        Assert.Equal("", r2[1].Frag);
+        Assert.Equal("if KCD2MP_W228Pose then KCD2MP_W228Pose(0, 5, \"" + two + "\") end", Wo228Rules.PoseLua(0, 5, r2));
+        Assert.False(Wo228Rules.TryParsePose("v1|5|" + withFrag, out _, out _));                       // a fragment is a v2 row
+        Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, "ttkc_drozd,1.00,2.00,3.00,0.000,a\"b")));      // plain fragment names only
+        Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, "ttkc_drozd,1.00,2.00,3.00,0.000,")));          // no empty sixth field
+        Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, "ttkc_drozd,1.00,2.00,3.00,0.000,A,B")));       // seven fields
     }
 
     [Fact]
