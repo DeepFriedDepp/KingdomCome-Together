@@ -39040,6 +39040,11 @@ do
         w233_duel_ease = "duels: when a duel ends, your game stops counting your partner as your duel enemy at once, and checks both of you 3 s later",
         w233_duel_ledger = "duels: (log) a swing at your partner in a duel is a duel blow in the swing count, never 'not hostile here'",
         w233_story_host = "the story: a story conversation the joiner's step starts is played by the host's world with both of you there, and the joiner answers it (the host may answer after 30 s); its money and rewards are the joiner's",
+        w233_host_ff = "scenes: the host logs its NPCs' end fast-forward (a skipped hour, a sleep) when it runs past 5 s -- how long, how many; a watch, it cancels nothing",
+        w233_scene_seat = "scenes: a partner's new seat waits while this game's own scene plays, so the scene can put this player's Henry on its own spot (the Klara scene stopped at its end)",
+        w233_profile_fast = "the quest world layers the host's world turns on and off reach the joiner's game without freezing it (and the join reads the host's at once)",
+        w233_story_reward = "the story: the experience, reputation, money and items of a conversation the joiner leads in the host's world (its chosen lines' speech experience and reputation too) are given in the joiner's game; codex entries go to both",
+        w233_story_memory = "the story: the answers chosen in a story conversation the host's world plays are remembered by the joiner's game too (later talks offer what follows from them)",
     }
     function KCD2MP_W233On(name)
         local v = W233.on[tostring(name)]

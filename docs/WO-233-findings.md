@@ -103,3 +103,74 @@ the joiner's — each became an `MP-MARK odd … note=…` line in that game's l
 `p0-marks-b` for the joiner's four, 4 of 4). No "Too many arguments" line. The first joiner try lost three lines to the bench's own
 console link while the joiner's game was still settling after its join (the command never reached the game); the re-run waits for
 the console to answer and types a dropped line again. A unit test holds the command's form.
+
+## 3. A story conversation is played by the host's world, and its starter leads it (Phase 2)
+
+The maintainer's rule of 2026-12-15: a story conversation is played by the host's world whoever starts it; the starter decides, his
+answers are final, the other follows, and the host's world never takes the decision from him. `mp_w233_story_host` carries it, with
+`mp_w233_story_reward`, `mp_w233_story_memory`, `mp_w233_profile_fast`, `mp_w233_host_ff` and `mp_w233_scene_seat` for what the bench
+found on the way.
+
+### 3.1 What a joiner's step does now [code]
+
+1. **Item 1.** The joiner's quest step is replayed in the host's world (WO-200), as before. When that replay reaches a forced or
+   fader dialogue (the closure meets the dialogue's starter node), the host's world starts it with its own Henry and logs
+   `W233-LEAD the host's world plays <dialogue> … the joiner leads`; the joiner's own copy of that dialogue is held at its start and
+   dropped, so it never plays twice. The joiner listens to the host's world's dialogue (WO-228's listen), every line voiced on his
+   game.
+2. **Item 2.** When the host's Henry is moved by the dialogue's own fader (20 m or more), the leader is placed beside him before the
+   first line (`V b`), inside the same black screen. Without it the leader stayed 129 m away for a whole report (`p2-rj1`).
+3. **Item 3.** The options are drawn on the leader's screen with the game's own timer. The host's confirm and skip are held while the
+   leader decides; the host may mark another answer (his screen shows the leader's pick), and his confirm takes the leader's row.
+   After 30 s without the leader's answer the host may answer. The leader's skip is the game's own skip key while listening.
+4. **Item 4.** The listener's hidden bystanders change at most once a second (`mp_w233_hide_calm`).
+5. **Item 5.** Money, items, experience and reputation the dialogue gives go to the leader's game, not to the host's Henry
+   (`mp_w233_story_reward`): the host's gate keeps each reward it refuses for its Henry and the leader's game gives it; codex entries are
+   given on both. A chosen line's own speech experience and reputation change are kept from the host's Henry and given by the leader's
+   game with its own copy of that line (the dialogue module's line object): on the **Modding Tools build only**; on the retail build that
+   route is not armed and the host's Henry keeps them (section 3.4).
+6. **Item 6.** While the host's world plays it, no step of the conversation is replayed one by one from the joiner's game: the
+   joiner's game sends no quest request during the conversation (0 in every led run).
+7. **Item 7.** An ordinary talk with a held NPC is unchanged: nothing above acts without a led start.
+8. The choices the host's world used in the conversation are marked "used" in the joiner's game too (`mp_w233_story_memory`), so a
+   later talk that asks "was this answer given?" reads the same in both games (Necessary Evil's start does: section 5).
+
+### 3.2 What the bench found on the way, and the roots
+
+- **Bergov is absent on the maintainer's saves of that stretch, with or without the mod** [bench]. The quest module that streams him
+  in is in its debug-unstreamed state in every one of the maintainer's saves from save388 to save422 (state 5); only the tour's own
+  cutscene step turns it on. The game alone on save422 (the mod's folder moved out, `p2-r1`) has the same: "ttro_bergov is missing an
+  actor", the report stops on his first line until it is skipped, and the same trespass bark. The report runs of the bars stage the
+  tour's own step on both games first (a bench-only verb); the field's 12-12 and 12-15 hosts both played the report without Bergov
+  [field]. How the saves got there is not known (the session that played the tour left no logs here).
+- **The rewards of a led conversation reached nobody** (`p2-rj5`, `p2-rj6`): refused for the host's Henry and never run in the leader's
+  game. Fixed by item 5's route.
+- **"Reputation gained" on the host's screen** at the report's first answer (`p2-rj5`, `p2-rj7`): the report's lines carry their own
+  reputation change, applied by the dialogue to the player of the world that plays it. Fixed by the line route of item 5 (Modding Tools
+  build).
+- **The bus refused every quest-path message** [code]: the scene bus capped a text at 80 characters, and a reward, a line or a memory
+  message carries a whole quest path (100–300). They would all have been dropped without a line in the log. They now go up to 600 (the
+  wire's own limit is 1,400); a unit test holds it.
+- **The joiner's game stopped for 10–15 s at the start of each story conversation** (`p2-rj5`..`rj7`, `p2-rh2`) [bench]. The root is
+  the quest-layer operation that copies the host's world layers to the joiner (WO-189): every call first searched the game's entity
+  module for the profile manager over 128 slots, testing each slot's memory, and that search never succeeds on this build; it then
+  found the manager the other way. Measured per call on the game's main thread: 0.55–0.85 s on the joiner, 21–22 calls a report run
+  (19–23 s of frames); the host's one list at the join 7.7–9.2 s, past the agent's wait, so 33 of 34 join catch-ups in WO-232's and
+  WO-233's runs logged "the host's active profiles could not be read". The 12-15 field logs show the same calls: the first of each
+  session 2.2–4.6 s, then 0.13–0.43 s each, and on the joiner 103 calls in 30 s at 23:21 (15.5 s of frames) [field]. Fixed by
+  `mp_w233_profile_fast`: the manager is found by the route that finds it, and a layer change finds its profile by a name index built
+  once per level instead of walking the level's profiles.
+- **A trespass was judged in the host-led report** (`p2-rh2`, 01:04:23) [bench]: the listen placement put the joiner into Bergov's
+  room, the trespass edge came during the placement call, and the placement's exemption was written only after the call. Fixed: the
+  exemption is written before and after every scene placement.
+- **Klara's after-talk never started** (`p2-kj1`, `p2-kj2`, both times) [bench]. The scene before it (a skipped hour) ends with the
+  player sat on a ground spot. The joiner's game sat the joiner's Henry there first, its seat went to the host's world, and the host's
+  world sat the joiner's figure on the same spot just before its own scene's content ended (`WO141-APPLY kcd2mp_1 … sitting
+  obj=0864CD03D75DADFA owns=1`: 0.1 s before in `p2-kj1`, 0.5 s before in `p2-kj2`). The host's scene then had to put the host's Henry — its own player — on that spot,
+  never finished its positioning ("not released 90 s after its content"), and the conversation queued behind it ("Player dialogues
+  which are not launched from queue are not played during interactive scene") never started for either player. The joiner's game
+  positioned in 0.1 s. Fixed by `mp_w233_scene_seat`: a partner's new seat waits while this game's own scene plays or positions, and is
+  taken when it is positioned or released. `mp_w233_host_ff` is the host's watch on its own NPCs' end fast-forward: it logs one that
+  runs past 5 s and cancels nothing (the host's NPCs are the real ones; a cancel would leave them short of their places).
+- **A harness fault, not the mod's**: in `p2-rj6` the bench voted 40 s late on the first decision (its position read of the joiner
+  waited behind the joiner's queue), so the host's world answered after 30 s, as item 3 says it may. That decision is not counted.

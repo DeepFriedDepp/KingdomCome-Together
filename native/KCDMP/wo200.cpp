@@ -22,10 +22,13 @@
 #include <vector>
 
 #include "anchors.h"
+#include "engine.h"
 #include "fault_guard.h"
+#include "hits.h"
 #include "hook_prologues.h"
 #include "inline_hook.h"
 #include "log.h"
+#include "main_thread.h"
 #include "pe_exports.h"
 #include "rttr_abi.h"
 #include "wo137.h"
@@ -229,6 +232,19 @@ thread_local bool t_mirrorTalker = false;
 thread_local bool t_mirrorLed = false;    // WO-233 item 5: the host's change came from a conversation this joiner leads (wo137's apply)
 bool w233_led_owner(const char* path);    // WO-233 item 5 (below): is this the led conversation's node in the host's world
 std::atomic<uint32_t> c_w233LedCaps{0}, c_w233LedRefused{0}, c_w233LedGiven{0};   // item 5's counters (status: led_caps ...)
+// WO-233 item 5 (p2-rj5): a reward the led conversation's out-port gives is never reached in the leader's game (only the host's States are
+// mirrored there; an AddReward hangs off the dialogue's own out-ports) -- the host keeps each one it refuses for its own Henry, the agent
+// carries the path to the leader, and the leader's game pulses that AddReward itself, on its main thread (w233_reward_tick)
+std::mutex g_w233RewMx;
+std::vector<std::string> g_w233RewOut;   // the host: refused for the host's Henry, the leader's to be given
+std::vector<std::string> g_w233RewIn;    // the leader: to give here
+std::atomic<uint32_t> c_w233RewQueued{0}, c_w233RewTaken{0}, c_w233RewGiveAsked{0}, c_w233RewGiven{0}, c_w233RewGiveFail{0};
+std::atomic<uint32_t> c_w233RewCodexBoth{0}, c_w233RewBodyHost{0};
+// WO-233 item 5, the chosen lines (rj5/rj7 frames: "Reputation gained" on the host's screen): a line's own speech XP and reputation change
+// (<Sequence Reputation=".." ReputationChangeTarget="ROLE">) -- the leader's game gives them (w233_line_tick, below the ledger)
+std::vector<std::string> g_w233LineIn;   // the leader: "<dialogue> <sequence> <target|-|?> <npc,npc|->" to give here
+std::atomic<uint32_t> c_w233LineGiveAsked{0};
+
 thread_local const void* t_srcNode = nullptr;   // WO-202 II.4: the out-port pulse running on this thread
 thread_local const void* t_srcPort = nullptr;
 
@@ -1145,6 +1161,7 @@ std::atomic<uint32_t> c_w233Held{0}, c_w233Dropped{0}, c_w233Run{0}, c_w233Cappe
 // item 5: the led conversation's path in the host's world (its out-ports' captures carry kLedClosureBit), for this long after its start
 std::string g_w233LedPath;   // under g_w231Mx
 uint64_t g_w233LedAt = 0;
+uint64_t g_w233LineEndAt = 0;   // under g_w231Mx: when the agent said the led conversation ended (its later lines are the host's own)
 constexpr uint64_t kW233LedKeepMs = 30ull * 60 * 1000;
 bool w233_led_owner(const char* path) {
     if (!path || !*path || !wo228::on(wo228::kBitW233StoryHost)) return false;
@@ -1377,6 +1394,24 @@ bool gate(void* node, void* ctx) {
     Verdict v = decide(role, k, m, t, inClosure, mirror, urge, money, c, hr.scene, wrapper, sceneEffect, storyLed, ledOut, t_mirrorLed);
     // WO-233 item 5: the leader's rewards -- refused for the host's Henry in the led conversation, given to the leader in his game
     const bool rewardKind = k == Kind::RewardPlayer || (k == Kind::Function && (m == Method::PlayerReward || (m == Method::Items && money)));
+    if (rewardKind && ledOut && v == Verdict::TalkerOnlyHost && wo228::on(wo228::kBitW233StoryReward)) {
+        char rp[480] = "";
+        char cls[160] = "";
+        ++t_inGate;
+        const bool pok = wo137::path_of(node, rp, sizeof rp);
+        rtti_name(node, cls, sizeof cls);
+        --t_inGate;
+        if (std::strstr(cls, "PlayerOutfitOverride")) {   // the look of the body in the scene: the host's Henry is the one in it
+            v = Verdict::Run;
+            c_w233RewBodyHost.fetch_add(1, std::memory_order_relaxed);
+        } else if (pok && std::strstr(cls, "AddReward")) {
+            const bool codex = codex_reward_name(rp);   // the order: quest items and codex go to both (wo200_rules.h)
+            if (codex) { v = Verdict::Run; c_w233RewCodexBoth.fetch_add(1, std::memory_order_relaxed); }
+            std::lock_guard<std::mutex> lk(g_w233RewMx);
+            if (g_w233RewOut.size() < 64) { g_w233RewOut.emplace_back(rp); c_w233RewQueued.fetch_add(1, std::memory_order_relaxed); }
+            logf("W233-REWARD host: %s in closure %08X goes to the leader's game%s", rp, cid, codex ? " and stays here too (a codex entry)" : "");
+        }
+    }
     if (rewardKind && ((ledOut && v == Verdict::TalkerOnlyHost) || (mirror && t_mirrorLed && v == Verdict::Run))) {
         const uint32_t n = (ledOut ? c_w233LedRefused : c_w233LedGiven).fetch_add(1, std::memory_order_relaxed) + 1;
         if (n <= 40 || n % 50 == 0) {
@@ -1636,9 +1671,75 @@ int w233_status(char* out, int n) {
         for (const StoryWait& w : g_w231Waits) hosted += w.hosted ? 1 : 0;
     }
     return std::snprintf(out, static_cast<size_t>(n), "story_host=%d held_now=%zu held=%u dropped=%u run_word=%u run_bound=%u run_off=%u led=%u "
-                         "led_held=%u words=%u led_caps=%u led_reward_refused=%u led_reward_given=%u", wo228::on(wo228::kBitW233StoryHost) ? 1 : 0,
+                         "led_held=%u words=%u led_caps=%u led_reward_refused=%u led_reward_given=%u | story_reward=%d queued=%u taken=%u "
+                         "give_asked=%u given=%u give_failed=%u codex_both=%u body_host=%u", wo228::on(wo228::kBitW233StoryHost) ? 1 : 0,
                          hosted, c_w233Held.load(), c_w233Dropped.load(), c_w233Run.load(), c_w233Capped.load(), c_w233Off.load(), c_w233Led.load(),
-                         c_w233LedHeld.load(), c_w233Words.load(), c_w233LedCaps.load(), c_w233LedRefused.load(), c_w233LedGiven.load());
+                         c_w233LedHeld.load(), c_w233Words.load(), c_w233LedCaps.load(), c_w233LedRefused.load(), c_w233LedGiven.load(),
+                         wo228::on(wo228::kBitW233StoryReward) ? 1 : 0, c_w233RewQueued.load(), c_w233RewTaken.load(), c_w233RewGiveAsked.load(),
+                         c_w233RewGiven.load(), c_w233RewGiveFail.load(), c_w233RewCodexBoth.load(), c_w233RewBodyHost.load());
+}
+// WO-233 item 5 (wo200.h): 0 the host takes its queue, 1 the leader gives an AddReward, 2 the leader gives a chosen line, 3 the led talk ended
+int w233_reward(uint8_t mode, const char* path, size_t pathLen, char* out, int n) {
+    if (mode == 0) {
+        std::vector<std::string> take;
+        {
+            std::lock_guard<std::mutex> lk(g_w233RewMx);
+            take.swap(g_w233RewOut);
+        }
+        int k = 0;
+        size_t used = 0;
+        for (; used < take.size(); ++used) {
+            const std::string& s = take[used];
+            if (k + static_cast<int>(s.size()) + 2 >= n) break;
+            std::memcpy(out + k, s.data(), s.size());
+            k += static_cast<int>(s.size());
+            out[k++] = '\n';
+        }
+        if (used < take.size()) {   // what did not fit waits for the next take
+            std::lock_guard<std::mutex> lk(g_w233RewMx);
+            g_w233RewOut.insert(g_w233RewOut.begin(), take.begin() + static_cast<std::ptrdiff_t>(used), take.end());
+        }
+        c_w233RewTaken.fetch_add(static_cast<uint32_t>(used), std::memory_order_relaxed);
+        return k;
+    }
+    if (mode == 1 && path && pathLen) {
+        std::lock_guard<std::mutex> lk(g_w233RewMx);
+        if (g_w233RewIn.size() < 64) { g_w233RewIn.emplace_back(path, pathLen); c_w233RewGiveAsked.fetch_add(1, std::memory_order_relaxed); }
+    }
+    if (mode == 2 && path && pathLen) {   // the leader: a chosen line's speech XP and reputation, given here by w233_line_tick
+        std::lock_guard<std::mutex> lk(g_w233RewMx);
+        if (g_w233LineIn.size() < 64) { g_w233LineIn.emplace_back(path, pathLen); c_w233LineGiveAsked.fetch_add(1, std::memory_order_relaxed); }
+    }
+    if (mode == 3) {   // the host: the led conversation ended
+        std::lock_guard<std::mutex> lk(g_w231Mx);
+        g_w233LineEndAt = now_ms();
+    }
+    return w233_status(out, n);
+}
+bool accept_reward_node(void* node, void*) {
+    char cls[160] = "";
+    rtti_name(node, cls, sizeof cls);
+    return std::strstr(cls, "AddReward") != nullptr;
+}
+// the leader's game, every frame on the main thread: the AddReward the host's world refused for its Henry, pulsed here as the host's
+// mirrored change from the conversation this player led (the gate's `mirrorLed` lets it give the reward to this player's Henry)
+void w233_reward_tick() {
+    std::vector<std::string> give;
+    {
+        std::lock_guard<std::mutex> lk(g_w233RewMx);
+        if (g_w233RewIn.empty()) return;
+        give.swap(g_w233RewIn);
+    }
+    for (const std::string& pth : give) {
+        const bool pm = t_mirrorTalker, pml = t_mirrorLed;
+        t_mirrorTalker = true; t_mirrorLed = true;
+        const wo137::Applied a = wo137::pulse_node(pth.c_str(), "AddReward", &accept_reward_node, nullptr);
+        t_mirrorTalker = pm; t_mirrorLed = pml;
+        const bool ok = a == wo137::Applied::Changed;
+        const uint32_t nn = (ok ? c_w233RewGiven : c_w233RewGiveFail).fetch_add(1, std::memory_order_relaxed) + 1;
+        if (nn <= 40 || nn % 50 == 0)
+            logf("W233-REWARD leader: %s %s here (%s) [n=%u]", pth.c_str(), ok ? "given" : "NOT given", wo137::applied_name(a), nn);
+    }
 }
 int w233_hosted(uint8_t mode, const char* path, size_t pathLen, char* out, int n) {
     if (mode <= 1) {
@@ -1649,6 +1750,466 @@ int w233_hosted(uint8_t mode, const char* path, size_t pathLen, char* out, int n
     return w233_status(out, n);
 }
 const bool kW233Reg = wo221::add_status("w233_story", &w233_status);
+// ---- WO-233 Phase 4 B (mp_w233_story_memory): the game's memory of a conversation's choices ("this sequence was used") ----
+// Each game keeps it in its own dialogue nodes: one bit per sequence (C_Sequence flags bit 1, read by ThisSequenceUsed / SequenceUsed /
+// a Public sequence's Out port) and saved with the node. A story conversation the host's world plays marks the host's nodes only, so a
+// later talk in the joiner's own game reads "never answered" (Necessary Evil: Ptacek offers only his first line, the stance ports of the
+// report are all false). The host reads the bit of each choice its conversation offered; the joiner's game sets the bits the host's
+// world used -- the same one-byte write the save loader and the reflected IsUsed setter do (no Out-port push: the joiner's quest States
+// come from the host). Every address is found by its bytes on the running build; the flag offset is read out of the setter's own bytes.
+struct LedgerApi {
+    bool armed = false;
+    bool done = false;   // resolved, or refused for good on this build
+    const char* why = "not resolved yet";
+    const char* build = "-";
+    void* (*find)(void* container, const char* name) = nullptr;
+    size_t container = 0, flags = 0;
+    uint32_t tries = 0;
+};
+LedgerApi g_led;
+struct LedgerJob { uint8_t mode; std::string path, name; };
+std::mutex g_ledMx;
+std::vector<LedgerJob> g_ledJobs;
+std::vector<std::string> g_ledAnswers;
+std::atomic<uint32_t> c_ledAsked{0}, c_ledUsed{0}, c_ledUnused{0}, c_ledNoSeq{0}, c_ledNoNode{0}, c_ledMarkAsked{0}, c_ledMarked{0},
+    c_ledAlready{0}, c_ledFault{0}, c_ledUnarmed{0};
+fault::Site g_ledFindSite{"w233ledger::find", fault::Kind::Call};
+fault::Site g_ledWriteSite{"w233ledger::write", fault::Kind::Read};
+
+// "48 8B ?? C3" -> bytes + mask; false on a malformed pattern
+bool parse_pattern(const char* s, std::vector<uint8_t>* b, std::vector<uint8_t>* m) {
+    b->clear(); m->clear();
+    while (*s) {
+        while (*s == ' ') ++s;
+        if (!*s) break;
+        if (s[0] == '?' && s[1] == '?') { b->push_back(0); m->push_back(0); s += 2; continue; }
+        auto hex = [](char c) -> int { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+        const int hi = hex(s[0]), lo = s[1] ? hex(s[1]) : -1;
+        if (hi < 0 || lo < 0) return false;
+        b->push_back(static_cast<uint8_t>(hi * 16 + lo)); m->push_back(1);
+        s += 2;
+    }
+    return !b->empty();
+}
+// The one place in the module's .text holding the pattern; null when none or more than one (`count`: 0, 1 or 2 = "two or more")
+const uint8_t* scan_unique(HMODULE mod, const char* pattern, int* count) {
+    *count = 0;
+    std::vector<uint8_t> pb, pm;
+    anchor::Range t{};
+    if (!parse_pattern(pattern, &pb, &pm) || !anchor::section(mod, ".text", &t) || t.size() < pb.size()) return nullptr;
+    const uint8_t* hit = nullptr;
+    const size_t pn = pb.size();
+    const uint8_t first = pb[0];
+    const uint8_t* last = t.end - pn;
+    fault::guarded_silent([&] {
+        for (const uint8_t* p = t.begin; p <= last; ++p) {
+            if (*p != first) continue;
+            size_t k = 1;
+            while (k < pn && (!pm[k] || p[k] == pb[k])) ++k;
+            if (k != pn) continue;
+            if (++*count == 1) hit = p;
+            else { hit = nullptr; return; }
+        }
+    });
+    return *count == 1 ? hit : nullptr;
+}
+// The two builds (the notes' static reading, every pattern checked unique in its image's .text): the Modding Tools DialogModule.dll and
+// the retail monolithic WHGame.dll. The setter's pattern holds the flag offset itself (and-not-2 of that byte), so a match proves it.
+struct LedgerBuild { const char* module; const char* name; const char* finder; const char* setter; size_t container, flags; };
+const LedgerBuild kLedgerBuilds[] = {
+    {"DialogModule.dll", "Modding Tools",
+     "48 89 5C 24 10 57 48 81 EC B0 00 00 00 48 8B F9 48 8B DA 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 33 C9 48 89 5C 24 38 48 8D 05 ?? ?? ?? ??",
+     "48 89 5C 24 08 57 48 83 EC 20 48 8B D9 0F B6 FA 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 80 A3 CE 00 00 00 FD 40 02 FF 40 08 BB CE 00 00 00 "
+     "48 8B 5C 24 30 48 83 C4 20 5F C3",
+     0x68, 0xCE},
+    {"WHGame.dll", "retail",
+     "4C 8B DC 48 83 EC 68 48 8D 05 ?? ?? ?? ?? 49 89 53 C8 49 89 43 B8 49 8D 53 B8 49 8D 43 10 49 C7 43 10 00 00 00 00 49 89 43 C0",
+     "80 A1 A6 00 00 00 FD 02 D2 08 91 A6 00 00 00 C3 48 8D 05 ?? ?? ?? ?? C3",
+     0x48, 0xA6},
+};
+void ledger_resolve() {
+    if (g_led.done || g_led.tries >= 120) return;
+    ++g_led.tries;
+    for (const LedgerBuild& b : kLedgerBuilds) {
+        HMODULE m = GetModuleHandleA(b.module);
+        if (!m) continue;
+        g_led.done = true;   // the module is there: one answer for this build
+        int nf = 0, ns = 0;
+        const uint8_t* f = scan_unique(m, b.finder, &nf);
+        const uint8_t* s = scan_unique(m, b.setter, &ns);
+        g_led.build = b.name;
+        if (!f || !s) {
+            g_led.why = !f ? "the by-name finder is not found once on this build" : "the IsUsed setter (the flag offset) is not found once on this build";
+            logf("W233-LEDGER NOT armed (%s %s): %s (finder matches %d, setter matches %d) -- the choices of a conversation the host's world "
+                 "played are not copied to the joiner's game", b.name, b.module, g_led.why, nf, ns);
+            return;
+        }
+        g_led.find = reinterpret_cast<void* (*)(void*, const char*)>(const_cast<uint8_t*>(f));
+        g_led.container = b.container;
+        g_led.flags = b.flags;
+        g_led.armed = true;
+        g_led.why = "armed";
+        char d[96]{};
+        anchor::describe(f, d, sizeof d);
+        logf("W233-LEDGER armed (%s %s): the sequence finder %s, a sequence's used flag at +0x%zX (proven by the IsUsed setter's own bytes), "
+             "a dialogue node's sequences at +0x%zX", b.name, b.module, d, b.flags, b.container);
+        return;
+    }
+    g_led.why = "no dialogue module loaded yet";
+}
+struct LedgerCtx { const LedgerJob* job; int result; };
+// main thread: the sequences this game's memory route marked used (the host's world used them). A line of the same talk the host sends
+// after its mark (the talk's last line, carried after the end) is still given: only a mark this game made itself refuses it. Cleared at
+// a load, a join or a leave (w231_entry kind 0).
+std::unordered_set<const void*> g_ledMarkedHere;
+// result: 1 used / 0 not used (mode 0); 2 marked / 3 already used (mode 1); -1 no such sequence; -2 not a dialogue node; -3 a fault
+bool ledger_on_node(void* node, void* ctx) {
+    auto* c = static_cast<LedgerCtx*>(ctx);
+    char cls[160] = "";
+    rtti_name(node, cls, sizeof cls);
+    if (!std::strstr(cls, "DialogueNode@") || !std::strstr(cls, "dialogmodule")) { c->result = -2; return false; }
+    void* cont = static_cast<char*>(node) + g_led.container;
+    const char* nm = c->job->name.c_str();
+    void* seq = nullptr;
+    if (!fault::guarded(g_ledFindSite, [&] { seq = g_led.find(cont, nm); })) { c->result = -3; return false; }
+    if (!seq) { c->result = -1; return false; }
+    uint8_t fl = 0;
+    if (!rd(seq, g_led.flags, &fl)) { c->result = -3; return false; }
+    if (c->job->mode == 0) { c->result = (fl & 2) ? 1 : 0; return true; }
+    if (fl & 2) { c->result = 3; return true; }
+    auto* at = static_cast<volatile uint8_t*>(seq) + g_led.flags;
+    if (!fault::guarded(g_ledWriteSite, [&] { *at = static_cast<uint8_t>(*at | 2); })) { c->result = -3; return false; }
+    if (g_ledMarkedHere.size() < 4096) g_ledMarkedHere.insert(seq);
+    c->result = 2;
+    return true;
+}
+// a dialogue's head path ("<module>.<dialogue>.<dialogue>"): its node is the path itself or the path less its last part
+int ledger_run(const LedgerJob& j) {
+    LedgerCtx c{&j, -2};
+    if (wo137::visit_node(j.path.c_str(), &ledger_on_node, &c) && c.result != -2) return c.result;
+    const size_t dot = j.path.rfind('.');
+    if (dot == std::string::npos || dot == 0) return -2;
+    c.result = -2;
+    const std::string up = j.path.substr(0, dot);
+    wo137::visit_node(up.c_str(), &ledger_on_node, &c);
+    return c.result;
+}
+// main thread, every frame
+void w233_ledger_tick() {
+    std::vector<LedgerJob> jobs;
+    {
+        std::lock_guard<std::mutex> lk(g_ledMx);
+        if (g_ledJobs.empty()) return;
+        jobs.swap(g_ledJobs);
+    }
+    if (!g_led.armed) ledger_resolve();
+    for (const LedgerJob& j : jobs) {
+        const int r = g_led.armed ? ledger_run(j) : -4;
+        (r == 1 ? c_ledUsed : r == 0 ? c_ledUnused : r == 2 ? c_ledMarked : r == 3 ? c_ledAlready : r == -1 ? c_ledNoSeq : r == -2 ? c_ledNoNode
+                 : r == -4 ? c_ledUnarmed : c_ledFault).fetch_add(1, std::memory_order_relaxed);
+        const char* what = r == 1 ? "used" : r == 0 ? "not used" : r == 2 ? "marked used here" : r == 3 ? "already used here" : r == -1
+                               ? "no such sequence in that dialogue" : r == -2 ? "no dialogue node at that path" : r == -4 ? g_led.why : "a fault";
+        if (j.mode == 1 || r < 0) logf("W233-LEDGER %s: %s of %s -- %s", j.mode == 1 ? "joiner" : "host", j.name.c_str(), j.path.c_str(), what);
+        if (j.mode == 0) {
+            char line[600];
+            const int k = std::snprintf(line, sizeof line, "%d %s|%s", r, j.path.c_str(), j.name.c_str());
+            std::lock_guard<std::mutex> lk(g_ledMx);
+            if (k > 0 && g_ledAnswers.size() < 256) g_ledAnswers.emplace_back(line, static_cast<size_t>(k < static_cast<int>(sizeof line) ? k : static_cast<int>(sizeof line) - 1));
+        }
+    }
+}
+int w233_ledger_status(char* out, int n) {
+    return std::snprintf(out, static_cast<size_t>(n), "ledger=%s build=%s why=%s asked=%u used=%u not_used=%u mark_asked=%u marked=%u already=%u "
+                         "no_sequence=%u no_node=%u faults=%u unarmed=%u", g_led.armed ? "armed" : "off", g_led.build, g_led.why, c_ledAsked.load(),
+                         c_ledUsed.load(), c_ledUnused.load(), c_ledMarkAsked.load(), c_ledMarked.load(), c_ledAlready.load(), c_ledNoSeq.load(),
+                         c_ledNoNode.load(), c_ledFault.load(), c_ledUnarmed.load());
+}
+const bool kW233LedgerReg = wo221::add_status("w233_ledger", &w233_ledger_status);
+// op 252 sub 11: 0 = read here (the host), 1 = mark used here (the joiner), 2 = take the reads' answers ("<r> <path>|<name>" a line)
+int w233_ledger(uint8_t mode, const char* path, size_t pathLen, const char* name, size_t nameLen, char* out, int n) {
+    if (mode == 2) {
+        std::vector<std::string> take;
+        {
+            std::lock_guard<std::mutex> lk(g_ledMx);
+            take.swap(g_ledAnswers);
+        }
+        int k = 0;
+        size_t used = 0;
+        for (; used < take.size(); ++used) {
+            const std::string& s = take[used];
+            if (k + static_cast<int>(s.size()) + 2 >= n) break;
+            std::memcpy(out + k, s.data(), s.size());
+            k += static_cast<int>(s.size());
+            out[k++] = '\n';
+        }
+        if (used < take.size()) {
+            std::lock_guard<std::mutex> lk(g_ledMx);
+            g_ledAnswers.insert(g_ledAnswers.begin(), take.begin() + static_cast<std::ptrdiff_t>(used), take.end());
+        }
+        return k;
+    }
+    if (mode <= 1 && path && pathLen && name && nameLen) {
+        (mode == 0 ? c_ledAsked : c_ledMarkAsked).fetch_add(1, std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lk(g_ledMx);
+        if (g_ledJobs.size() < 256) g_ledJobs.push_back(LedgerJob{mode, std::string(path, pathLen), std::string(name, nameLen)});
+    }
+    return w233_ledger_status(out, n);
+}
+
+// ---------------------------------------------------------------------------
+// WO-233 item 5, the chosen lines. A dialogue hands each line the player chooses to the RPG module's dialog object: C_RPGDialog's vtable
+// slot 0 (the notes H17, read here in the Modding Tools build: DialogModule's sequence handler reads [GameIface+0x138] = the RPG module,
+// its slot 0x108 = [rpg+0x90] = the C_RPGDialog object, and calls slot 0 with the talk's participants' soul handles, the target role's
+// handles, the sequence, "first use" = the line's used bit clear, a second predicate and "has a skill-check condition"). On a first use
+// it gives the player's soul the speech XP and each targeted NPC (every NPC when the line names no role) the line's reputation change
+// toward the player -- the "Reputation gained" the host's screen showed in the report the joiner led (p2-rj5, p2-rj7).
+// The host: a line of the conversation the joiner leads (its sequence is that dialogue's own, found by its name with the game's own
+// finder) is not handed on; "S <dialogue> <sequence> <role>" is queued for the agent, which sends it to the leader. The leader: his game
+// finds its own copy of that sequence and hands it to its own C_RPGDialog with his player and the talk's NPCs -- his game computes and
+// gives the same XP and reputation, once (his own used bit is checked). Modding Tools build only (RPGModule.dll); elsewhere not armed.
+namespace {
+using RpgLineFn = void (*)(void* self, void* participants, void* targets, void* seq, bool firstUse, bool counts, bool skillcheck);
+struct HandleVec { uint64_t* begin; uint64_t* end; uint64_t* cap; };   // the engine's std::vector of 8-byte soul handles
+struct LineApi {
+    bool done = false, armed = false;
+    int tries = 0;
+    const char* why = "not resolved";
+    RpgLineFn orig = nullptr;
+    void* const* dlgVft = nullptr;   // C_RPGDialog
+    void* const* seqVft = nullptr;   // C_Sequence (DialogModule)
+};
+LineApi g_line;
+constexpr size_t kSeqNameOff = 0xD8, kSeqRoleOff = 0x60, kSeqSkillOff = 0x82, kSeqRepId = 0xF8;   // D: slot 0x10 = &seq[+0xD8], slot 0x18 = [+0xF8];
+                                                                                                // property "ReputationChangeTarget" at +0x58
+constexpr size_t kIfaceRpg = 0x138, kRpgDialogObj = 0x90, kSoulHandle = 0x40, kSoulFlags = 0xD78;
+constexpr uint64_t kSoulIsPlayer = 1ull << 3;   // [soul+0xD78] bit 3: the funnel gives XP to these souls, the reputation to the others
+const uint8_t kRpgLineHead[] = {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57};
+std::atomic<uint32_t> c_lineCalls{0}, c_lineLed{0}, c_lineOther{0}, c_lineGiven{0}, c_lineUsedHere{0}, c_lineFail{0}, c_lineNpcMissing{0};
+fault::Site g_lineFindSite{"w233line::find", fault::Kind::Call};
+
+// the identifier a char* field points at (raw, guarded reads); false when unreadable, too long or not an identifier ("" is one)
+bool field_ident(const void* obj, size_t off, char* out, size_t n) {
+    out[0] = 0;
+    const char* p = nullptr;
+    if (!rd(obj, off, &p) || !p) return false;
+    size_t i = 0;
+    for (; i + 1 < n; ++i) {
+        char ch = 0;
+        if (!rd(p, i, &ch)) return false;
+        if (!ch) { out[i] = 0; return true; }
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_')) return false;
+        out[i] = ch;
+    }
+    out[0] = 0;
+    return false;
+}
+struct LineFind { const char* name; void* seq; int result; };   // 1 found; -1 no such sequence; -2 not a dialogue node; -3 a fault
+void line_on_node(void* node, LineFind* c) {
+    char cls[160] = "";
+    rtti_name(node, cls, sizeof cls);
+    if (!std::strstr(cls, "DialogueNode@") || !std::strstr(cls, "dialogmodule")) { c->result = -2; return; }
+    void* cont = static_cast<char*>(node) + g_led.container;
+    void* seq = nullptr;
+    if (!fault::guarded(g_lineFindSite, [&] { seq = g_led.find(cont, c->name); })) { c->result = -3; return; }
+    c->seq = seq;
+    c->result = seq ? 1 : -1;
+}
+bool line_visit(void* node, void* ctx) { line_on_node(node, static_cast<LineFind*>(ctx)); return true; }
+// the sequence of that name in the dialogue at the path (its node: the path itself or the path less its last part, as the ledger)
+void* line_find(const std::string& path, const char* name, std::string* dlg, int* result) {
+    LineFind c{name, nullptr, -2};
+    if (wo137::visit_node(path.c_str(), &line_visit, &c) && c.result != -2) { *dlg = path; *result = c.result; return c.seq; }
+    const size_t dot = path.rfind('.');
+    if (dot != std::string::npos && dot > 0) {
+        const std::string up = path.substr(0, dot);
+        c = LineFind{name, nullptr, -2};
+        if (wo137::visit_node(up.c_str(), &line_visit, &c) && c.result != -2) { *dlg = up; *result = c.result; return c.seq; }
+    }
+    *result = c.result;
+    return nullptr;
+}
+
+// the host's detour of C_RPGDialog slot 0 (any thread the dialogue runs on: the engine's main thread, its dialogue update)
+void hooked_rpg_line(void* self, void* participants, void* targets, void* seq, bool firstUse, bool counts, bool skillcheck) {
+    c_lineCalls.fetch_add(1, std::memory_order_relaxed);
+    // the test below finds a quest node: the engine's main thread only (the dialogue's own update); any other thread passes through
+    if (firstUse && counts && seq && g_role.load() == kRoleHost && g_led.armed && wo228::on(wo228::kBitW233StoryReward) &&
+        wo228::on(wo228::kBitW233StoryHost) && GetCurrentThreadId() == main_thread::main_thread_id()) {
+        std::string path;
+        {
+            // try only: the engine calls this inside its dialogue update, and a caller of ours may hold the lock around an engine call
+            std::unique_lock<std::mutex> lk(g_w231Mx, std::try_to_lock);
+            const uint64_t now = now_ms();
+            if (lk.owns_lock() && g_w233LedAt != 0 && now - g_w233LedAt <= kW233LedKeepMs && g_w233LineEndAt < g_w233LedAt) path = g_w233LedPath;
+        }
+        void* vt = nullptr;
+        char name[96], role[64];
+        if (!path.empty() && rd(seq, 0, &vt) && vt == g_line.seqVft && field_ident(seq, kSeqNameOff, name, sizeof name) && name[0]) {
+            std::string dlg;
+            int r = 0;
+            if (line_find(path, name, &dlg, &r) == seq) {
+                int32_t repId = 0;
+                rd(seq, kSeqRepId, &repId);
+                if (repId == 0) (role[0] = '-', role[1] = 0);   // the line changes no reputation: its role does not matter
+                else if (!field_ident(seq, kSeqRoleOff, role, sizeof role)) (role[0] = '?', role[1] = 0);
+                else if (!role[0]) (role[0] = '-', role[1] = 0);
+                std::unique_lock<std::mutex> lk(g_w233RewMx, std::try_to_lock);
+                if (!lk.owns_lock() || g_w233RewOut.size() >= 64) {   // not kept: the host's Henry gets it as before (said, never lost silently)
+                    c_lineFail.fetch_add(1, std::memory_order_relaxed);
+                    logf("W233-REWARD host: line %s of %s could not be queued for the leader (%s) -- the host's Henry keeps it", name, dlg.c_str(),
+                         lk.owns_lock() ? "the queue is full" : "the queue is busy");
+                    if (lk.owns_lock()) lk.unlock();
+                    g_line.orig(self, participants, targets, seq, firstUse, counts, skillcheck);
+                    return;
+                }
+                g_w233RewOut.emplace_back("S " + dlg + " " + name + " " + role);
+                lk.unlock();
+                const uint32_t n = c_lineLed.fetch_add(1, std::memory_order_relaxed) + 1;
+                if (n <= 60 || n % 50 == 0)
+                    logf("W233-REWARD host: line %s of %s (its speech XP; reputation change %d to role %s) is the leader's -- not given to the "
+                         "host's Henry [n=%u]", name, dlg.c_str(), repId, role, n);
+                return;
+            }
+            c_lineOther.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    g_line.orig(self, participants, targets, seq, firstUse, counts, skillcheck);
+}
+
+// main thread: C_RPGDialog's slot 0 is swapped once its module is there (a pass-through unless the host plays a led line)
+void line_resolve() {
+    if (g_line.done) return;
+    if (!g_led.done) ledger_resolve();   // the detour finds a line with the ledger's finder
+    HMODULE rm = GetModuleHandleA("RPGModule.dll"), dm = GetModuleHandleA("DialogModule.dll");
+    if (!rm || !dm) {
+        if (++g_line.tries >= 600) {
+            g_line.done = true;
+            g_line.why = "the RPG and dialogue modules are not DLLs of their own on this build (retail)";
+            logf("W233-LINE NOT armed: %s -- a chosen line's speech XP and reputation stay the host's in a conversation the joiner leads", g_line.why);
+        }
+        return;
+    }
+    g_line.done = true;
+    void* const* vft = anchor::find_vftable(rm, ".?AVC_RPGDialog@rpgmodule@wh@@", 0);
+    void* const* sv = anchor::find_vftable(dm, ".?AVC_Sequence@data@dialogmodule@wh@@", 0);
+    void* cur = nullptr;
+    anchor::Range text{};
+    bool head = vft && sv && rd(vft, 0, &cur) && cur && anchor::section(rm, ".text", &text) && text.contains(cur);
+    for (size_t i = 0; head && i < sizeof kRpgLineHead; ++i) {
+        uint8_t b = 0;
+        head = rd(cur, i, &b) && b == kRpgLineHead[i];
+    }
+    if (!head) {
+        g_line.why = !vft ? "C_RPGDialog's vtable is not found" : !sv ? "C_Sequence's vtable is not found" : "C_RPGDialog's slot 0 is not the function the notes read";
+        logf("W233-LINE NOT armed: %s -- a chosen line's speech XP and reputation stay the host's in a conversation the joiner leads", g_line.why);
+        return;
+    }
+    g_line.orig = reinterpret_cast<RpgLineFn>(cur);   // before the swap: a call may come at once
+    g_line.dlgVft = vft;
+    g_line.seqVft = sv;
+    void** at = const_cast<void**>(&vft[0]);
+    DWORD oldProt = 0, ignored = 0;
+    if (!VirtualProtect(at, sizeof(void*), PAGE_READWRITE, &oldProt)) {
+        g_line.why = "VirtualProtect refused the vtable";
+        logf("W233-LINE NOT armed: %s", g_line.why);
+        return;
+    }
+    void* prev = InterlockedCompareExchangePointer(at, reinterpret_cast<void*>(&hooked_rpg_line), cur);
+    VirtualProtect(at, sizeof(void*), oldProt, &ignored);
+    if (prev != cur) {
+        g_line.why = "the slot changed under the swap";
+        logf("W233-LINE NOT armed: %s", g_line.why);
+        return;
+    }
+    g_line.armed = true;
+    g_line.why = "armed";
+    char d[96]{};
+    anchor::describe(cur, d, sizeof d);
+    logf("W233-LINE armed (Modding Tools): C_RPGDialog's slot 0 %s at vtable %p -- in the host's world a line of the conversation the joiner "
+         "leads gives its speech XP and reputation in the leader's game", d, static_cast<const void*>(vft));
+}
+
+// the leader, main thread: one line's rewards given here. 2 given; 3 already used here; <0 not given (why says what)
+int line_give(const LineJob& j, char* why, size_t wn) {
+    if (!g_line.armed || !g_led.armed) { std::snprintf(why, wn, "not armed: %s", !g_line.armed ? g_line.why : g_led.why); return -4; }
+    std::string dlg;
+    int r = 0;
+    void* seq = line_find(j.dialogue, j.sequence.c_str(), &dlg, &r);
+    if (!seq) {
+        std::snprintf(why, wn, "%s", r == -1 ? "no such line in this game's dialogue" : r == -2 ? "no dialogue node at that path here" : "a fault finding it");
+        return -1;
+    }
+    void* vt = nullptr;
+    uint8_t fl = 0, sk = 0;
+    if (!rd(seq, 0, &vt) || vt != g_line.seqVft || !rd(seq, g_led.flags, &fl) || !rd(seq, kSeqSkillOff, &sk)) {
+        std::snprintf(why, wn, "the line found is not readable as a C_Sequence");
+        return -3;
+    }
+    if ((fl & 2) && !g_ledMarkedHere.count(seq)) { std::snprintf(why, wn, "already used in this game: it gave its rewards here before"); return 3; }
+    void* gi = engine::game_iface();
+    void *rpg = nullptr, *obj = nullptr, *ovt = nullptr;
+    if (!gi || !rd(gi, kIfaceRpg, &rpg) || !rpg || !rd(rpg, kRpgDialogObj, &obj) || !obj || !rd(obj, 0, &ovt) || ovt != g_line.dlgVft) {
+        std::snprintf(why, wn, "the RPG module's dialog object is not readable");
+        return -3;
+    }
+    void* ps = rttr::read_player_soul();
+    uint64_t ph = 0, pf = 0;
+    if (!ps || !rd(ps, kSoulHandle, &ph) || (ph >> 56) != 5 || !rd(ps, kSoulFlags, &pf) || !(pf & kSoulIsPlayer)) {
+        std::snprintf(why, wn, "this player's soul handle or player flag is not readable (nothing given)");
+        return -3;
+    }
+    uint64_t parts[9]{};
+    uint64_t targ[1]{};
+    int np = 0, nt = 0, missing = 0;
+    parts[np++] = ph;
+    for (const std::string& name : j.npcs) {
+        const uint32_t eid = hits::eid_of_name(name.c_str());
+        void* s = eid ? hits::soul_of_eid(eid) : nullptr;
+        uint64_t h = 0, f = 0;
+        if (s && rd(s, kSoulHandle, &h) && (h >> 56) == 5 && rd(s, kSoulFlags, &f) && !(f & kSoulIsPlayer) && np < 9) {
+            parts[np++] = h;
+            if (name == j.target && nt == 0) targ[nt++] = h;
+        } else {
+            ++missing;
+        }
+    }
+    uint64_t nobody = 0;   // no soul has handle 0: a target list of it gives nobody the reputation (an EMPTY list would give it to every NPC)
+    HandleVec pv{parts, parts + np, parts + np};
+    HandleVec tv = j.target == "-" ? HandleVec{targ, targ, targ} : nt ? HandleVec{targ, targ + nt, targ + nt} : HandleVec{&nobody, &nobody + 1, &nobody + 1};
+    // the engine's own funnel on its main thread, not under our fault guard (it allocates and submits RPG events): every pointer above was
+    // read and checked first -- the object by its vtable, the line by its vtable, each soul by its handle's class byte and its player flag
+    g_line.orig(obj, &pv, &tv, seq, true, true, sk != 0);
+    std::snprintf(why, wn, "given here: the speech XP to this player, the reputation change to %s%s", j.target == "-" ? "every NPC of the talk"
+                  : nt ? j.target.c_str() : "nobody (the role is not known here or its NPC is not here)", missing ? " -- some NPCs of the talk are not here" : "");
+    if (missing) c_lineNpcMissing.fetch_add(static_cast<uint32_t>(missing), std::memory_order_relaxed);
+    return 2;
+}
+} // namespace
+
+void w233_line_tick() {
+    if (!g_line.done) line_resolve();
+    std::vector<std::string> jobs;
+    {
+        std::lock_guard<std::mutex> lk(g_w233RewMx);
+        if (g_w233LineIn.empty()) return;
+        jobs.swap(g_w233LineIn);
+    }
+    for (const std::string& s : jobs) {
+        LineJob j;
+        char why[200] = "a malformed job";
+        const int r = line_job(s, &j) ? line_give(j, why, sizeof why) : -2;
+        const uint32_t n = (r == 2 ? c_lineGiven : r == 3 ? c_lineUsedHere : c_lineFail).fetch_add(1, std::memory_order_relaxed) + 1;
+        if (n <= 60 || n % 50 == 0) logf("W233-REWARD leader: line %s -- %s [n=%u]", s.c_str(), why, n);
+    }
+}
+int w233_line_status(char* out, int n) {
+    return std::snprintf(out, static_cast<size_t>(n), "line_hook=%s why=%s calls=%u led_kept=%u other_dialogue=%u give_asked=%u given=%u "
+                         "used_here=%u failed=%u npcs_missing=%u", g_line.armed ? "armed" : "off", g_line.why, c_lineCalls.load(), c_lineLed.load(),
+                         c_lineOther.load(), c_w233LineGiveAsked.load(), c_lineGiven.load(), c_lineUsedHere.load(), c_lineFail.load(),
+                         c_lineNpcMissing.load());
+}
+const bool kW233LineReg = wo221::add_status("w233_line", &w233_line_status);
+
 int w231_entry_status(char* out, int n) {
     size_t parties = 0, inside = 0;
     {
@@ -1663,6 +2224,7 @@ int w231_entry_status(char* out, int n) {
 }
 int w231_entry(uint8_t kind, const char* path, size_t pathLen, const char* port, size_t portLen, char* out, int n) {
     if (kind == 0) {   // a reset: a load, a join or a leave -- nobody is inside anything any more
+        g_ledMarkedHere.clear();   // WO-233: the memory route's own marks are of the world that is gone
         std::lock_guard<std::mutex> lk(g_w231PartyMx);
         g_w231Party.clear();
         g_w231Entries.clear();
@@ -1841,6 +2403,9 @@ void install() {
 void tick() {
     w231_tick();   // WO-231 Phase 1: every frame
     w231_entry_tick();   // WO-231 Phase 2: the joiner's entries, on the main thread
+    w233_reward_tick();   // WO-233 item 5: the leader's rewards, on the main thread
+    w233_ledger_tick();   // WO-233 Phase 4 B: a conversation's choices, read (the host) or marked (the joiner), on the main thread
+    w233_line_tick();     // WO-233 item 5: the chosen lines' speech XP and reputation (the host's swap; the leader gives them)
     static uint64_t last = 0;
     const uint64_t t = now_ms();
     if (t - last < 1000) return;

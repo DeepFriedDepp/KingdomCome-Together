@@ -392,7 +392,7 @@ public partial class GameBridge
     {
         public string Type = "", Name = "";
         public long PlayAtMs, EndAtMs;
-        public bool Positioned, Resumed, Rescued;
+        public bool Positioned, Resumed, Rescued, HostRead;
     }
     private readonly ConcurrentDictionary<string, W151Scene> _w151Scenes = new(StringComparer.Ordinal);
     private long _w151SceneEnds, _w151SceneResumes, _w151SceneRescues, _w151SceneGiveUps, _w151SceneReleases;
@@ -422,6 +422,7 @@ public partial class GameBridge
                 if (_w151Scenes.TryGetValue(name, out var ps))
                 {
                     ps.Positioned = true;
+                    _ = Wo233SeatsAfterSceneAsync();   // WO-233: positioned -- a partner's seat that waited may be taken
                     Console.WriteLine(FormattableString.Invariant($"MP-W151 scene {type} '{name}' positioned {(ps.EndAtMs > 0 ? (now - ps.EndAtMs) / 1000.0 : 0):F1} s after its content{(ps.Resumed ? " (its copies resumed)" : "")}{(ps.Rescued ? " (after the rescue save)" : "")}"));
                 }
                 break;
@@ -429,6 +430,7 @@ public partial class GameBridge
             case "Interrupt":
                 _w151Scenes.TryRemove(name, out var rs);
                 Interlocked.Increment(ref _w151SceneReleases);
+                _ = Wo233SeatsAfterSceneAsync();   // WO-233: a partner's seat that waited for this scene
                 if (rs is not null && (rs.Resumed || stage == "Interrupt" || rs.EndAtMs > 0))
                     Console.WriteLine(FormattableString.Invariant($"MP-W151 scene {type} '{name}' {(stage == "Interrupt" ? "interrupted" : "released")}{(rs.EndAtMs > 0 ? $" {(now - rs.EndAtMs) / 1000.0:F1} s after its content" : "")}"));
                 if (rs is { Resumed: true }) _ = ExecLuaAsync("if KCD2MP_W151SceneRelease then KCD2MP_W151SceneRelease(\"" + stage + "\") end");
@@ -452,7 +454,7 @@ public partial class GameBridge
         {
             if (s.EndAtMs == 0)
             {
-                if (now - s.PlayAtMs > 30 * 60_000) _w151Scenes.TryRemove(s.Name, out _);   // a start whose end was never logged
+                if (now - s.PlayAtMs > 30 * 60_000) { _w151Scenes.TryRemove(s.Name, out _); _ = Wo233SeatsAfterSceneAsync(); }   // a start whose end was never logged
                 continue;
             }
             double since = (now - s.EndAtMs) / 1000.0;
@@ -460,10 +462,23 @@ public partial class GameBridge
             {
                 _w151Scenes.TryRemove(s.Name, out _);
                 Interlocked.Increment(ref _w151SceneGiveUps);
+                _ = Wo233SeatsAfterSceneAsync();
                 Console.WriteLine(FormattableString.Invariant($"MP-W151 scene {s.Type} '{s.Name}' not released {since:F0} s after its content -- the guard gives up: copies handed back, the end edge sent"));
                 if (s.Resumed) await ExecLuaAsync("if KCD2MP_W151SceneRelease then KCD2MP_W151SceneRelease(\"gave-up\") end");
                 if (_w151SceneGuard && Wo228EndEdgeDue(s.Type, s.Name, "the guard gave up")) ApplyLocalCutsceneEdge(false, s.Type, s.Name);
                 continue;
+            }
+            // WO-233 (bench p2-kj1/kj2, the Klara scene the joiner's step started in the host's world): the host's own scene not positioned 5 s
+            // after its content -- what its positioning manager says, once (the DLL's W233-HOSTFF lines name an NPC whose end FastForward still runs)
+            if (!s.Positioned && W137Host && !s.HostRead && since >= SceneResumeAfterS)
+            {
+                s.HostRead = true;
+                Wo189Rules.ReadyRead? rr = null;
+                try { rr = await _combat.Wo189ReadyAsync(); }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or ObjectDisposedException) { }
+                string pos = rr is null ? "no answer" : !rr.PosArmed ? "its reader is not armed"
+                           : FormattableString.Invariant($"state {rr.PosState}, active={(rr.PosActive ? 1 : 0)}, {rr.PosSecs:F1} s, waits for its fast-forward set={(rr.PositioningWaiting ? 1 : 0)}");
+                Console.WriteLine(FormattableString.Invariant($"MP-W151 scene {s.Type} '{s.Name}' not positioned {since:F0} s after its content on the HOST -- the positioning manager: {pos}"));
             }
             if (s.Positioned || !_w151SceneGuard || !W137Joiner) continue;
             if (!_w154SceneResume)
@@ -502,6 +517,7 @@ public partial class GameBridge
     {
         int n = _w151Scenes.Count;
         _w151Scenes.Clear();
+        _w233SeatWaiting.Clear();   // WO-233: the partners' rows come again after the load
         bool was = _localCutsceneActive;
         if (_localCutsceneActive) { _localCutsceneActive = false; _localCutsceneName = ""; _ = ExecLuaAsync("if KCD2MP_SetCutscene then KCD2MP_SetCutscene(false, \"\") end"); }
         _ = ExecLuaAsync($"if KCD2MP_W151SceneRelease then KCD2MP_W151SceneRelease(\"{why}\", true) end");

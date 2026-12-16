@@ -1193,6 +1193,7 @@ public partial class GameBridge
                     if (waitMs > 0) await Task.Delay(waitMs);
                     if (!_ghostLastPos.TryGetValue(hid, out hp)) break;
                     _w179OwnMoveMs = Environment.TickCount64;
+                    Wo228NotePlaced();   // before the move too (WO-233, bench p2-rh2)
                     var pr = await W229PlaceAsync(hp.X, hp.Y, hp.Z, 1.5f, $"the scene follow ({why})");   // WO-229: where the body fits
                     if (pr is { Ok: true }) { placed = FormattableString.Invariant($"placed beside the host at ({pr.After[0]:F1}, {pr.After[1]:F1}, {pr.After[2]:F1})"); Interlocked.Increment(ref _w228Placed); break; }
                 }
@@ -1218,6 +1219,11 @@ public partial class GameBridge
     }
 
     private volatile bool _w228PutInside;
+
+    /// <summary>A scene moves this player (the follow, the listen, a bring, the step beside the partner after his scene): noted BEFORE the move
+    /// and again after it. Bench p2-rh2 (WO-233): the game's trespass edge came 1.1 s into the place call, before the old after-only note --
+    /// reported, judged by the host's world, and a guard stopped him five minutes later for a scene's own placing.</summary>
+    private void Wo228NotePlaced() => Volatile.Write(ref _w228PlacedMs, Environment.TickCount64);
     /// <summary>He has left the area (the trespass level fell): the next entry is judged as ever.</summary>
     private void Wo228TrespassLeft() => _w228PutInside = false;
 
@@ -1270,9 +1276,9 @@ public partial class GameBridge
             var p = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             switch (p.Length > 0 ? p[0] : "")
             {
-                case "pulse" when p.Length == 3:   // one Set<Value> pulse on a quest State of this game (staging a quest step)
-                {
-                    var r = await _combat.Wo137ApplyAsync(0x22800001, p[1], p[2]);
+                case "pulse" or "pulsem" when p.Length == 3:   // one Set<Value> pulse on a quest State of this game (staging a quest step);
+                {                                              // pulsem: a quest module's State too (WO-233: Bergov's streaming module)
+                    var r = await _combat.Wo137ApplyAsync(0x22800001, p[1], p[2], benchModule: p[0] == "pulsem");
                     Console.WriteLine($"W228-TEST pulse {p[1]} {p[2]} -> {(r is { } x ? $"result={x.Result} old={(x.OldOk ? x.Old.ToString(CultureInfo.InvariantCulture) : "?")} new={(x.NewOk ? x.New.ToString(CultureInfo.InvariantCulture) : "?")} type={x.Type}" : "no answer")}");
                     break;
                 }

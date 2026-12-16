@@ -1988,19 +1988,20 @@ public sealed partial class CombatPipe : IAsyncDisposable
 
     /// <summary>op 2: one Set&lt;Value&gt; pulse on a quest State (null = the DLL did not answer).</summary>
     public async Task<QuestApplied?> Wo137ApplyAsync(uint tag, string path, string port, CancellationToken ct = default, bool mirrorTalker = false,
-                                                     int? ifFrom = null, bool ledTalker = false)
+                                                     int? ifFrom = null, bool ledTalker = false, bool benchModule = false)
     {
         byte[] pb = Encoding.ASCII.GetBytes(path), qb = Encoding.ASCII.GetBytes(port);
         if (pb.Length == 0 || pb.Length > 400 || qb.Length == 0 || qb.Length > 100) return null;
         // WO-200: [flags:1] after the port -- 1 = the host's own conversation made this change (wo137.h kApplyMirrorTalker)
         // WO-232: flag 2 = [from:4] follows: pulsed only while the State still has that value (wo137.h kApplyIfFrom)
-        bool flags = mirrorTalker || ifFrom is not null;
+        bool flags = mirrorTalker || ifFrom is not null || benchModule;
         var a = new byte[4 + 2 + pb.Length + 1 + qb.Length + (flags ? 1 : 0) + (ifFrom is not null ? 4 : 0)];
         if (flags)
         {
             int fo = 4 + 2 + pb.Length + 1 + qb.Length;
             // WO-233 item 5: flag 4 (with 1) = the host's conversation was one this joiner leads: its rewards and money are his (wo137.h kApplyLedTalker)
-            a[fo] = (byte)((mirrorTalker ? 1 : 0) | (ifFrom is not null ? 2 : 0) | (mirrorTalker && ledTalker ? 4 : 0));
+            // WO-233: flag 8 = the bench's staging may pulse a quest module's State (wo137.h kApplyBenchModule; only the KCDMP_TEST_W228 verb)
+            a[fo] = (byte)((mirrorTalker ? 1 : 0) | (ifFrom is not null ? 2 : 0) | (mirrorTalker && ledTalker ? 4 : 0) | (benchModule ? 8 : 0));
             if (ifFrom is { } f) BinaryPrimitives.WriteInt32LittleEndian(a.AsSpan(fo + 1), f);
         }
         BinaryPrimitives.WriteUInt32LittleEndian(a, tag);

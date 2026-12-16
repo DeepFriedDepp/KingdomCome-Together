@@ -9,6 +9,8 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#include <string>
+#include <vector>
 
 namespace kcdmp::wo200rules {
 
@@ -204,6 +206,53 @@ inline Verdict decide(uint8_t role, Kind k, Method m, Target t, bool inClosure, 
         if (c.route && (alwaysPlayer || playerBody)) return Verdict::TalkerOnlyHost;
     }
     return Verdict::Run;
+}
+
+// WO-233 item 5: the game's codex rewards are AddReward nodes with "codex" in their name (quest data: 228 of the 242 whose only rewards are
+// codex perks; the other 14 have generic names and stay the leader's alone; 2 named openCodex... also give experience, which goes to both)
+inline bool codex_reward_name(const char* path) {
+    if (!path) return false;
+    const char* d = std::strrchr(path, '.');
+    const char* tl = d ? d + 1 : path;
+    for (const char* p = tl; p[0] && p[1] && p[2] && p[3] && p[4]; ++p) {
+        bool m = true;
+        for (int i = 0; i < 5 && m; ++i) m = (p[i] | 0x20) == "codex"[i];
+        if (m) return true;
+    }
+    return false;
+}
+
+// WO-233 item 5, the chosen lines: the leader's job "<dialogue> <sequence> <target> <npc,npc|->". target: one of the talk's NPCs, "-" = the
+// line names no role (every NPC of the talk gets the change, as in the host's world), "?" = a role not known (the speech XP only).
+struct LineJob { std::string dialogue, sequence, target; std::vector<std::string> npcs; };
+inline bool line_job(const std::string& s, LineJob* j) {
+    const size_t a = s.find(' ');
+    const size_t b = a == std::string::npos ? a : s.find(' ', a + 1);
+    const size_t c = b == std::string::npos ? b : s.find(' ', b + 1);
+    if (c == std::string::npos || s.find(' ', c + 1) != std::string::npos) return false;
+    j->dialogue = s.substr(0, a);
+    j->sequence = s.substr(a + 1, b - a - 1);
+    j->target = s.substr(b + 1, c - b - 1);
+    const std::string list = s.substr(c + 1);
+    if (j->dialogue.find('.') == std::string::npos || j->sequence.empty() || j->sequence.find('.') != std::string::npos || j->target.empty() ||
+        list.empty())
+        return false;
+    j->npcs.clear();
+    if (list != "-") {
+        size_t p = 0;
+        while (p <= list.size()) {
+            const size_t q = list.find(',', p);
+            const std::string one = list.substr(p, q == std::string::npos ? std::string::npos : q - p);
+            if (one.empty() || j->npcs.size() >= 8) return false;
+            j->npcs.push_back(one);
+            if (q == std::string::npos) break;
+            p = q + 1;
+        }
+    }
+    if (j->target == "-" || j->target == "?") return true;
+    for (const std::string& n : j->npcs)
+        if (n == j->target) return true;
+    return false;   // a named target is one of the talk's NPCs
 }
 
 // WO-221 D.1 (mp_own_horse): the game has one player and so one "player's horse": the quest graph of a purchase or a gift sets it

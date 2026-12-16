@@ -499,7 +499,9 @@ public partial class GameBridge
 
     private async Task Wo179SendAsync(string text, byte? to = null)
     {
-        if (text.Length > Protocol.W164TextMax) { Console.WriteLine($"WO179-BUS not sent (too long): {text}"); return; }
+        // WO-233: the letters that carry a quest path go up to Wo233Rules.LongTextMax (the wire takes 1400; 0.67.2's reward and memory texts were
+        // refused here at the old 80)
+        if (text.Length > (Wo233Rules.IsLongText(text) ? Wo233Rules.LongTextMax : Protocol.W164TextMax)) { Console.WriteLine($"WO179-BUS not sent (too long): {text}"); return; }
         Interlocked.Increment(ref _w179BusOut);
         Console.WriteLine($"WO179-BUS out '{text}'");
         if (to is byte t) { await W164SendAsync(t, Protocol.W164SceneBus, text); return; }

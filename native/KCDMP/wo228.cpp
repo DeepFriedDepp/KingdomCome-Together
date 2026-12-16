@@ -262,6 +262,32 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
         *outLen = put_text(t, wo200::w233_hosted(body[2], reinterpret_cast<const char*>(body + 5), pl, t, sizeof t), out, cap);
         return wo163::kROk;
     }
+    if (sub == kSubW233Reward) {   // WO-233 Phase 2 item 5: the leader's rewards (wo200.cpp w233_reward; given on the main thread)
+        // modes: 0 the host takes its queue; 1 the leader gives an AddReward; 2 the leader gives a chosen line's XP and reputation; 3 the host:
+        // the led conversation ended
+        if (len < 3 || body[2] > 3) return wo163::kRBadRequest;
+        if (body[2] == 0) { *outLen = static_cast<size_t>(wo200::w233_reward(0, nullptr, 0, reinterpret_cast<char*>(out), static_cast<int>(cap))); return wo163::kROk; }
+        if (body[2] == 3) { *outLen = put_text(t, wo200::w233_reward(3, nullptr, 0, t, sizeof t), out, cap); return wo163::kROk; }
+        if (len < 6) return wo163::kRBadRequest;
+        uint16_t pl = 0;
+        std::memcpy(&pl, body + 3, 2);
+        if (pl == 0 || pl > 400 || len != static_cast<size_t>(5) + pl) return wo163::kRBadRequest;
+        *outLen = put_text(t, wo200::w233_reward(body[2], reinterpret_cast<const char*>(body + 5), pl, t, sizeof t), out, cap);
+        return wo163::kROk;
+    }
+    if (sub == kSubW233Ledger) {   // WO-233 Phase 4 B: a conversation's choices, read here (the host) or marked here (the joiner) (wo200.cpp)
+        if (len < 3 || body[2] > 2) return wo163::kRBadRequest;
+        if (body[2] == 2) { *outLen = static_cast<size_t>(wo200::w233_ledger(2, nullptr, 0, nullptr, 0, reinterpret_cast<char*>(out), static_cast<int>(cap))); return wo163::kROk; }
+        if (len < 7) return wo163::kRBadRequest;
+        uint16_t pl = 0;
+        std::memcpy(&pl, body + 3, 2);
+        if (pl == 0 || pl > 400 || len < static_cast<size_t>(6) + pl) return wo163::kRBadRequest;
+        const uint8_t nl = body[5 + pl];
+        if (nl == 0 || nl > 120 || len != static_cast<size_t>(6) + pl + nl) return wo163::kRBadRequest;
+        *outLen = put_text(t, wo200::w233_ledger(body[2], reinterpret_cast<const char*>(body + 5), pl, reinterpret_cast<const char*>(body + 6 + pl), nl, t, sizeof t),
+                           out, cap);
+        return wo163::kROk;
+    }
     if (sub == kSubW233Dlg) {   // WO-233 Phase 2 item 3: the leader's answer in a story conversation the host's world plays (wo233_dlg.cpp)
         if (len != 7) return wo163::kRBadRequest;
         int32_t arg = 0;

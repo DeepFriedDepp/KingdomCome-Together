@@ -282,6 +282,24 @@ int wo200_tests(int* passed) {
                "the hook's prologue is the signature's first three instructions");
     }
 
+    // ---- WO-233 item 5 (mp_w233_story_reward): codex rewards go to both players ----
+    {
+        WCHECK(codex_reward_name("Barbora.trosecko.nebakovPruzkum.zpatky_na_troskach.bergov__report_z_nebakovske_mise_a_start_m08.codexKat"), "codexKat");
+        WCHECK(codex_reward_name("a.b.openCodexHolyLand") && codex_reward_name("CODEXx") && codex_reward_name("x.codex"), "anywhere in the name, any case");
+        WCHECK(!codex_reward_name("Barbora.trosecko.nebakovPruzkum.storyProgressReward") && !codex_reward_name("a.codex.malePodezdreni"),
+               "the last part only: experience and reputation stay the leader's");
+        WCHECK(!codex_reward_name("a.b.reward110") && !codex_reward_name("") && !codex_reward_name(nullptr) && !codex_reward_name("a.cod"), "others");
+        LineJob j;
+        WCHECK(line_job("Barbora.x.report.report seq126 ttro_bergov ttro_bergov,tkop_ptacek", &j) && j.dialogue == "Barbora.x.report.report" &&
+               j.sequence == "seq126" && j.target == "ttro_bergov" && j.npcs.size() == 2 && j.npcs[1] == "tkop_ptacek", "a line with its target");
+        WCHECK(line_job("a.b seq4 - tkop_ptacek", &j) && j.target == "-" && j.npcs.size() == 1, "no role: every NPC of the talk");
+        WCHECK(line_job("a.b seq4 ? -", &j) && j.target == "?" && j.npcs.empty(), "a role not known, no NPC: the XP only");
+        WCHECK(!line_job("a.b seq4 ttro_bergov tkop_ptacek", &j), "a named target that is not one of the talk's NPCs");
+        WCHECK(!line_job("a.b seq4 -", &j) && !line_job("a.b seq4 - x y", &j) && !line_job("ab seq4 - x", &j) && !line_job("a.b a.c - x", &j) &&
+               !line_job("a.b seq4 - x,,y", &j) && !line_job("a.b seq4 - ", &j) && !line_job("", &j), "malformed");
+        WCHECK(!line_job("a.b s - a,b,c,d,e,f,g,h,i", &j) && line_job("a.b s - a,b,c,d,e,f,g,h", &j), "eight NPCs at most");
+    }
+
     // ---- WO-231 Phase 2 (mp_w231_entry_counts): either player's entry counts once for the party ----
     {
         int pr = -1;

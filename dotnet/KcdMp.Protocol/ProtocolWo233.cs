@@ -20,6 +20,22 @@ public static class W233Switch
     /// is played by the host's world, with the joiner brought beside the host first; the joiner's own copy never starts, and the joiner
     /// decides it: his answer is the one the host's game takes (the host's own confirm and skip are held while he decides; after 30 s
     /// without his answer the host may answer).
+    /// w233_story_reward -- the rewards of a conversation the joiner leads in the host's world (experience, reputation, money, items) are
+    /// given in the leader's game, not to the host's Henry; codex entries go to both (bench p2-rj5: refused for the host and reached by
+    /// nobody, the dialogue's out-ports never run in the leader's game). A chosen line's own speech experience and reputation change too
+    /// (bench p2-rj5/rj7: "Reputation gained" on the host's screen): the host's world keeps them from the host's Henry and the leader's game
+    /// gives them with its own copy of that line (the RPG module's dialog object, Modding Tools build).
+    /// w233_story_memory -- the choices a story conversation in the host's world used are remembered by the joiner's game too (each game
+    /// keeps "this answer was used" in its own dialogue nodes; Necessary Evil's start reads the report's stance from it).
+    /// w233_profile_fast -- the quest-layer op (WO-189 op 48) finds the game's profile manager by the route it found it on (bench p2-rh2: each
+    /// call re-ran a 128-slot search with a VirtualQuery a slot first -- 0.5-0.9 s of the joiner's frame a layer change, 19-23 s a report
+    /// run, and the host's join catch-up 6-9 s, past the agent's wait: 33 of 34 catch-ups of WO-232/233's runs were never read).
+    /// w233_host_ff -- the host watches its own NPCs' end fast-forward (a scene's skipped hour, a sleep): 5 s into an episode and every 15 s
+    /// after, how long it has run and how many NPCs it still counts. A watch: it cancels nothing, the host's NPCs are the real ones (bench
+    /// p2-kj1/kj2: the Klara scene the joiner's step started in the host's world held its positioning 90 s; the root was w233_scene_seat's).
+    /// w233_scene_seat -- a partner's new seat waits while this game's own scene plays or positions, and is taken at the scene's release
+    /// (bench p2-kj1/kj2: the host's world sat the joiner's figure on the ground spot where the Klara scene ends, 0.5 s before its own
+    /// content ended; the scene never placed the host's Henry there, and the conversation queued behind it never started).
     /// w233_duel_quiet -- a duel ends "apart" only when the partner's figure stays more than 30 m away for 5 s, and a duel nobody fights
     /// any more ends with its own reason ("nobody is fighting"), warned 10 s before (the 0.67.0 field: 66 s of a dead duel, then "apart").
     /// w233_duel_lock -- the duel's lock watch reads the game's combat state (combat mode, the player's opponent), not only its own record,
@@ -27,8 +43,9 @@ public static class W233Switch
     /// w233_duel_ease -- at a duel's end the picker's yes for the figure is withdrawn at once, and 3 s later both the player's and the
     /// figure's combat state are read (W233-EASE).
     /// w233_duel_ledger -- a swing at the duel's figure is a duel blow in the swing ledger (its defender judges it), never "not hostile here".</summary>
-    public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host", "w233_duel_quiet", "w233_duel_lock",
-                                             "w233_duel_ease", "w233_duel_ledger"];
+    public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host",
+        "w233_story_reward", "w233_story_memory", "w233_profile_fast", "w233_host_ff", "w233_scene_seat",
+        "w233_duel_quiet", "w233_duel_lock", "w233_duel_ease", "w233_duel_ledger"];
 
     public static readonly HashSet<string> DefaultOff = [];
 
@@ -42,16 +59,25 @@ public static class W233Switch
 
     /// <summary>wo228.h kBitW233StoryHost.</summary>
     public const uint NativeStoryHost = 1u << 30;
+    /// <summary>wo228.h kBitW233StoryReward.</summary>
+    public const uint NativeStoryReward = 1u << 15;
+    /// <summary>wo228.h kBitW233ProfileFast.</summary>
+    public const uint NativeProfileFast = 1u << 31;
+    /// <summary>wo228.h kBitW233HostFF.</summary>
+    public const uint NativeHostFF = 1u << 11;
 
     /// <summary>wo228.h kBitW233DuelLock / kBitW233DuelEase / kBitW233DuelLedger.</summary>
     public const uint NativeDuelLock = 1u << 12, NativeDuelEase = 1u << 13, NativeDuelLedger = 1u << 14;
 
     /// <summary>The DLL's bits: they ride in WO-228's native word.</summary>
-    public static uint NativeBits(Func<string, bool> on) => (on("w233_story_host") ? NativeStoryHost : 0) | (on("w233_duel_lock") ? NativeDuelLock : 0) |
-                                                         (on("w233_duel_ease") ? NativeDuelEase : 0) | (on("w233_duel_ledger") ? NativeDuelLedger : 0);
+    public static uint NativeBits(Func<string, bool> on) =>
+        (on("w233_story_host") ? NativeStoryHost : 0) | (on("w233_story_reward") ? NativeStoryReward : 0) | (on("w233_profile_fast") ? NativeProfileFast : 0)
+        | (on("w233_host_ff") ? NativeHostFF : 0) | (on("w233_duel_lock") ? NativeDuelLock : 0) | (on("w233_duel_ease") ? NativeDuelEase : 0)
+        | (on("w233_duel_ledger") ? NativeDuelLedger : 0);
 
-    /// <summary>The op-252 sub-ops (wo228.h): the leader's answer (kSubW233Dlg) and the joiner's held copy (kSubW233Hosted).</summary>
-    public const byte Wo228SubDlg = 8, Wo228SubHosted = 9;
+    /// <summary>The op-252 sub-ops (wo228.h): the leader's answer (kSubW233Dlg), the joiner's held copy (kSubW233Hosted), the leader's
+    /// rewards (kSubW233Reward: 0 = the host takes the refused paths, 1 = the leader's game gives one).</summary>
+    public const byte Wo228SubDlg = 8, Wo228SubHosted = 9, Wo228SubReward = 10;
     /// <summary>wo233_dlg.h kCmd*.</summary>
     public const byte DlgStatus = 0, DlgLedOn = 1, DlgLedOff = 2, DlgPick = 3, DlgSkip = 4, DlgHostMay = 5, DlgHostNot = 6, DlgWatch = 7;
     /// <summary>After this long with options up and no answer from the leader, the host may answer (the order's 30 s).</summary>

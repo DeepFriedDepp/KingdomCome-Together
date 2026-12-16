@@ -365,7 +365,9 @@ public partial class GameBridge
                 await Task.Delay(300);
             }
             _w179OwnMoveMs = Environment.TickCount64;
+            Wo228NotePlaced();   // a scene's move: no trespass of his own (WO-233)
             var pr = await W229PlaceAsync(at.Item1, at.Item2, at.Item3, 1.5f, "the partner's story conversation (WO-231)");
+            Wo228NotePlaced();
             if (pr is { Ok: true })
             {
                 Interlocked.Increment(ref _w231Brought);

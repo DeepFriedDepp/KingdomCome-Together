@@ -198,6 +198,8 @@ public partial class GameBridge
                 }
                 else if (r.Peer != _myGhostId)
                 {
+                    _w141PeerRows.TryGetValue(r.Peer, out var had);
+                    if (Wo233SeatWaits(r.Peer, had, r.A)) continue;   // WO-233: not while this game's own scene plays or positions
                     _w141PeerRows[r.Peer] = r.A;
                     W164OnPeerRow(r.Peer, r.A);   // WO-164 S2: a seat the stream left
                     await Wo141ApplyAsync(Wo141Rules.AvatarName(r.Peer), Wo141Rules.ForAvatar(r.A), $"player {r.Peer}");
@@ -218,6 +220,8 @@ public partial class GameBridge
                 if (n <= 20 || n % 50 == 0) Console.WriteLine($"W228-SEAT player {src}: {a} -- not taken while this game plays another character (the seat is the story's) [n={n}]");
                 a = kept;
             }
+            _w141PeerRows.TryGetValue(src, out var had);
+            if (Wo233SeatWaits(src, had, a)) return;   // WO-233: not while this game's own scene plays or positions
             _w141PeerRows[src] = a;
             W164OnPeerRow(src, a);   // WO-164 S2: a seat the stream left
             Console.WriteLine($"MP-W141 player {src}: {a}");
