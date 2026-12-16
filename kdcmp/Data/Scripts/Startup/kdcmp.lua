@@ -39088,6 +39088,7 @@ do
         w233_pose_smooth = "conversations you listen to: a speaker the other player's dialogue turns or moves is shown turning smoothly, not in steps four times a second (the torture talk's jitter)",
         w233_talk_tail = "people: a copy's own schedule stays blocked for 10 s after its conversation with you ends (Klara's copy walked off 36 m right after her talk)",
         w233_seat_host = "people: a copy whose host NPC sits down is sent to that seat as soon as the host's NPC is on it, even from far off (Klara stood 36 m away at the start of her talk)",
+        w233_obj_either = "the story: an objective you finish yourself (the herbs for Klara) counts for the host too: your game asks the host's world, which finishes it if it still stands where yours began",
     }
     function KCD2MP_W233On(name)
         local v = W233.on[tostring(name)]

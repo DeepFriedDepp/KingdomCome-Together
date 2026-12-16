@@ -279,7 +279,8 @@ public partial class GameBridge
                 Console.WriteLine(FormattableString.Invariant($"MP-W151 catch-up: local step {c.Path} {c.Port} {c.Old}->{c.New} waits (the host's checkpoint is not compared yet)"));
                 return;
             }
-            if (Wo201ReceiveOnlyKeeps(c)) { Wo137Veto("joiner-receive-only"); return; }   // WO-201 V.1: the host's world decides
+            // WO-233 Phase 4 A (w233_obj_either): an objective this player's own world finished is asked of the host (it counts for both)
+            if (!Wo233ObjEitherAsks(c) && Wo201ReceiveOnlyKeeps(c)) { Wo137Veto("joiner-receive-only"); return; }   // WO-201 V.1: the host's world decides
             await Wo137SendRequestAsync(c);
         }
     }
@@ -712,6 +713,7 @@ public partial class GameBridge
                 Interlocked.Increment(ref _w137VerdictAlready);
                 await Wo137ReplyAsync(src, tok, "already", h.Val, hostPort, req.Path);
                 Console.WriteLine(FormattableString.Invariant($"{head}: already done in the host's world (host value {h.Val}) -- counted once"));
+                Wo233ObjHostNote(req, "already", h.Val, "the host's world is on the new value already: counted once");
                 return;
             case Wo137Rules.Verdict.Refused when W164EscortAccepts(src, req, h.Val, head):
                 await Wo137ApplyRequestAsync(src, tok, req, h.Val, hostPort, head);   // WO-164 ESC: the joiner leads this quest's NPC
@@ -720,6 +722,7 @@ public partial class GameBridge
                 Interlocked.Increment(ref _w137VerdictRefused);
                 await Wo137ReplyAsync(src, tok, "refused", h.Val, hostPort, req.Path);
                 Console.WriteLine(FormattableString.Invariant($"{head}: refused -- the host's world is at {h.Val}, not {req.Old} (a step already past, or not reached)"));
+                Wo233ObjHostNote(req, "refused", h.Val, "the host's world is not at the joiner's old value (a step already past, or not reached); the joiner is put back to the host's value");
                 return;
         }
         // WO-147: a step that fails a quest, cancels an objective or marks someone dead or down is checked
@@ -733,7 +736,15 @@ public partial class GameBridge
     private async Task Wo137ApplyRequestAsync(byte src, uint tok, QuestChange req, int hostVal, string hostPort, string head)
     {
         var h = (Val: hostVal, Ok: true);
-        var a = await _combat.Wo137ApplyAsync(tok, req.Path, req.Port);
+        var a = await _combat.Wo137ApplyAsync(tok, req.Path, req.Port, ifFrom: Wo233ObjHostFrom(req));   // WO-233 Phase 4 A: an objective completion is pulsed only off the joiner's old value
+        if (a is { Result: 12 } nf)
+        {
+            Interlocked.Increment(ref _w137VerdictRefused);
+            await Wo137ReplyAsync(src, tok, "refused", nf.Old, hostPort, req.Path);
+            Console.WriteLine($"{head}: refused -- the host's world moved to {nf.Old} while it was judged (checked with the pulse)");
+            Wo233ObjHostNote(req, "refused", nf.Old, "the host's world moved off the joiner's old value between the read and the pulse");
+            return;
+        }
         if (a is { Result: 0 })
         {
             Interlocked.Increment(ref _w137VerdictApplied);
@@ -741,6 +752,7 @@ public partial class GameBridge
             _w154Contest.NoteImposed(req.Path, a.Value.Old, a.Value.New, Environment.TickCount64);   // WO-154 1
             await Wo137ReplyAsync(src, tok, "applied", a.Value.New, req.Port, req.Path);
             Console.WriteLine(FormattableString.Invariant($"{head}: APPLIED to the host's world ({a.Value.Old}->{a.Value.New}); its consequences reach every joiner as changes"));
+            Wo233ObjHostNote(req, "applied", a.Value.New, "pulsed by the host's own engine; its change mirrors back to every joiner");
         }
         else if (a is { Result: 1 })
         {

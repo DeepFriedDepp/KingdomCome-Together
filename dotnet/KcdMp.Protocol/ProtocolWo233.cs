@@ -54,11 +54,14 @@ public static class W233Switch
     /// 36 m, and she stood there at the after-talk's first line). Rides in WO-225's native word.
     /// w233_pose_smooth -- a listener's game eases each of the starter's pose rows in over the time the last row took (0.1-0.5 s; a cut of over
     /// 1.5 m or 90 degrees at once): the rows come at 4 Hz, and a twin the starter's dialogue turned was drawn in 0.3-0.6 rad steps (the 0.67.0
-    /// field's torture talk, 20:32:16-17). The script's own (no DLL bit).</summary>
+    /// field's torture talk, 20:32:16-17). The script's own (no DLL bit).
+    /// w233_obj_either -- an objective finished by either player counts for both: a journal objective the joiner's own world completes (an engine
+    /// item trigger over his inventory: the herb objectives) is asked of the host, which pulses the same completion while its State still has
+    /// the joiner's old value (Phase 4 A).</summary>
     public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host",
         "w233_story_reward", "w233_story_memory", "w233_profile_fast", "w233_host_ff", "w233_scene_seat",
         "w233_duel_quiet", "w233_duel_lock", "w233_duel_ease", "w233_duel_ledger", "w233_seat_host", "w233_pose_smooth", "w233_talk_tail",
-        "w233_twin_anim"];
+        "w233_twin_anim", "w233_obj_either"];
 
     public static readonly HashSet<string> DefaultOff = [];
 
