@@ -51,6 +51,7 @@
 #include "wo226.h"
 #include "wo228.h"
 #include "w232nt.h"
+#include "wo233_dlg.h"
 
 // WO-218 B.2 (main_budget): a research file probe (a line dropped into its kcdmp-<x>.txt runs it) looks at its file every 2 s, not every
 // frame -- each opened and read a file on the main thread every frame (40-65 us in MAIN-COST). Off: every frame, as before.
@@ -232,6 +233,7 @@ DWORD WINAPI plugin_main(LPVOID) {
     // WO-194: the EnqueueCutscene detour (every in-game cutscene a quest enqueues; the joiner's hold). Fails closed (WO194-HOOK not armed).
     kcdmp::wo194::install();
     kcdmp::wo228::install();
+    kcdmp::wo233dlg::install();   // WO-233 the leader's answer: C_DialogInstance::Update, a pass-through detour unless the agent leads a talk
     kcdmp::w232nt::install();   // WO-232 w232_null_target: the battle's crash on a fighter's target with no combat actor (one checked byte)   // WO-228: the RTTI anchors of the scene-close reads (no patch of its own; fed by wo194's enqueue detour)
     kcdmp::wo200::install();   // WO-200: the out-port tap and the node gate (each off until the agent's Config)
     kcdmp::wo201::install();   // WO-201: B1's resolver (the save path's own FastForward cancel)

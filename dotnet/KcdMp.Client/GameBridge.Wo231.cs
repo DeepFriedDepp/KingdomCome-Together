@@ -264,8 +264,11 @@ public partial class GameBridge
             bool self0 = Wo231SelfInScene();
             long n0 = Environment.TickCount64;
             long ownEndAgo = _w228Mine.LastPlayed(n0, _ => true, 10_000) is { } ls && ls.Row.EndMs > 0 ? n0 - ls.Row.EndMs : -1;
-            if (Wo231Rules.Ready(p0.Known, p0.Busy, self0, p0.Dist) || W232Switch.NearEnough(p0.Known, p0.Busy, self0, p0.Dist)
-                || W232Switch.JustMovedByStory(p0.Known, p0.Busy, self0, ownEndAgo))
+            // WO-233 Phase 2: a conversation the joiner leads in the host's world waits until he is beside the host (not "near": the
+            // 0.67.0 field had the two 9.9 m apart, and the people of the talk were then placed for one of them only)
+            bool led233 = W137Host && Wo233LedPendingFor(path);
+            if (Wo231Rules.Ready(p0.Known, p0.Busy, self0, p0.Dist) || (!led233 && (W232Switch.NearEnough(p0.Known, p0.Busy, self0, p0.Dist)
+                || W232Switch.JustMovedByStory(p0.Known, p0.Busy, self0, ownEndAgo))))
             {
                 Interlocked.Increment(ref _w232TalkAtOnce);
                 Console.WriteLine(FormattableString.Invariant($"W232-TALK this player's story conversation {path} :: {port} starts at once -- the partner is free and {p0.Dist:F1} m away{(ownEndAgo >= 0 && ownEndAgo <= W232Switch.JustMovedMs && p0.Dist > W232Switch.NearM ? $" (read before the story moved this player {ownEndAgo / 1000.0:F1} s ago: the follow places him)" : "")} (he joins it as a listener)"));

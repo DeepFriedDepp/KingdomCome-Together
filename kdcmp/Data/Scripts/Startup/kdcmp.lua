@@ -31474,6 +31474,11 @@ System.AddCCommand("mp_dog_sync", 'KCD2MP_DogSyncSet(%line)', "WO-191 follow-up:
 local function handleAction(action, activation, value)
     -- WO-207 A.7: one key press, one listen action (the game's dialog map left enabled doubles them)
     if KCD2MP_W207ListenOnce and KCD2MP_W207ListenOnce(action, activation) then return end
+    -- WO-233 Phase 2: the leader's skip key while the host's world plays his story conversation; true = consumed
+    if KCD2MP_W233OnAction then
+        local oks, useds = pcall(KCD2MP_W233OnAction, action, activation)
+        if oks and useds then return end
+    end
     -- WO-204 III.3: the listener's options (his own listen actions); true = consumed
     if KCD2MP_W204OnAction then
         local okc, usedc = pcall(KCD2MP_W204OnAction, action, activation)
@@ -39030,6 +39035,7 @@ do
         w233_clock_node = "the story: a conversation the story starts by itself counts as your conversation (its scene is not ended in the middle of it)",
         w233_mark_odd = "marks: mark_odd <what you saw> keeps your words as the mark's note, as mark <what you saw> does",
         w233_hide_calm = "conversations you listen to: the people out of the speaker's picture change at most once a second (no flicker)",
+        w233_story_host = "the story: a story conversation the joiner's step starts is played by the host's world with both of you there, and the joiner answers it (the host may answer after 30 s); its money and rewards are the joiner's",
     }
     function KCD2MP_W233On(name)
         local v = W233.on[tostring(name)]
@@ -39071,6 +39077,34 @@ do
         return true
     end
     System.AddCCommand("mp_w233_status", "KCD2MP_W233Status()", "WO-233: every WO-233 switch and the agent's numbers")
+    -- the bench's probe of the leader's answer (wo233_dlg): mp_w233_dlg <status|led|unled|pick N|skip|hostmay|hostnot|watch> -- the DLL's
+    -- reply goes to the agent's log (W233-DLG)
+    function KCD2MP_W233Dlg(line)
+        local s = tostring(line or "")
+        mp_log("W233-DLG asked: '" .. s .. "'")
+        KCD2MP_EmitEvent("w233_dlg", s)
+        return true
+    end
+    System.AddCCommand("mp_w233_dlg", "KCD2MP_W233Dlg([==[%line]==])", "WO-233: the leader's answer, by hand (bench): status|led|unled|pick N|skip|hostmay|hostnot|watch")
+    -- the leader's skip: while this player listens, the game's own skip key (the "skip_dialog" superaction carries kcd2mp_listen_skip in
+    -- the listen map) asks the starter's game to skip the line. The host's agent takes it only in a story conversation this player leads
+    -- (the host's own skip waits there); in any other joined conversation it does nothing. Never more than one in 0.4 s.
+    W233.skipAt = W233.skipAt or -10
+    W233.skips = W233.skips or 0
+    function KCD2MP_W233OnAction(action, activation)
+        if action ~= "kcd2mp_listen_skip" then return false end
+        local l = KCD2MP.W203 and KCD2MP.W203.cam and KCD2MP.W203.cam.listening
+        if not l then return false end
+        if activation ~= "press" and activation ~= 1 then return true end
+        if not KCD2MP_W233On("w233_story_host") then return true end
+        local now = os.clock()
+        if now - W233.skipAt < 0.4 then return true end
+        W233.skipAt = now
+        W233.skips = W233.skips + 1
+        mp_log(string.format("W233-SKIP this listener's skip key in conversation %s of player %s (n=%d)", tostring(l.cid), tostring(l.starter), W233.skips))
+        KCD2MP_EmitEvent("w233_skip", tostring(l.starter) .. " " .. tostring(l.cid))
+        return true
+    end
     for k in pairs(W233.HELP) do
         local fname = "KCD2MP_W233Set_" .. k
         _G[fname] = function(arg) return KCD2MP_W233Set(k, arg) end

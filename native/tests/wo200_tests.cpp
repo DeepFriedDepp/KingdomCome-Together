@@ -195,6 +195,54 @@ int wo200_tests(int* passed) {
                !in_scene_module("x", ""), "not another module, not the module itself, not an empty one");
     }
 
+    // ---- WO-233 (mp_w233_story_host): a story conversation a joiner's replayed step starts is played by the host's world ----
+    {
+        Cfg sh; sh.joined = true; sh.sceneBoth = true; sh.storyHost = true;
+        Cfg twin; twin.joined = true; twin.sceneBoth = true;
+        WCHECK(decide(kRoleHost, Kind::DialogueStarter, Method::Other, Target::Unknown, true, false, false, false, sh, Scene::Unknown, false, false, true) ==
+                   Verdict::Run, "the field's forced report (story module, in the joiner's replayed step): the host's world plays it");
+        WCHECK(decide(kRoleHost, Kind::DialogueStarter, Method::Other, Target::Unknown, true, false, false, false, twin, Scene::Unknown, false, false, true) ==
+                   Verdict::HostDialogue, "the twin: the field's refusal (host-dialogue DialogueStarter)");
+        WCHECK(decide(kRoleHost, Kind::DialogueStarter, Method::Other, Target::Unknown, true, false, false, false, sh, Scene::Unknown, false, false, false) ==
+                   Verdict::HostDialogue, "an open-world talk (crime, minigame, bark) in the closure stays the talker's");
+        Cfg noClosureRules = sh; noClosureRules.hostClosure = false;
+        WCHECK(decide(kRoleHost, Kind::DialogueStarter, Method::Other, Target::Unknown, true, false, false, false, noClosureRules, Scene::Unknown, false, false, true) ==
+                   Verdict::Run, "without the host's closure rules nothing is refused (as before)");
+        WCHECK(decide(kRoleHost, Kind::Dialogue, Method::Other, Target::Unknown, true, false, false, false, sh, Scene::Unknown, false, false, true) ==
+                   Verdict::HostDialogue, "only the forced or fader node turns: a plain dialogue node in the closure stays refused");
+        WCHECK(decide(kRoleHost, Kind::Function, Method::Monologue, Target::Unknown, true, false, false, false, sh, Scene::Unknown, false, false, true) ==
+                   Verdict::HostDialogue, "a monologue in the closure stays the talker's");
+        WCHECK(decide(kRoleHost, Kind::DialogueStarter, Method::Other, Target::Unknown, false, false, false, false, sh) == Verdict::Run,
+               "outside a closure the host's own talks run as ever");
+        WCHECK(decide(kRoleJoiner, Kind::DialogueStarter, Method::Other, Target::Unknown, false, false, false, false, sh, Scene::Unknown, false, false, true) ==
+                   Verdict::Run, "the joiner's verdict is unchanged (his copy is held by the gate's hosted hold, not refused)");
+        WCHECK(decide(kRoleJoiner, Kind::DialogueStarter, Method::Other, Target::Unknown, false, true, false, false, sh) == Verdict::TalkerOnlyJoiner,
+               "a mirror of the host's own conversation still starts nothing on the joiner");
+        WCHECK(decide(kRoleHost, Kind::RewardPlayer, Method::Other, Target::Unknown, true, false, false, false, sh) == Verdict::TalkerOnlyHost,
+               "a reward in the joiner's replayed step stays the talker's");
+        // item 5: the led conversation's rewards and money are the leader's; quest items, codex and body effects run in the host's world
+        const auto hostLed = [&](Kind k, Method m, bool money, const Cfg& cf) {
+            return decide(kRoleHost, k, m, Target::Player, false, false, false, money, cf, Scene::Unknown, false, false, false, true, false); };
+        const auto joinerLed = [&](Kind k, Method m, bool money, const Cfg& cf, bool led) {
+            return decide(kRoleJoiner, k, m, Target::Player, false, true, false, money, cf, Scene::Unknown, false, false, false, false, led); };
+        WCHECK(hostLed(Kind::RewardPlayer, Method::Other, false, sh) == Verdict::TalkerOnlyHost, "item 5: the led talk's reward is not the host's Henry's");
+        WCHECK(hostLed(Kind::Function, Method::PlayerReward, false, sh) == Verdict::TalkerOnlyHost, "item 5: a player-reward function neither");
+        WCHECK(hostLed(Kind::Function, Method::Items, true, sh) == Verdict::TalkerOnlyHost, "item 5: money moved in the led talk is the leader's");
+        WCHECK(hostLed(Kind::Function, Method::Items, false, sh) == Verdict::Run, "item 5: a quest item runs in the host's world too (both get it)");
+        WCHECK(hostLed(Kind::BodyEffect, Method::Other, false, sh) == Verdict::Run, "item 5: a body effect stays the host's Henry's (he is in it)");
+        WCHECK(hostLed(Kind::RewardPlayer, Method::Other, false, twin) == Verdict::Run, "item 5 twin: switched off, the host's Henry gets it (as 0.67.0)");
+        WCHECK(decide(kRoleHost, Kind::RewardPlayer, Method::Other, Target::Player, false, false, false, false, sh) == Verdict::Run,
+               "item 5: the host's own talk (no led mark) rewards the host");
+        WCHECK(joinerLed(Kind::RewardPlayer, Method::Other, false, sh, true) == Verdict::Run, "item 5: the leader's game gives him the reward");
+        WCHECK(joinerLed(Kind::Function, Method::Items, true, sh, true) == Verdict::Run, "item 5: and the money");
+        WCHECK(joinerLed(Kind::RewardPlayer, Method::Other, false, sh, false) == Verdict::TalkerOnlyJoiner, "item 5: the host's own talk's reward stays his");
+        WCHECK(joinerLed(Kind::RewardPlayer, Method::Other, false, twin, true) == Verdict::TalkerOnlyJoiner, "item 5 twin: switched off, as 0.67.0");
+        WCHECK(joinerLed(Kind::BodyEffect, Method::Other, false, sh, true) == Verdict::TalkerOnlyJoiner, "item 5: a body effect stays the host's Henry's");
+        WCHECK(joinerLed(Kind::DialogueStarter, Method::Other, false, sh, true) == Verdict::TalkerOnlyJoiner, "item 5: the mirror starts no talk on the leader");
+        WCHECK(closure_is_led(kLocalClosureBit | kLedClosureBit | 7u) && !closure_is_led(kLedClosureBit | 7u) && !closure_is_led(kLocalClosureBit | 7u),
+               "item 5: the led mark rides only on a local capture's id");
+    }
+
     // ---- names, closure ids ----
     WCHECK(is_urge_parent("AfterSeeingPlayer_UrgeADialog_Advanced") && is_urge_parent("urgeadialog_pocestny"), "UrgeADialog instances");
     WCHECK(!is_urge_parent("tour_advanced") && !is_urge_parent(nullptr), "not urge");

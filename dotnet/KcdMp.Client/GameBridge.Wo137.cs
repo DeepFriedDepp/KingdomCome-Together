@@ -535,7 +535,8 @@ public partial class GameBridge
         // WO-232 (p2-m08_h3): the read above and the pulse are two pipe calls; this copy's own world stepped tourToSemin 2->3 between
         // them and the host's Exec stepped it again (3->4). The DLL checks the host's old value on the engine thread with the pulse.
         bool ifFrom = c.Seq != 0 && W232On("w232_quest_step") && W232Switch.IsStepPort(c.Port) && c.Old != c.New;
-        var r = await _combat.Wo137ApplyAsync(c.Seq, c.Path, c.Port, mirrorTalker: c.InClosure && W200("s1_route"), ifFrom: ifFrom ? c.Old : null);
+        var r = await _combat.Wo137ApplyAsync(c.Seq, c.Path, c.Port, mirrorTalker: c.InClosure && W200("s1_route"), ifFrom: ifFrom ? c.Old : null,
+                                              ledTalker: c.InClosure && W200("s1_route") && Wo233LedChange(c));   // WO-233 item 5
         if (r is { Result: 12 } nf)
         {
             Interlocked.Increment(ref _w232StepSkipped); Interlocked.Increment(ref _w137Unchanged);

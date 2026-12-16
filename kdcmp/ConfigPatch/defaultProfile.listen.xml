@@ -17,5 +17,6 @@
 		<action name="kcd2mp_listen_wheel_up" onPress="1" keyboard="_keybinds_ref_" /><!-- WO-210 F.1: the wheel and the mouse button -->
 		<action name="kcd2mp_listen_wheel_down" onPress="1" keyboard="_keybinds_ref_" />
 		<action name="kcd2mp_listen_confirm_mouse" onPress="1" keyboard="_keybinds_ref_" />
+		<action name="kcd2mp_listen_skip" onPress="1" keyboard="_keybinds_ref_" /><!-- WO-233: the leader's skip (the game's skip_dialog keys) -->
 	</actionmap>
 </kdcmp_patch>

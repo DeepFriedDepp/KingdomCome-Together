@@ -26,13 +26,14 @@ public partial class GameBridge
     private void Wo233OnConnect(CancellationToken ct) => _ = Wo233TellModAsync();
 
     private string Wo233StatsLine() =>
-        $"MP-W233-STATS {string.Join(' ', W233Switch.Names.Select(n => $"{n}={(W233On(n) ? "on" : "off")}"))} | clock_node_opens={Interlocked.Read(ref _w233NodeOpens)} | {Wo233HideStats()}";
+        $"MP-W233-STATS {string.Join(' ', W233Switch.Names.Select(n => $"{n}={(W233On(n) ? "on" : "off")}"))} | clock_node_opens={Interlocked.Read(ref _w233NodeOpens)} | {Wo233HideStats()} | {Wo233StoryStats()}";
 
     /// <summary>The 4 Hz session tick: the switches to the script every 60 s, the stats every 30 s.</summary>
     private void Wo233Tick(long n)
     {
         if (n % 240 == 157) _ = Wo233TellModAsync();
         if (n % 120 == 101 && (W137Host || W137Joiner)) Console.WriteLine(Wo233StatsLine());
+        Wo233StoryTick(n);
     }
 
     private void Wo233OnEvent(string name, string? arg)
@@ -51,6 +52,13 @@ public partial class GameBridge
             }
             case "w233_status":
                 Console.WriteLine(Wo233StatsLine());
+                _ = Wo233DlgAsync(W233Switch.DlgStatus, 0, "mp_w233_status");
+                return;
+            case "w233_dlg":
+                Wo233OnDlgCommand(arg);
+                return;
+            case "w233_skip":
+                Wo233OnSkipKey(arg);
                 return;
         }
     }

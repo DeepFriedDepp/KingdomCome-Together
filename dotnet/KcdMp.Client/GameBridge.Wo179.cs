@@ -414,6 +414,7 @@ public partial class GameBridge
     private void Wo179OnJump(float fx, float fy, float fz, float tx, float ty, float tz)
     {
         if (W179NotInWorld || Wo136Holding || _jj is not null) return;
+        Wo233OnHostJump(fx, fy, tx, ty, tz);   // WO-233 Phase 2 item 2: the led conversation's fader moved the host -- the leader is brought
         long n = Interlocked.Increment(ref _w179Unscened);
         if (n <= 20 || n % 50 == 0)
             Console.WriteLine(FormattableString.Invariant(
@@ -511,6 +512,7 @@ public partial class GameBridge
         if (Wo228Rules.IsStageOp(text)) { Wo228OnBus(src, text); return; }               // WO-228: the host's scene stages (letter H)
         if (Wo194Rules.IsIngameOp(text)) { await Wo194OnBusAsync(src, text); return; }   // WO-194: the in-game cutscene's letters
         if (Wo231Rules.IsTalkOp(text)) { Wo231OnBus(src, text); return; }                // WO-231: a story conversation waits for this player
+        if (Wo233Rules.IsStoryOp(text)) { Wo233OnBus(src, text); return; }               // WO-233: the host's world plays this joiner's story conversation
         if (!Wo179Rules.TryParse(text, out var m)) { Interlocked.Increment(ref _w164Malformed); return; }
         Interlocked.Increment(ref _w179BusIn);
         Console.WriteLine($"WO179-BUS in from player {src}: '{text}'");

@@ -160,6 +160,7 @@ public partial class GameBridge
     /// <summary>The engine's "Topic index 'N' selected." while this player's conversation shows options to a listener.</summary>
     private void Wo204ConvOnTopicSelected(int index)
     {
+        if (!Wo233SelectedIsChoice(index)) return;   // WO-233 Phase 2: the host's own confirm, held while the joiner leads
         W203Talk? talk;
         byte[] to;
         lock (_w3cLock) { talk = _w3cTalk; to = talk is null ? [] : [.. talk.Listeners]; }
@@ -195,6 +196,7 @@ public partial class GameBridge
         }
         Interlocked.Increment(ref _w204VotesIn);
         Console.WriteLine($"WO204-CONV partner {src} votes {(index < 0 ? "clear" : $"row {index}")} on decision {decId} of conversation {cid} -- shown in this player's own options (this player decides)");
+        Wo233OnLeaderVote(src, cid, decId, index);   // WO-233 Phase 2: in a conversation the joiner leads, his vote is the answer
         _ = Task.Run(async () =>
         {
             await W3cNativeAsync(92, Wo207Rules.ConvArgs(92, [(byte)(index < 0 ? 255 : index), 0], W207("conv_op_frame")));

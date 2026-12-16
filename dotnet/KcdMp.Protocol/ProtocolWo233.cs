@@ -15,8 +15,12 @@ public static class W233Switch
     /// for Bergov's report or Klara's talk, and WO-167's stuck release ended the scene in the middle of the conversation.
     /// w233_mark_odd -- "mark_odd &lt;words&gt;" keeps the words as the mark's note, as "mark &lt;words&gt;" does.
     /// w233_hide_calm -- the bystanders a listener's game hides (the starter's list) change at most once a second, and the same names in
-    /// another order are no change (0.67.0 field: four lists in 1.4 s while the engine was still dressing the bodies after the scene).</summary>
-    public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm"];
+    /// another order are no change (0.67.0 field: four lists in 1.4 s while the engine was still dressing the bodies after the scene).
+    /// w233_story_host -- a story conversation the joiner's step starts (the forced or fader dialogue its replay reaches in the host's world)
+    /// is played by the host's world, with the joiner brought beside the host first; the joiner's own copy never starts, and the joiner
+    /// decides it: his answer is the one the host's game takes (the host's own confirm and skip are held while he decides; after 30 s
+    /// without his answer the host may answer).</summary>
+    public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host"];
 
     public static readonly HashSet<string> DefaultOff = [];
 
@@ -28,6 +32,16 @@ public static class W233Switch
         !string.IsNullOrWhiteSpace(env) && env.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Any(x => x == name || x == "all");
 
-    /// <summary>The DLL's bits (none yet): they ride in WO-228's native word.</summary>
-    public static uint NativeBits(Func<string, bool> on) => 0;
+    /// <summary>wo228.h kBitW233StoryHost.</summary>
+    public const uint NativeStoryHost = 1u << 30;
+
+    /// <summary>The DLL's bits: they ride in WO-228's native word.</summary>
+    public static uint NativeBits(Func<string, bool> on) => on("w233_story_host") ? NativeStoryHost : 0;
+
+    /// <summary>The op-252 sub-ops (wo228.h): the leader's answer (kSubW233Dlg) and the joiner's held copy (kSubW233Hosted).</summary>
+    public const byte Wo228SubDlg = 8, Wo228SubHosted = 9;
+    /// <summary>wo233_dlg.h kCmd*.</summary>
+    public const byte DlgStatus = 0, DlgLedOn = 1, DlgLedOff = 2, DlgPick = 3, DlgSkip = 4, DlgHostMay = 5, DlgHostNot = 6, DlgWatch = 7;
+    /// <summary>After this long with options up and no answer from the leader, the host may answer (the order's 30 s).</summary>
+    public const long HostMayMs = 30_000;
 }

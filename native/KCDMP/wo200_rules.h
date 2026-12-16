@@ -113,6 +113,7 @@ struct Cfg {
     bool talkOpen = false;     // WO-228 mp_w228_talk_open: inside a replay closure the host lets a conversation's wrapper open
     bool keepHenry = false;    // WO-228 mp_w228_keep_henry: a joiner's own quest switches its player to no other character
     bool sceneBoth = false;    // WO-230 mp_w230_scene_both: a scene a joiner's replayed step starts is started in the host's world (both play it)
+    bool storyHost = false;    // WO-233 mp_w233_story_host: a story conversation a joiner's replayed step starts is played by the host's world
 };
 
 // Does the decision for this node need its soul inputs read? (Only then does the caller read them: a read runs the node's data inputs.)
@@ -149,7 +150,8 @@ inline bool needs_target(uint8_t role, Kind k, Method m, bool inClosure, bool mi
 // of a scene this closure started -- hunger and tiredness filled at its start, the wash and the healing at its end) reaches the host's
 // Henry too: he is in that scene.
 inline Verdict decide(uint8_t role, Kind k, Method m, Target t, bool inClosure, bool mirrorTalker, bool urgeParent, bool moneyParent,
-                      const Cfg& c, Scene scene = Scene::Unknown, bool wrapper = false, bool sceneEffect = false) {
+                      const Cfg& c, Scene scene = Scene::Unknown, bool wrapper = false, bool sceneEffect = false, bool storyLed = false,
+                      bool ledOut = false, bool mirrorLed = false) {
     if (k == Kind::None) return Verdict::Run;
     const bool playerBody = (k == Kind::BodyEffect || k == Kind::Interrupt ||
                              (k == Kind::Function && (m == Method::AddBuff || m == Method::SetState || m == Method::Damage))) && t == Target::Player;
@@ -168,18 +170,27 @@ inline Verdict decide(uint8_t role, Kind k, Method m, Target t, bool inClosure, 
             if (puppetKind && t != Target::Player) return Verdict::PuppetRefused;
         }
         // I.3 on the joiner: the host's own conversation's consequences, mirrored here, reach the host's Henry only.
+        // WO-233 item 5 (`mirrorLed`): but a conversation this joiner leads in the host's world gives him its rewards and money (the
+        // leader's); its body effects stay the host's Henry's (he is the one in it)
         if (c.route && mirrorTalker) {
+            if (alwaysPlayer && mirrorLed && c.storyHost) return Verdict::Run;
             if (alwaysPlayer || playerBody) return Verdict::TalkerOnlyJoiner;
             if (k == Kind::DialogueStarter || k == Kind::View || (k == Kind::Function && m == Method::Monologue))
                 return Verdict::TalkerOnlyJoiner;
         }
         return Verdict::Run;
     }
+    // WO-233 item 5 (`ledOut`: the led conversation's own out-ports in the host's world): its rewards and money are the leader's -- not
+    // the host's Henry's (the joiner's game gives them, `mirrorLed` above); quest items, codex and body effects run here as in any talk
+    if (role == kRoleHost && ledOut && c.storyHost && c.route && alwaysPlayer) return Verdict::TalkerOnlyHost;
     if (role == kRoleHost && inClosure) {
         if (c.hostClosure) {
             // WO-203 I.5: a dialogue or dialogue-wrapper node executed in the closure starts a follow-on conversation for the host's Henry
             // (the replay's own source node is not executed: its out-port is fired directly, so the replay itself runs)
             const bool opens = k == Kind::Dialogue && wrapper && c.talkOpen;   // WO-228: the wrapper's awakening is no start
+            // WO-233 (storyHost, `storyLed`: the forced or fader dialogue node of a story module, reached in a joiner's replayed step): the
+            // host's world plays it, with the host's Henry and its own people; the joiner leads it (his answers) and his own copy never starts
+            if (k == Kind::DialogueStarter && c.storyHost && storyLed) return Verdict::Run;
             if (k == Kind::DialogueStarter || (k == Kind::Dialogue && !opens) || (k == Kind::Function && m == Method::Monologue) ||
                 (k == Kind::Behaviour && urgeParent))
                 return Verdict::HostDialogue;
@@ -232,6 +243,10 @@ constexpr uint64_t kQuietLogEveryMs = 60ull * 1000;
 // Closure ids: the host's replays carry the joiner's id (< 2^31); local captures are marked with the high bit.
 constexpr uint32_t kLocalClosureBit = 0x80000000u;
 inline bool closure_is_local(uint32_t id) { return (id & kLocalClosureBit) != 0; }
+// WO-233 Phase 2 item 5: a capture of the led conversation's out-ports in the host's world (the conversation a joiner's step started, played
+// by the host's world) carries this bit too -- through the change records to the joiner, whose game then gives the leader its rewards.
+constexpr uint32_t kLedClosureBit = 0x40000000u;
+inline bool closure_is_led(uint32_t id) { return (id & (kLocalClosureBit | kLedClosureBit)) == (kLocalClosureBit | kLedClosureBit); }
 
 // WO-203 I.5: the closure the node gate sees -- the thread's own (a capture, a replay, a waiter's continuation), else the one a scene's
 // out-port carries (Tap::ContinueLocal). Only the gate sees a carry: wo137's State marks and the tap's own decisions keep the thread's own.

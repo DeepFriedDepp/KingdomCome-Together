@@ -156,6 +156,9 @@ constexpr uint8_t kApplyMirrorTalker = 1;
 // WO-232 (w232_quest_step): [from:4] follows the flags -- the step is pulsed only while the State still has the host's old value
 // (checked on the engine thread with the pulse: a copy whose own world stepped it 150 ms before the host's change is not stepped twice)
 constexpr uint8_t kApplyIfFrom = 2;
+// WO-233 item 5 (with kApplyMirrorTalker): the host's conversation was one this joiner leads -- its rewards and money are his here
+// (wo200::set_mirror_led)
+constexpr uint8_t kApplyLedTalker = 4;
 bool punish_gate_armed();
 uint32_t punish_skipped();
 

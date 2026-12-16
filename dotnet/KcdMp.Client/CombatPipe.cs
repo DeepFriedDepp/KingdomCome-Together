@@ -1988,7 +1988,7 @@ public sealed partial class CombatPipe : IAsyncDisposable
 
     /// <summary>op 2: one Set&lt;Value&gt; pulse on a quest State (null = the DLL did not answer).</summary>
     public async Task<QuestApplied?> Wo137ApplyAsync(uint tag, string path, string port, CancellationToken ct = default, bool mirrorTalker = false,
-                                                     int? ifFrom = null)
+                                                     int? ifFrom = null, bool ledTalker = false)
     {
         byte[] pb = Encoding.ASCII.GetBytes(path), qb = Encoding.ASCII.GetBytes(port);
         if (pb.Length == 0 || pb.Length > 400 || qb.Length == 0 || qb.Length > 100) return null;
@@ -1999,7 +1999,8 @@ public sealed partial class CombatPipe : IAsyncDisposable
         if (flags)
         {
             int fo = 4 + 2 + pb.Length + 1 + qb.Length;
-            a[fo] = (byte)((mirrorTalker ? 1 : 0) | (ifFrom is not null ? 2 : 0));
+            // WO-233 item 5: flag 4 (with 1) = the host's conversation was one this joiner leads: its rewards and money are his (wo137.h kApplyLedTalker)
+            a[fo] = (byte)((mirrorTalker ? 1 : 0) | (ifFrom is not null ? 2 : 0) | (mirrorTalker && ledTalker ? 4 : 0));
             if (ifFrom is { } f) BinaryPrimitives.WriteInt32LittleEndian(a.AsSpan(fo + 1), f);
         }
         BinaryPrimitives.WriteUInt32LittleEndian(a, tag);

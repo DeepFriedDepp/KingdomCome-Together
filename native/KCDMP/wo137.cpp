@@ -1355,8 +1355,10 @@ uint8_t handle(const uint8_t* req, size_t n, uint8_t* out, size_t cap, size_t* o
         if (ifFrom) std::memcpy(&from, req + 9 + pl + portLen, 4);
         Val b{}, a{};
         if (aflags & kApplyMirrorTalker) wo200::set_mirror_talker(true);
+        if ((aflags & kApplyMirrorTalker) && (aflags & kApplyLedTalker)) wo200::set_mirror_led(true);
         const Applied r = apply(path, port, &b, &a, ifFrom, from);
         if (aflags & kApplyMirrorTalker) wo200::set_mirror_talker(false);
+        wo200::set_mirror_led(false);
         logf("WO137-APPLY tag=%u %s :: %s -> %s (from %d to %d, %s)", tag, path, port, applied_text(r), b.i, a.i, a.type);
         if (cap < 12 + 48) return kRFailed;
         size_t o = 0;

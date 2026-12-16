@@ -14,7 +14,7 @@ said as one. "Shipped" is a build with every switch on; "the twin" is the same b
 a save in the bench's throwaway slot; the real saves were only read.
 
 Every WO-233 mechanism is **on** by default, each with a console switch; `mp_w233_status` lists them: `mp_w233_clock_node`,
-`mp_w233_mark_odd`, `mp_w233_hide_calm`.
+`mp_w233_mark_odd`, `mp_w233_hide_calm`, `mp_w233_story_host`.
 
 ## 0. The schedule as it went
 

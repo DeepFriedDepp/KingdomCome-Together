@@ -50,6 +50,9 @@ constexpr uint8_t kOpQuietNodes = 125;
 constexpr uint8_t kEvCapture = 1, kEvQuietDrop = 2, kEvRefused = 3, kEvClosureClass = 4, kEvReplay = 5;
 constexpr uint8_t kEvHorsePass = 6;   // WO-221 D.1: a = "replace" | "kill", b = the node's path
 constexpr uint8_t kEvStoryWait = 7;
+constexpr uint8_t kEvW233Hold = 9;   // WO-233: the joiner's copy of a hosted story talk is held (closure, port, path)
+constexpr uint8_t kEvW233Led = 10;   // WO-233: the host's world starts (or holds for the leader) a story talk a joiner's step started (closure, port, path)
+constexpr uint8_t kEvW233Done = 11;  // WO-233: the joiner's held copy was dropped (a = "drop") or run (a = "run <why>") (closure, a, path)
 constexpr uint8_t kEvEntry = 8;       // WO-231 Phase 2: an area trigger's entry -- joiner: closure 0 (to send); host: 5 = his own pulse not run, 10+r = a joiner entry's result r
    // WO-231 Phase 1: a story conversation's start waits for the partner: a = its input port, b = the node's path
 
@@ -64,6 +67,9 @@ uint32_t closure_now();
 // WO-231 Phase 1 (mp_w231_story_talk): the agent's word on the partner -- 0 = not beside this player, 1 = beside (or none), 2 = run
 // every waiting story start now. Returns the status text's length (w231_status).
 int w231_set(uint8_t mode, char* out, int n);
+// WO-233 (mp_w233_story_host), the joiner: the agent's word on a held copy of a hosted story talk -- mode 0 = drop it (the host's world
+// plays it), 1 = run it here (the host's world did not take it); an empty path = every held copy.
+int w233_hosted(uint8_t mode, const char* path, size_t pathLen, char* out, int n);
 int w231_status(char* out, int n);
 // WO-231 Phase 2 (mp_w231_entry_counts), the host: kind 0 = reset (forget every place), 1 = the joiner's entry or leave of an area
 // trigger (path, port), queued for the next frame. Returns the status text's length.
@@ -74,6 +80,8 @@ int w231_entry_status(char* out, int n);
 bool read_value(const char* path, uint8_t* kind, int32_t* value);
 // The joiner's apply of a host change the host's own conversation made: the talker-only rules hold while it runs (wo137's apply).
 void set_mirror_talker(bool on);
+// WO-233 item 5: the same, from a conversation this joiner leads in the host's world -- its rewards and money are his (wo137's apply).
+void set_mirror_led(bool on);
 // II.4 copy_neutral_always (config byte 6 bit 1, joiner in the host's world): a host copy's loaded state is kept equal to what it is
 // on every reconcile tick, and the planner is never asked to place it (wo141's reconcile).
 bool copy_neutral_always();

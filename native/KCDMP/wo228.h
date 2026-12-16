@@ -28,6 +28,8 @@ constexpr uint8_t kOp = 252;
 constexpr uint8_t kSubConfig = 1, kSubStatus = 2, kSubScene = 3, kSubFinish = 4;
 constexpr uint8_t kSubEnqueued = 5;   // [len][name] -> "known=0|1 age_ms=<n>": this game's newest enqueue of a scene of that name
 constexpr uint8_t kSubW231Talk = 6;   // [mode] 0 = the partner is not beside this player, 1 = he is (or there is none), 2 = run every waiting start now -> status text
+constexpr uint8_t kSubW233Hosted = 9; // [mode][pathLen u16][path] WO-233 the joiner's held copy of a hosted story talk: 0 = drop it, 1 = run it (empty path = every one) -> status text
+constexpr uint8_t kSubW233Dlg = 8;    // [cmd][arg i32] WO-233 the leader's answer (wo233_dlg.h kCmd*) -> status text
 constexpr uint8_t kSubW231Entry = 7;  // [kind][pathLen u16][path][portLen][port] (kind 0 = reset, nothing after it) -> status text
 
 // the native word's bits (the agent's W228Switch.NativeNames, in order)
@@ -61,7 +63,9 @@ constexpr uint32_t kBitW232DuelCue = 1u << 29;    // a duel's perfect block is t
 constexpr uint32_t kBitW232NullTarget = 1u << 28;  // a fighter's target with no combat actor goes on as no target (w232nt.cpp, one byte of CombatModule)
 constexpr uint32_t kBitW232DuelHalf = 1u << 26;    // the winner's clinch strike: the loser's half on the partner's figure here (wo197.cpp pair, victim only)
 constexpr uint32_t kBitW232DiceNpc = 1u << 27;     // the host's dice order: a talking copy's table requests go through (talk_hold.cpp, op 233)
-constexpr uint32_t kBitsDefault = kBitsAll | kBitW230SceneBoth | kBitW230StepThread | kBitW231StoryTalk | kBitW231EntryCounts | kBitW231StepOnce |
+// WO-233's switch rides here too (bit 30; the agent's W233Switch.NativeBits; its twin is KCDMP_TEST_W233_OFF).
+constexpr uint32_t kBitW233StoryHost = 1u << 30;   // a story conversation a joiner's step starts is played by the host's world; his copy never starts (wo200.cpp gate, w231_tick)
+constexpr uint32_t kBitsDefault = kBitW233StoryHost | kBitsAll | kBitW230SceneBoth | kBitW230StepThread | kBitW231StoryTalk | kBitW231EntryCounts | kBitW231StepOnce |
                                   kBitW231DiceOwn | kBitW232NullTarget | kBitW232DuelFast | kBitW232DuelReach | kBitW232DuelWeapon | kBitW232DuelClinchGap | kBitW232DuelHalf | kBitW232DiceNpc | kBitW232DuelCue;
 
 uint8_t role();

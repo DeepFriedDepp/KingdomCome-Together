@@ -146,6 +146,13 @@ inline constexpr uint8_t kDistEvaluate[18] = {
     0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x40, 0x48, 0x8B, 0xF9, 0x0F, 0x29, 0x74, 0x24, 0x30,
 };
 
+// wo233_dlg.cpp: C_DialogInstance::Update (DialogModule; the one function that calls the dialogue's input handler) -- WO-233 the
+// leader's answer in a story conversation the host's world plays, a detour (pass-through unless the agent leads it).
+// push rdi; sub rsp,70h; mov rdi,rcx; movaps [rsp+60h],xmm6
+inline constexpr uint8_t kDlgUpdate[14] = {
+    0x40, 0x57, 0x48, 0x83, 0xEC, 0x70, 0x48, 0x8B, 0xF9, 0x0F, 0x29, 0x74, 0x24, 0x60,
+};
+
 // wo201_speech.cpp: C_ActorSpeakMan::Speak (EntityModule; its own trace name) -- WO-201 F1's speech share, a detour.
 // mov [rsp+18h],rsi; push r14; sub rsp,60h; mov rsi,rcx; mov r14,rdx   (the next instruction is RIP-relative: 17 bytes)
 inline constexpr uint8_t kActorSpeak[17] = {
@@ -225,6 +232,7 @@ inline constexpr Entry kAll[] = {
     {"wo226 C_SchedulerSubbrain::Update (field fix 5)", kSchedulerUpdate, sizeof kSchedulerUpdate},
     {"wo228 C_BehaviorTreeSUBB::Update (tree_quiet)", kTreeSubbUpdate, sizeof kTreeSubbUpdate},
     {"wo201 C_DistanceTrigger::Evaluate", kDistEvaluate, sizeof kDistEvaluate},
+    {"wo233 C_DialogInstance::Update (the leader's answer)", kDlgUpdate, sizeof kDlgUpdate},
     {"wo201 C_ActorSpeakMan::Speak", kActorSpeak, sizeof kActorSpeak},
     {"wo201 C_UIHudInteractiveDialog::SetDialogSequences", kSetDialogSequences, sizeof kSetDialogSequences},
     {"wo211 CryAction element-listener Lua dispatch (B)", kUiElementLuaNotify, sizeof kUiElementLuaNotify},

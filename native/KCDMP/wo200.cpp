@@ -226,6 +226,9 @@ thread_local uint32_t t_closure = 0;
 thread_local uint32_t t_sceneCarry = 0;   // WO-203 I.5: the closure a scene's out-port carries (Tap::ContinueLocal) -- the node gate's only
 thread_local int t_inGate = 0;            // our own reads inside the gate run nodes' data inputs: no gate for them
 thread_local bool t_mirrorTalker = false;
+thread_local bool t_mirrorLed = false;    // WO-233 item 5: the host's change came from a conversation this joiner leads (wo137's apply)
+bool w233_led_owner(const char* path);    // WO-233 item 5 (below): is this the led conversation's node in the host's world
+std::atomic<uint32_t> c_w233LedCaps{0}, c_w233LedRefused{0}, c_w233LedGiven{0};   // item 5's counters (status: led_caps ...)
 thread_local const void* t_srcNode = nullptr;   // WO-202 II.4: the out-port pulse running on this thread
 thread_local const void* t_srcPort = nullptr;
 
@@ -727,9 +730,12 @@ void out_trigger_body(void* port) {
             return;
         }
         case Tap::Capture: {
-            const uint32_t id = kLocalClosureBit | (c_captured.fetch_add(1) + 1);
             char path[480] = "?", pn[96] = "?";
             wo137::path_of(owner, path, sizeof path); port_name(port, pn, sizeof pn);
+            // WO-233 item 5: an out-port of the conversation the joiner leads in the host's world -- its closure says so
+            const bool led = g_role.load() == kRoleHost && w233_led_owner(path);
+            if (led) c_w233LedCaps.fetch_add(1, std::memory_order_relaxed);
+            const uint32_t id = kLocalClosureBit | (led ? kLedClosureBit : 0u) | ((c_captured.fetch_add(1) + 1) & 0x3FFFFFFFu);
             push_event(kEvCapture, id, pn, path);
             logf("WO200-TAP %s %s :: %s closure=%08X (runs here; the agent decides what goes to the host)",
                  g_role.load() == kRoleHost ? "host" : "joiner", path, pn, id);
@@ -1121,13 +1127,30 @@ std::atomic<uint8_t> g_w231Ready{1};     // the agent's word: 1 = the partner is
 std::atomic<uint8_t> g_w231Release{0};   // one shot: run every waiting start now (the agent's give-up)
 std::atomic<uint32_t> g_w231Count{0};    // waiting starts (a cheap read for the frame tick)
 thread_local bool t_w231Pass = false;    // the main thread's own start of a waiting node: the gate lets it through
-struct StoryWait { void* port; void* owner; uint64_t at; uint32_t closure; uint32_t carry; bool mirror; char path[240]; char pn[48]; };
+struct StoryWait { void* port; void* owner; uint64_t at; uint32_t closure; uint32_t carry; bool mirror; bool mirrorLed; bool hosted; char path[240]; char pn[48]; };
 std::mutex g_w231Mx;
 std::vector<StoryWait> g_w231Waits;
 std::atomic<uint32_t> c_w231Waited{0}, c_w231Ready{0}, c_w231Released{0}, c_w231Capped{0}, c_w231NoPort{0}, c_w231Full{0}, c_w231NotStory{0};
 std::atomic<uint64_t> c_w231MaxMs{0};
 constexpr uint64_t kW231CapMs = 45000;
 constexpr size_t kW231Max = 8;
+// WO-233 (mp_w233_story_host): the joiner's copy of a story conversation his own step started is held as "hosted": the host's world plays
+// it (decide's storyLed arm). The agent drops the copy when the host's world has started the conversation, or runs it here when the host's
+// world did not take it (today's behaviour, started exactly as WO-231's hold starts a node: never started-then-released). Its own last
+// bound is longer than the host's own hold for the leader (kW231CapMs): the host's world may keep its start back until he is beside.
+constexpr uint64_t kW233CapMs = 60000;
+struct W233Word { uint8_t mode; std::string path; };   // 0 = drop, 1 = run; empty path = every hosted copy
+std::vector<W233Word> g_w233Words;   // under g_w231Mx
+std::atomic<uint32_t> c_w233Held{0}, c_w233Dropped{0}, c_w233Run{0}, c_w233Capped{0}, c_w233Off{0}, c_w233Led{0}, c_w233LedHeld{0}, c_w233Words{0};
+// item 5: the led conversation's path in the host's world (its out-ports' captures carry kLedClosureBit), for this long after its start
+std::string g_w233LedPath;   // under g_w231Mx
+uint64_t g_w233LedAt = 0;
+constexpr uint64_t kW233LedKeepMs = 30ull * 60 * 1000;
+bool w233_led_owner(const char* path) {
+    if (!path || !*path || !wo228::on(wo228::kBitW233StoryHost)) return false;
+    std::lock_guard<std::mutex> lk(g_w231Mx);
+    return g_w233LedAt != 0 && now_ms() - g_w233LedAt <= kW233LedKeepMs && g_w233LedPath == path;
+}
 
 bool w231_stop_port(const char* pn) {
     return std::strstr(pn, "Stop") || std::strstr(pn, "Abort") || std::strstr(pn, "Cancel") || std::strstr(pn, "Interrupt") ||
@@ -1135,7 +1158,7 @@ bool w231_stop_port(const char* pn) {
 }
 
 // The gate's half (any thread): true = this Execute is kept back and will be run by w231_tick.
-bool w231_hold(void* node, void* ctx) {
+bool w231_hold(void* node, void* ctx, bool hosted = false) {
     const void* port = nullptr;
     if (!ctx || !rd(ctx, 8, &port) || !port || !plausible_ptr(port)) { c_w231NoPort.fetch_add(1, std::memory_order_relaxed); return false; }
     char cls[96] = "";
@@ -1162,7 +1185,7 @@ bool w231_hold(void* node, void* ctx) {
         w.port = const_cast<void*>(port); w.owner = owner; w.at = now_ms();
         // (p1b-tj3: the start runs later on the main thread -- without the closure it came in, the joiner's own chain read as a story
         // bark and was refused there: the talk after the Trosky travel ran in neither game)
-        w.closure = t_closure; w.carry = t_sceneCarry; w.mirror = t_mirrorTalker;
+        w.closure = t_closure; w.carry = t_sceneCarry; w.mirror = t_mirrorTalker; w.mirrorLed = t_mirrorLed; w.hosted = hosted;
         strncpy_s(w.path, path, _TRUNCATE);
         strncpy_s(w.pn, pn, _TRUNCATE);
         g_w231Waits.push_back(w);
@@ -1170,6 +1193,14 @@ bool w231_hold(void* node, void* ctx) {
         }
     }
     if (full) { c_w231Full.fetch_add(1, std::memory_order_relaxed); call_release(owner); return false; }   // (the engine's release outside our lock)
+    if (hosted) {
+        const uint32_t cid = gate_closure(t_closure, t_sceneCarry);
+        const uint32_t n = c_w233Held.fetch_add(1, std::memory_order_relaxed) + 1;
+        logf("W233-HOLD %s :: %s -- this joiner's copy of the story conversation his step started is held: the host's world plays it "
+             "(closure %08X, thread %lu) [n=%u]", path, pn, cid, GetCurrentThreadId(), n);
+        push_event(kEvW233Hold, cid, pn, path);
+        return true;
+    }
     const uint32_t n = c_w231Waited.fetch_add(1, std::memory_order_relaxed) + 1;
     logf("W231-TALK %s :: %s -- this player's story conversation waits for the partner beside him (thread %lu) [n=%u]", path, pn, GetCurrentThreadId(), n);
     push_event(kEvStoryWait, 0, pn, path);
@@ -1183,32 +1214,64 @@ void w231_tick() {
     const bool off = !wo228::on(wo228::kBitW231StoryTalk);
     const bool ready = g_w231Ready.load() != 0;
     const bool rel = g_w231Release.exchange(0) != 0;
-    std::vector<StoryWait> run;
+    const bool hostOff = !wo228::on(wo228::kBitW233StoryHost);
+    std::vector<StoryWait> run, dropped;
+    std::vector<const char*> whyHosted;
     {
         std::lock_guard<std::mutex> lk(g_w231Mx);
+        std::vector<W233Word> words;
+        words.swap(g_w233Words);
         for (auto it = g_w231Waits.begin(); it != g_w231Waits.end();) {
-            if (off || ready || rel || t - it->at >= kW231CapMs) { run.push_back(*it); it = g_w231Waits.erase(it); }
+            if (it->hosted) {   // WO-233: only the agent's word, the switch or its own bound end a hosted hold
+                int word = -1;
+                for (const W233Word& wd : words) if (wd.path.empty() || wd.path == it->path) word = wd.mode;
+                const char* why = hostOff ? "mp_w233_story_host was switched off" : word == 1 ? "the host's world did not take it" :
+                                  t - it->at >= kW233CapMs ? "its bound ran out" : nullptr;
+                if (word == 0 && !hostOff) { dropped.push_back(*it); it = g_w231Waits.erase(it); continue; }
+                if (why) { run.push_back(*it); whyHosted.push_back(why); it = g_w231Waits.erase(it); continue; }
+                ++it;
+                continue;
+            }
+            if (off || ready || rel || t - it->at >= kW231CapMs) { run.push_back(*it); whyHosted.push_back(nullptr); it = g_w231Waits.erase(it); }
             else ++it;
         }
         g_w231Count.store(static_cast<uint32_t>(g_w231Waits.size()));
     }
-    for (const StoryWait& w : run) {
+    for (const StoryWait& w : dropped) {   // the host's world plays it: this game's copy never starts
+        c_w233Dropped.fetch_add(1, std::memory_order_relaxed);
+        logf("W233-DROP %s :: %s -- the host's world plays this conversation: this game's copy is not started (%llu ms held)", w.path, w.pn,
+             static_cast<unsigned long long>(t - w.at));
+        push_event(kEvW233Done, gate_closure(w.closure, w.carry), "drop", w.path);
+        call_release(w.owner);
+    }
+    for (size_t i = 0; i < run.size(); ++i) {
+        const StoryWait& w = run[i];
         const uint64_t kept = t - w.at;
+        const char* why = nullptr;
+        if (w.hosted) {
+            why = whyHosted[i];
+            (hostOff ? c_w233Off : std::strstr(why, "bound") ? c_w233Capped : c_w233Run).fetch_add(1, std::memory_order_relaxed);
+            logf("W233-RUN %s :: %s -- this game's own copy starts: %s (%llu ms held)", w.path, w.pn, why, static_cast<unsigned long long>(kept));
+            char a[64];
+            _snprintf_s(a, sizeof a, _TRUNCATE, "run %s", hostOff ? "off" : std::strstr(why, "bound") ? "bound" : "word");
+            push_event(kEvW233Done, gate_closure(w.closure, w.carry), a, w.path);
+        } else {
         uint64_t mx = c_w231MaxMs.load();
         while (kept > mx && !c_w231MaxMs.compare_exchange_weak(mx, kept)) {}
-        const char* why = off ? "mp_w231_story_talk was switched off" : ready ? "the partner is beside this player" :
+        why = off ? "mp_w231_story_talk was switched off" : ready ? "the partner is beside this player" :
                           rel ? "the agent gave up bringing the partner" : "the cap ran out";
         (ready && !off ? c_w231Ready : rel ? c_w231Released : c_w231Capped).fetch_add(1, std::memory_order_relaxed);
+        }
         const void* pvt = nullptr; void* fn = nullptr;
         if (rd(w.port, 0, &pvt) && pvt && rd(pvt, kSlotPortTrigger * 8, &fn) && fn) {
             logf("W231-TALK %s :: %s starts now: %s (%llu ms kept back)", w.path, w.pn, why, static_cast<unsigned long long>(kept));
             const uint32_t pc = t_closure, ps = t_sceneCarry;
-            const bool pm = t_mirrorTalker;
-            t_closure = w.closure; t_sceneCarry = w.carry; t_mirrorTalker = w.mirror;   // the context it came in
+            const bool pm = t_mirrorTalker, pml = t_mirrorLed;
+            t_closure = w.closure; t_sceneCarry = w.carry; t_mirrorTalker = w.mirror; t_mirrorLed = w.mirrorLed;   // the context it came in
             t_w231Pass = true;
             reinterpret_cast<TriggerFn>(fn)(w.port);   // the input port's own Trigger: CanTrigger, then C_Node::Execute -- no guard of its own (inside the frame task's guard, as WO-200's replay)
             t_w231Pass = false;
-            t_closure = pc; t_sceneCarry = ps; t_mirrorTalker = pm;
+            t_closure = pc; t_sceneCarry = ps; t_mirrorTalker = pm; t_mirrorLed = pml;
         } else {
             logf("W231-TALK %s :: %s NOT started: its port's Trigger could not be read (%llu ms kept back)", w.path, w.pn, static_cast<unsigned long long>(kept));
         }
@@ -1271,7 +1334,8 @@ bool gate(void* node, void* ctx) {
     Target t = Target::Unknown;
     if (needs_target(role, k, m, inClosure, mirror, c)) t = read_target(node);
     bool urge = false, money = false;
-    if ((role == kRoleHost && inClosure && k == Kind::Behaviour) || (k == Kind::Function && m == Method::Items && (inClosure || mirror))) {
+    const bool ledOut = role == kRoleHost && closure_is_led(cid);   // WO-233 item 5: inside the led conversation's out-port
+    if ((role == kRoleHost && inClosure && k == Kind::Behaviour) || (k == Kind::Function && m == Method::Items && (inClosure || mirror || ledOut))) {
         char pn[128];
         ++t_inGate;
         const bool ok = parent_name(node, pn, sizeof pn);
@@ -1299,7 +1363,31 @@ bool gate(void* node, void* ctx) {
         --t_inGate;
         sceneEffect = carried || (pok && scene_module_of(cid, bodyPath));
     }
-    Verdict v = decide(role, k, m, t, inClosure, mirror, urge, money, c, hr.scene, wrapper, sceneEffect);
+    // WO-233 (mp_w233_story_host): the host inside a joiner's replayed step -- a forced or fader dialogue of a story module is the host's
+    // world's to play ("open_world" -- crime, punishment, minigames, barks -- stays as it was)
+    c.storyHost = wo228::on(wo228::kBitW233StoryHost);
+    bool storyLed = false;
+    char ledPath[480] = "";
+    if (k == Kind::DialogueStarter && c.storyHost && role == kRoleHost && inClosure && c.hostClosure) {
+        ++t_inGate;
+        const bool pok = wo137::path_of(node, ledPath, sizeof ledPath);
+        --t_inGate;
+        storyLed = pok && !std::strstr(ledPath, "open_world") && !std::strstr(ledPath, "Open_world");
+    }
+    Verdict v = decide(role, k, m, t, inClosure, mirror, urge, money, c, hr.scene, wrapper, sceneEffect, storyLed, ledOut, t_mirrorLed);
+    // WO-233 item 5: the leader's rewards -- refused for the host's Henry in the led conversation, given to the leader in his game
+    const bool rewardKind = k == Kind::RewardPlayer || (k == Kind::Function && (m == Method::PlayerReward || (m == Method::Items && money)));
+    if (rewardKind && ((ledOut && v == Verdict::TalkerOnlyHost) || (mirror && t_mirrorLed && v == Verdict::Run))) {
+        const uint32_t n = (ledOut ? c_w233LedRefused : c_w233LedGiven).fetch_add(1, std::memory_order_relaxed) + 1;
+        if (n <= 40 || n % 50 == 0) {
+            char rp[480] = "?";
+            ++t_inGate;
+            wo137::path_of(node, rp, sizeof rp);
+            --t_inGate;
+            logf(ledOut ? "W233-REWARD host: %s in closure %08X is the leader's -- not given to the host's Henry [n=%u]"
+                        : "W233-REWARD joiner: %s (closure %08X) is this leader's -- given here [n=%u]", rp, cid, n);
+        }
+    }
     if (bodyOfPlayer && c.sceneBoth) w230_body_note(node, cid, bodyPath, v == Verdict::Run, carried);
     if (k == Kind::SceneStarter && role == kRoleHost && inClosure && c.hostClosure && hr.scene != Scene::NoStart)
         w230_scene_start_note(node, cid, hr, c.sceneBoth);
@@ -1340,6 +1428,22 @@ bool gate(void* node, void* ctx) {
         }
     }
     if (k == Kind::SceneStarter) scene_note(node, cid, hr, v);
+    // WO-233: the joiner's own copy of a story conversation his step started is held -- the host's world plays it (w231_tick drops it or,
+    // when the host's world did not take it, runs it here). Only in his own step's chain (a local closure, or one its scene carried).
+    if (v == Verdict::Run && k == Kind::DialogueStarter && !t_w231Pass && c.storyHost && role == kRoleJoiner && c.joined && !mirror && cid != 0 &&
+        !inClosure && w231_hold(node, ctx, true))
+        return true;
+    // WO-233: the host's world starts it -- noted for the agent (the joiner leads this talk), and it waits for the leader beside the host
+    // as the host's own story talk does (WO-231's hold)
+    if (v == Verdict::Run && storyLed && !t_w231Pass) {
+        const uint32_t n = c_w233Led.fetch_add(1, std::memory_order_relaxed) + 1;
+        const bool hold = g_w231Ready.load() == 0 && wo228::on(wo228::kBitW231StoryTalk);
+        logf("W233-LED host: %s runs in closure %08X -- the joiner's step started this story conversation: the host's world plays it, the "
+             "joiner leads it%s [n=%u]", ledPath, cid, hold ? " (it waits for him beside the host)" : "", n);
+        push_event(kEvW233Led, cid, hold ? "held" : "started", ledPath);
+        { std::lock_guard<std::mutex> lk(g_w231Mx); g_w233LedPath = ledPath; g_w233LedAt = now_ms(); }
+        if (hold && w231_hold(node, ctx)) { c_w233LedHeld.fetch_add(1, std::memory_order_relaxed); return true; }
+    }
     // WO-231 Phase 1: the talker's own story conversation waits for the partner beside him (w231_hold above)
     if (v == Verdict::Run && k == Kind::DialogueStarter && !t_w231Pass && g_w231Ready.load() == 0 && wo228::on(wo228::kBitW231StoryTalk) &&
         (role == kRoleHost ? !inClosure : (c.joined && !mirror)) && w231_hold(node, ctx))
@@ -1525,6 +1629,26 @@ int w231_set(uint8_t mode, char* out, int n) {
     return w231_status(out, n);
 }
 const bool kW231Reg = wo221::add_status("w231_talk", &w231_status);
+int w233_status(char* out, int n) {
+    size_t hosted = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_w231Mx);
+        for (const StoryWait& w : g_w231Waits) hosted += w.hosted ? 1 : 0;
+    }
+    return std::snprintf(out, static_cast<size_t>(n), "story_host=%d held_now=%zu held=%u dropped=%u run_word=%u run_bound=%u run_off=%u led=%u "
+                         "led_held=%u words=%u led_caps=%u led_reward_refused=%u led_reward_given=%u", wo228::on(wo228::kBitW233StoryHost) ? 1 : 0,
+                         hosted, c_w233Held.load(), c_w233Dropped.load(), c_w233Run.load(), c_w233Capped.load(), c_w233Off.load(), c_w233Led.load(),
+                         c_w233LedHeld.load(), c_w233Words.load(), c_w233LedCaps.load(), c_w233LedRefused.load(), c_w233LedGiven.load());
+}
+int w233_hosted(uint8_t mode, const char* path, size_t pathLen, char* out, int n) {
+    if (mode <= 1) {
+        std::lock_guard<std::mutex> lk(g_w231Mx);
+        if (g_w233Words.size() < 32) g_w233Words.push_back(W233Word{mode, std::string(path ? path : "", path ? pathLen : 0)});
+        c_w233Words.fetch_add(1, std::memory_order_relaxed);
+    }
+    return w233_status(out, n);
+}
+const bool kW233Reg = wo221::add_status("w233_story", &w233_status);
 int w231_entry_status(char* out, int n) {
     size_t parties = 0, inside = 0;
     {
@@ -1579,6 +1703,7 @@ void describe_source(const void* node, const void* port, char* cls, size_t ncls,
 }
 bool copy_neutral_always() { return g_role.load() == kRoleJoiner && g_joined.load() && (g_valueBits.load() & 1) != 0; }
 void set_mirror_talker(bool on) { t_mirrorTalker = on; }
+void set_mirror_led(bool on) { t_mirrorLed = on; }
 
 void install() {
     qlog_hook_try();   // WO-230 Phase 2 (its own module; tried again from tick() while GUIModule is not loaded)

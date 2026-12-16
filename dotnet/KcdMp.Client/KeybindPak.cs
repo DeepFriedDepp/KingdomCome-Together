@@ -54,7 +54,8 @@ public static class KeybindPak
     /// his rebinds of them) drive it and no key of its own exists. Not in <see cref="Actions"/> (those two files' other places).
     /// </summary>
     public static readonly string[] DialogActions = { "kcd2mp_listen_cancel", "kcd2mp_listen_up", "kcd2mp_listen_down", "kcd2mp_listen_confirm",
-                                                      "kcd2mp_listen_wheel_up", "kcd2mp_listen_wheel_down", "kcd2mp_listen_confirm_mouse" };   // WO-210 F.1
+                                                      "kcd2mp_listen_wheel_up", "kcd2mp_listen_wheel_down", "kcd2mp_listen_confirm_mouse",   // WO-210 F.1
+                                                      "kcd2mp_listen_skip" };   // WO-233
     public const string ListenCancelAction = "kcd2mp_listen_cancel";
     /// <summary>WO-204 III.3: the listener's own options actions, each listed inside the game's own superaction(s) whose keys move or
     /// confirm a dialogue's choice (keybindSuperactions.xml 1.5.5: up / down hold the dialog's navigation, primary_action dialog_confirm,
@@ -69,6 +70,12 @@ public static class KeybindPak
     public static readonly (string Superaction, string Action)[] ListenWheelActions =
     {
         ("ui_and_dialog_wheel_up", "kcd2mp_listen_wheel_up"), ("ui_and_dialog_wheel_down", "kcd2mp_listen_wheel_down"),
+    };
+    /// <summary>WO-233 Phase 2: the leader's skip -- the game's own "skip_dialog" superaction (keybindSuperactions.xml 1.5.5: dialog_skip in
+    /// the dialog map) -- an optional group: a game file without it keeps every other listen key, and the outcome says so.</summary>
+    public static readonly (string Superaction, string Action)[] ListenSkipActions =
+    {
+        ("skip_dialog", "kcd2mp_listen_skip"),
     };
 
     /// <summary>WO-178 0.d: the quicksave key's action (its key is the player's choice: settings.json QuickSaveKey, Wo178Rules).</summary>
@@ -529,6 +536,16 @@ public static class KeybindPak
                     }
                     if (sw is not null) s = sw;
                     else listenNote = "the listener's wheel is not bound (the game's file has no wheel superaction): " + whyW;
+                    // WO-233: the leader's skip, optional
+                    string? sk = s;
+                    string whyK = "ok";
+                    foreach (var (sup, act) in ListenSkipActions)
+                    {
+                        sk = sk is null ? null : MergeIntoSuperaction(sk, sup, ListenLine(act, sup), [act], out whyK);
+                        if (sk is null) { whyK = sup + ": " + whyK; break; }
+                    }
+                    if (sk is not null) s = sk;
+                    else listenNote = (listenNote is null ? "" : listenNote + "; ") + "the leader's skip is not bound (the game's file has no skip_dialog superaction): " + whyK;
                 }
                 else listenNote = "the listener's options keys are not bound: " + whyO;
             }

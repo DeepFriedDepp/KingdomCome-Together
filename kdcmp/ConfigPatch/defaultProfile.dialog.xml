@@ -20,4 +20,6 @@
 		<action name="kcd2mp_listen_wheel_up" onPress="1" keyboard="_keybinds_ref_" />
 		<action name="kcd2mp_listen_wheel_down" onPress="1" keyboard="_keybinds_ref_" />
 		<action name="kcd2mp_listen_confirm_mouse" onPress="1" keyboard="_keybinds_ref_" />
+		<!-- KCD2MP (WO-233): the leader's skip while the host's world plays his story conversation, on the game's own skip_dialog keys -->
+		<action name="kcd2mp_listen_skip" onPress="1" keyboard="_keybinds_ref_" />
 </kdcmp_patch>

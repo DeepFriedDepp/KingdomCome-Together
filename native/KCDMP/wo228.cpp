@@ -8,6 +8,7 @@
 #endif
 #include "wo228.h"
 #include "w232nt.h"
+#include "wo233_dlg.h"
 #include "wo200.h"
 #include "wo228_blow.h"
 #include "wo137.h"
@@ -251,6 +252,21 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
     if (sub == kSubW231Talk) {   // WO-231 Phase 1: the agent's word on the partner (wo200.cpp w231_hold / w231_tick)
         if (len != 3) return wo163::kRBadRequest;
         *outLen = put_text(t, wo200::w231_set(body[2], t, sizeof t), out, cap);
+        return wo163::kROk;
+    }
+    if (sub == kSubW233Hosted) {   // WO-233 Phase 2 item 1: the joiner's held copy of a story conversation the host's world plays (wo200.cpp)
+        if (len < 5 || body[2] > 2) return wo163::kRBadRequest;
+        uint16_t pl = 0;
+        std::memcpy(&pl, body + 3, 2);
+        if (pl > 400 || len != static_cast<size_t>(5) + pl) return wo163::kRBadRequest;
+        *outLen = put_text(t, wo200::w233_hosted(body[2], reinterpret_cast<const char*>(body + 5), pl, t, sizeof t), out, cap);
+        return wo163::kROk;
+    }
+    if (sub == kSubW233Dlg) {   // WO-233 Phase 2 item 3: the leader's answer in a story conversation the host's world plays (wo233_dlg.cpp)
+        if (len != 7) return wo163::kRBadRequest;
+        int32_t arg = 0;
+        std::memcpy(&arg, body + 3, 4);
+        *outLen = put_text(t, wo233dlg::control(body[2], arg, t, sizeof t), out, cap);
         return wo163::kROk;
     }
     if (sub == kSubW231Entry) {   // WO-231 Phase 2: the joiner's entry into a story place, for the host's world (wo200.cpp w231_entry)

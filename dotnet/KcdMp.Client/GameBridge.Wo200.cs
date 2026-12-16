@@ -309,6 +309,15 @@ public partial class GameBridge
             case 8:   // WO-231 Phase 2: an area trigger's entry (a = its port, b = the node's path)
                 await Wo231OnEntryEventAsync(closure, a, b);
                 return;
+            case 9:   // WO-233 Phase 2: the joiner's copy of a story conversation his step started is held (a = its port, b = the node's path)
+                await Wo233OnHoldAsync(closure, a, b);
+                return;
+            case 10:  // WO-233 Phase 2: the host's world plays the joiner's story conversation (a = held|started, b = the node's path)
+                await Wo233OnLedAsync(closure, a, b);
+                return;
+            case 11:  // WO-233 Phase 2: the joiner's held copy dropped or played (a = drop|run ..., b = the node's path)
+                Wo233OnHeldDone(closure, a, b);
+                return;
         }
     }
 
