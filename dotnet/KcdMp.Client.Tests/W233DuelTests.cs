@@ -18,7 +18,10 @@ public class W233DuelTests
             Assert.True(W233Switch.Default(n));
         }
         uint all = W233Switch.NativeBits(_ => true);
-        Assert.Equal(W233Switch.NativeStoryHost | W233Switch.NativeDuelLock | W233Switch.NativeDuelEase | W233Switch.NativeDuelLedger, all);
+        uint want = W233Switch.NativeStoryHost | W233Switch.NativeStoryReward | W233Switch.NativeProfileFast | W233Switch.NativeHostFF
+            | W233Switch.NativeDuelLock | W233Switch.NativeDuelEase | W233Switch.NativeDuelLedger;
+        Assert.Equal(want, all);
+        Assert.Equal(7, System.Numerics.BitOperations.PopCount(all));   // no two WO-233 switches share a bit
         Assert.Equal(0u, W233Switch.NativeBits(_ => false));
         Assert.Equal(W233Switch.NativeDuelLock, W233Switch.NativeBits(n => n == "w233_duel_lock"));
         // the bits are free in WO-228's word (bits 0-11 and 16-30 are taken there)
