@@ -34227,8 +34227,46 @@ end
     -- body stands and faces NOW. The starter's own body turns with every cut of his camera (measured: his figure 103 and 3
     -- degrees from his twin, by turns), so this is worked out again 16 times a second, not only when a row arrives.
     -- Returns "far" (the body is somewhere else altogether: its picture stays with it), "set", "same" or "near" (nothing to do).
+    -- WO-233 (mp_w233_pose_smooth): the starter's rows come at most four times a second. A twin the starter's dialogue turns (the field's
+    -- torture talk, 20:32:16-17: the starter's own twin turned 0.3-0.6 rad a row, six rows; the listener's note at 20:32:47 "strange and
+    -- jittering") was drawn in those steps. A new row is reached over the time the last one took (0.1-0.5 s); a cut (over 1.5 m or 90
+    -- degrees) is taken at once. The picture then trails the starter's by one row, as the camera's play-out trails its shots.
+    W3C.pose_target = function(rec)
+        local t1, t0 = rec.t, rec.t0
+        if not t0 or not rec.tAt then return t1 end
+        local f = (os.clock() - rec.tAt) / (rec.span or 0.25)
+        if f >= 1 then rec.t0 = nil; return t1 end
+        if f < 0 then f = 0 end
+        local dy = t1.yaw - t0.yaw
+        while dy > math.pi do dy = dy - 2 * math.pi end
+        while dy < -math.pi do dy = dy + 2 * math.pi end
+        return { x = t0.x + (t1.x - t0.x) * f, y = t0.y + (t1.y - t0.y) * f, z = t0.z + (t1.z - t0.z) * f, yaw = t0.yaw + dy * f }
+    end
+    W3C.pose_ease = function(name, rec, t)
+        local now = os.clock()
+        local cur = W3C.pose_target(rec)
+        local dx, dy, dz = t.x - cur.x, t.y - cur.y, t.z - cur.z
+        local dyaw = t.yaw - cur.yaw
+        while dyaw > math.pi do dyaw = dyaw - 2 * math.pi end
+        while dyaw < -math.pi do dyaw = dyaw + 2 * math.pi end
+        local d = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if d <= 1.5 and math.abs(dyaw) <= 1.6 and (d > 0.005 or math.abs(dyaw) > 0.005) then
+            rec.t0 = cur
+            rec.span = math.max(0.1, math.min(0.5, now - (rec.rowAt or (now - 0.25))))
+            rec.tAt = now
+            W233.poseEased = (W233.poseEased or 0) + 1
+            if W233.poseEased <= 8 or W233.poseEased % 100 == 0 then
+                mp_log(string.format("W233-POSE eased: %s's picture goes %.2f m and %.0f degrees over %.2f s (a row of the starter's) [n=%d]",
+                    tostring(name), d, dyaw * 180 / math.pi, rec.span, W233.poseEased))
+            end
+        else
+            rec.t0 = nil
+            if d > 1.5 or math.abs(dyaw) > 1.6 then W233.poseCuts = (W233.poseCuts or 0) + 1 end
+        end
+        rec.rowAt = now
+    end
     W3C.pose_one = function(name, rec, e)
-        local t = rec.t
+        local t = W3C.pose_target(rec)
         local p, a = e:GetWorldPos(), e:GetWorldAngles()
         local dx, dy, dz = t.x - p.x, t.y - p.y, t.z - p.z
         local dist = math.sqrt(dx * dx + dy * dy)
@@ -34264,7 +34302,7 @@ end
         end
         W3C.poseChainAt = os.clock()
         pcall(W3C.pose_tick)
-        Script.SetTimer(60, function() W3C.pose_chain(gen, id) end)
+        Script.SetTimer((KCD2MP_W233On and KCD2MP_W233On("w233_pose_smooth")) and 33 or 60, function() W3C.pose_chain(gen, id) end)
     end
     W3C.pose_back = function(why)
         local n = 0
@@ -34300,6 +34338,7 @@ end
                 local was = W3C.posed[name]
                 local rec = was or { id = e.id }
                 if was and was.id ~= e.id then W3C.pose_drop(name); was = nil; rec = { id = e.id } end   -- the game made the body anew
+                if was and was.t and KCD2MP_W233On and KCD2MP_W233On("w233_pose_smooth") then pcall(W3C.pose_ease, name, rec, t) else rec.t0 = nil end
                 rec.t = t
                 local ok, how, dist, dz, dyaw = pcall(W3C.pose_one, name, rec, e)
                 if ok and how == "far" then
@@ -39041,6 +39080,9 @@ do
         w233_profile_fast = "the quest world layers the host's world turns on and off reach the joiner's game without freezing it (and the join reads the host's at once)",
         w233_story_reward = "the story: the experience, reputation, money and items of a conversation the joiner leads in the host's world (its chosen lines' speech experience and reputation too) are given in the joiner's game; codex entries go to both",
         w233_story_memory = "the story: the answers chosen in a story conversation the host's world plays are remembered by the joiner's game too (later talks offer what follows from them)",
+        w233_pose_smooth = "conversations you listen to: a speaker the other player's dialogue turns or moves is shown turning smoothly, not in steps four times a second (the torture talk's jitter)",
+        w233_talk_tail = "people: a copy's own schedule stays blocked for 10 s after its conversation with you ends (Klara's copy walked off 36 m right after her talk)",
+        w233_seat_host = "people: a copy whose host NPC sits down is sent to that seat as soon as the host's NPC is on it, even from far off (Klara stood 36 m away at the start of her talk)",
     }
     function KCD2MP_W233On(name)
         local v = W233.on[tostring(name)]

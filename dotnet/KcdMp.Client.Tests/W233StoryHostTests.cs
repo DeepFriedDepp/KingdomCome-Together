@@ -142,6 +142,32 @@ public class W233StoryHostTests
         Assert.Equal(0u, W233Switch.NativeBits(n => n == "w233_scene_seat"));   // the agent's own rule: no DLL bit
     }
 
+    [Fact]
+    public void The_seat_order_switch_rides_in_the_wo225_word()
+    {
+        // bench p2-kj4: Klara's copy got no seat order for 8.3 s while her host NPC sat -- w233_seat_host, bit 25 of WO-225's word (wo225.h
+        // kBitW233SeatHost): WO-228's word has no free bit, and W225Switch's own bits stop at 24
+        Assert.Contains("w233_seat_host", W233Switch.Names);
+        Assert.True(W233Switch.Default("w233_seat_host"));
+        Assert.Equal(1u << 25, W233Switch.Native225Bits(n => n == "w233_seat_host"));
+        Assert.Equal(0u, W233Switch.Native225Bits(_ => false));
+        Assert.Equal(0u, W233Switch.NativeBits(n => n == "w233_seat_host"));      // not in WO-228's word
+        Assert.Equal(0u, W225Switch.NativeBits(_ => true) & W233Switch.Native225Bits(_ => true));   // no WO-225 bit taken twice
+        Assert.True(W233Switch.TwinOff("w233_seat_host,w233_scene_seat", "w233_seat_host"));
+    }
+
+    [Fact]
+    public void The_talk_tail_switch_rides_in_the_wo225_word()
+    {
+        // bench p2-kj4: Klara's own schedule moved her copy 36 m 0.14 s after her talk here ended -- w233_talk_tail, bit 26 of WO-225's word
+        Assert.Contains("w233_talk_tail", W233Switch.Names);
+        Assert.True(W233Switch.Default("w233_talk_tail"));
+        Assert.Equal(1u << 26, W233Switch.Native225Bits(n => n == "w233_talk_tail"));
+        Assert.Equal((1u << 25) | (1u << 26), W233Switch.Native225Bits(_ => true));
+        Assert.Equal(0u, W233Switch.NativeBits(n => n == "w233_talk_tail"));
+        Assert.Equal(0u, W225Switch.NativeBits(_ => true) & W233Switch.Native225Bits(_ => true));
+    }
+
     [Theory]
     [InlineData("Barbora.trosecko.nebakovPruzkum.storyProgressReward")]
     [InlineData("Barbora.trosecko.nebakovPruzkum.zpatky_na_troskach.bergov__report_z_nebakovske_mise_a_start_m08.malePodezdreni")]

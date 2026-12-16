@@ -399,6 +399,7 @@ using EnableFn = void* (*)(void* mgr, void** outHandle, const void* name);
 using ReleaseFn = void* (*)(void* h, uint32_t flags);
 GetMgrFn g_getMgr = nullptr; EnableFn g_enable = nullptr; ReleaseFn g_releaseFn = nullptr;
 int g_entOff = -1, g_vecOff = -1, g_mgrO1 = -1, g_mgrO2 = -1;
+constexpr int kMgrO1Read = 0xE8, kMgrO2Read = 0x158;   // WO-233: where the search found the profile manager on the build the research read
 bool g_mgrScanned = false;
 size_t g_lastProfiles = 0;   // the profile vector's length at its last read (the cost line)
 bool g_pfResolved = false;
@@ -438,6 +439,18 @@ void* profile_manager() {
     if (wo228::on(wo228::kBitW233ProfileFast) && g_mgrO1 >= 0) {
         void* p = nullptr; void* m = nullptr;
         if (rd(gi, g_mgrO1, &p) && p && rd(p, g_mgrO2, &m) && m && is_a(m, g_vftMgr)) return m;
+    }
+    // WO-233 (w233_profile_fast): before its first find, the place the research read ([[game interface+0xE8]+0x158], every one of the
+    // bench's 32 finds, both roles) is tried first, verified by the manager's own vftable -- another build fails that check and searches
+    // as before. Bench p2-rr1 (build p2e): the first call at a load still searched (6.9 s of the joiner's main thread right after the
+    // join, 1,142 VirtualQuery; the host 5.6 s at the join), because the route above needs the offsets the search finds.
+    if (wo228::on(wo228::kBitW233ProfileFast) && g_mgrO1 < 0) {
+        void* p = nullptr; void* m = nullptr;
+        if (rd(gi, kMgrO1Read, &p) && p && rd(p, kMgrO2Read, &m) && m && is_a(m, g_vftMgr)) {
+            g_mgrO1 = kMgrO1Read; g_mgrO2 = kMgrO2Read;
+            logf("WO189-PROFILE the profile manager is [[game interface+0x%X]+0x%X] (the place read before, checked by its vftable; no search)", g_mgrO1, g_mgrO2);
+            return m;
+        }
     }
     if (void* ent = pointer_to(gi, g_vftEnt, 0x400, &g_entOff)) {
         void* mgr = nullptr;

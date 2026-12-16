@@ -30,7 +30,7 @@ public partial class GameBridge
         try
         {
             var body = new byte[5];
-            BitConverter.GetBytes(W225Switch.NativeBits(W225On)).CopyTo(body, 0);
+            BitConverter.GetBytes(W225Switch.NativeBits(W225On) | W233Switch.Native225Bits(W233On)).CopyTo(body, 0);   // WO-233: w233_seat_host rides here
             body[4] = Wo218Role();
             await _combat.Wo163Async(Protocol.Wo225OpConfig, body);
         }

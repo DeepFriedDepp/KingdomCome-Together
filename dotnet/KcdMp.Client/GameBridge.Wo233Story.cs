@@ -42,7 +42,7 @@ public partial class GameBridge
         public long EndMs = -1;
         public string[] Npcs = [];   // the talk's NPCs (its head line), for a chosen line's reputation in the leader's game
     }
-    private long _w233RewardsCarried, _w233RewardsIn, _w233LinesCarried, _w233LinesIn, _w233LinesUnmapped;
+    private long _w233RewardsCarried, _w233RewardsIn, _w233LinesCarried, _w233LinesIn, _w233LinesUnmapped, _w233LedNeverStarted;
 
     // ---- w233_scene_seat: a partner's new seat waits while this game's own scene plays or positions ----------------------------------
     private readonly ConcurrentDictionary<byte, ActivityState> _w233SeatWaiting = new();
@@ -443,6 +443,16 @@ public partial class GameBridge
         if (W137Joiner && !_w233Held.IsEmpty)
             foreach (var h in _w233Held.Values) if (Volatile.Read(ref h.Told) == 0) _ = Wo233DecideHeldAsync(h);
         if (!W137Host) return;
+        // a led start that never came: the joiner's own copy was dropped for it, so it is said (bench p2-kj1..kj3: the Klara after-talk
+        // waited behind a scene that never positioned, and nothing said so)
+        (string Path, uint Closure, long AtMs)? gone = null;
+        lock (_w233Lock)
+            if (_w233LedPending is { } pp && Environment.TickCount64 - pp.AtMs > Wo233Rules.LedStartMs) { gone = pp; _w233LedPending = null; }
+        if (gone is { } g)
+        {
+            Interlocked.Increment(ref _w233LedNeverStarted);
+            Console.WriteLine(FormattableString.Invariant($"W233-LEAD {g.Path} (closure {g.Closure:X8}) never started in the host's world within {Wo233Rules.LedStartMs / 1000} s of its gate -- the joiner's own copy was dropped for it; this game's scenes: {(_w151Scenes.IsEmpty ? "none" : string.Join(", ", _w151Scenes.Keys))}"));
+        }
         W233Led? l;
         lock (_w233Lock) l = _w233Led;
         if (l is null) return;
@@ -510,5 +520,5 @@ public partial class GameBridge
         $"led_skips={Interlocked.Read(ref _w233LedSkips)} skips_ignored={Interlocked.Read(ref _w233SkipsIgnored)} skips_sent={Interlocked.Read(ref _w233SkipsSent)} " +
         $"led_changes={Interlocked.Read(ref _w233LedChanges)} brings_sent={Interlocked.Read(ref _w233BringsSent)} brings_in={Interlocked.Read(ref _w233BringsIn)} " +
         $"brought={Interlocked.Read(ref _w233Brought)} bring_refused={Interlocked.Read(ref _w233BringRefused)} " +
-        $"rewards_carried={Interlocked.Read(ref _w233RewardsCarried)} rewards_in={Interlocked.Read(ref _w233RewardsIn)} lines_carried={Interlocked.Read(ref _w233LinesCarried)} lines_in={Interlocked.Read(ref _w233LinesIn)} lines_unmapped={Interlocked.Read(ref _w233LinesUnmapped)} seats_waited={Interlocked.Read(ref _w233SeatsWaited)} seats_taken_after={Interlocked.Read(ref _w233SeatsTaken)} " + Wo233MemoryStats();
+        $"rewards_carried={Interlocked.Read(ref _w233RewardsCarried)} rewards_in={Interlocked.Read(ref _w233RewardsIn)} lines_carried={Interlocked.Read(ref _w233LinesCarried)} lines_in={Interlocked.Read(ref _w233LinesIn)} lines_unmapped={Interlocked.Read(ref _w233LinesUnmapped)} led_never_started={Interlocked.Read(ref _w233LedNeverStarted)} seats_waited={Interlocked.Read(ref _w233SeatsWaited)} seats_taken_after={Interlocked.Read(ref _w233SeatsTaken)} " + Wo233MemoryStats();
 }

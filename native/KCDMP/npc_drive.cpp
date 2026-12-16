@@ -1940,6 +1940,12 @@ int bound_bodies(BoundBody* out, int max) {
         auto st = g_streams.find(key);
         b.streamAgeS = st != g_streams.end() && st->second.lastAcceptedAt > 0 ? now - st->second.lastAcceptedAt : -1.0;
         b.held = p.holdUntil > now;
+        b.haveHost = false;
+        if (st != g_streams.end() && st->second.n > 0) {
+            const RingSample& r = st->second.ring[st->second.n - 1];
+            b.hostPos[0] = r.x; b.hostPos[1] = r.y; b.hostPos[2] = r.z;
+            b.haveHost = true;
+        }
     }
     return n;
 }

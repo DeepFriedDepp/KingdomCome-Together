@@ -46,7 +46,13 @@ constexpr uint32_t kBitVictimCa = 1u << 22;    // PR11 (unnumbered): a partner's
 constexpr uint32_t kBitDuel = 1u << 23;        // Phase 3, PR11 30-37 and 39: the local duel (the host's world setting)
 constexpr uint32_t kBitCarryOut = 1u << 24;    // Phase 2: a copy carries out the host's sit / lie order, its own decisions blocked
 constexpr uint32_t kBitsAll = (1u << 25) - 1;
-constexpr uint32_t kBitsDefault = kBitsAll & ~kBitDuel;
+// WO-233 (w233_seat_host; WO-228's word is full, so it rides here): a copy whose host NPC's own newest sample is at its seat is given the
+// seat order although the copy itself stands far off it (carry_out.cpp stream_away_m) -- the agent sets it from mp_w233_seat_host
+constexpr uint32_t kBitW233SeatHost = 1u << 25;
+// WO-233 (w233_talk_tail): a copy whose conversation here ended keeps its own schedule refused for talkhold::kTailS more (talk_hold.cpp):
+// WO-170 leaves a copy running until its dialogue's scene ends, and Klara's own schedule moved her copy 36 m in that time (bench p2-kj4)
+constexpr uint32_t kBitW233TalkTail = 1u << 26;
+constexpr uint32_t kBitsDefault = (kBitsAll & ~kBitDuel) | kBitW233SeatHost | kBitW233TalkTail;
 
 uint8_t role();            // 0 none, 1 the host, 2 a joiner in the host's world
 bool on(uint32_t bit);     // the agent's word, less the bench twin's

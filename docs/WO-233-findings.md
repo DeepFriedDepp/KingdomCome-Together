@@ -108,8 +108,8 @@ the console to answer and types a dropped line again. A unit test holds the comm
 
 The maintainer's rule of 2026-12-15: a story conversation is played by the host's world whoever starts it; the starter decides, his
 answers are final, the other follows, and the host's world never takes the decision from him. `mp_w233_story_host` carries it, with
-`mp_w233_story_reward`, `mp_w233_story_memory`, `mp_w233_profile_fast`, `mp_w233_host_ff` and `mp_w233_scene_seat` for what the bench
-found on the way.
+`mp_w233_story_reward`, `mp_w233_story_memory`, `mp_w233_profile_fast`, `mp_w233_host_ff`, `mp_w233_scene_seat`, `mp_w233_talk_tail`
+and `mp_w233_seat_host` for what the bench found on the way.
 
 ### 3.1 What a joiner's step does now [code]
 
@@ -163,14 +163,33 @@ found on the way.
 - **A trespass was judged in the host-led report** (`p2-rh2`, 01:04:23) [bench]: the listen placement put the joiner into Bergov's
   room, the trespass edge came during the placement call, and the placement's exemption was written only after the call. Fixed: the
   exemption is written before and after every scene placement.
-- **Klara's after-talk never started** (`p2-kj1`, `p2-kj2`, both times) [bench]. The scene before it (a skipped hour) ends with the
+- **Klara's after-talk never started** (`p2-kj1`, `p2-kj2`, `p2-kj3`: three of three) [bench]. The scene before it (a skipped hour) ends with the
   player sat on a ground spot. The joiner's game sat the joiner's Henry there first, its seat went to the host's world, and the host's
   world sat the joiner's figure on the same spot just before its own scene's content ended (`WO141-APPLY kcd2mp_1 … sitting
-  obj=0864CD03D75DADFA owns=1`: 0.1 s before in `p2-kj1`, 0.5 s before in `p2-kj2`). The host's scene then had to put the host's Henry — its own player — on that spot,
+  obj=0864CD03D75DADFA owns=1`: 0.1, 0.5 and 0.65 s before in `p2-kj1`..`kj3`). The host's scene then had to put the host's Henry — its own player — on that spot,
   never finished its positioning ("not released 90 s after its content"), and the conversation queued behind it ("Player dialogues
   which are not launched from queue are not played during interactive scene") never started for either player. The joiner's game
   positioned in 0.1 s. Fixed by `mp_w233_scene_seat`: a partner's new seat waits while this game's own scene plays or positions, and is
   taken when it is positioned or released. `mp_w233_host_ff` is the host's watch on its own NPCs' end fast-forward: it logs one that
   runs past 5 s and cancels nothing (the host's NPCs are the real ones; a cancel would leave them short of their places).
+- **Klara stood 36 m from her place at her after-talk's first line on the joiner's screen** (`p2-kj4`, the first run where that talk
+  started) [bench]. Both games' own per-frame records: the host's Klara sat at 03:12:46.9; the joiner's copy, 0.14 s after the
+  joiner's talk with her ended (03:12:46.8), was moved by her own schedule (her "wait for the player" routine ran a herb-picking action:
+  `Execution of action PickingHerbsNPC_Out has failed` on that request) to 24.6 m at 47.3 and 36.2 m at 48.1. The talk hold had refused
+  that same request 0.15 s before the end; WO-170 leaves a copy awake until its dialogue's scene ends, and nothing refused it in that
+  window. Then the seat rule gave her no order for 8.3 s ("the copy stands over 3.5 m from that object: its host NPC is not at the seat
+  yet" — read from the copy's place, not the host NPC's), and she was in place from 03:13:00, 7.4 s after the first line. Two fixes:
+  `mp_w233_talk_tail` keeps a copy's own schedule refused for 10 s after its conversation on the joiner's game ends (the rule of the
+  copies: its own decisions blocked), and `mp_w233_seat_host` gives the seat order when the host NPC's own newest place is at the seat,
+  wherever the copy stands (its step brings the copy first).
+- **The join still froze both games for 6–9 s** (`p2-rr1`, `p2-kj4`, `p2-rr2`) [bench]: `mp_w233_profile_fast`'s route needs the
+  profile manager's place, and only the slow search set it. The place every bench search found (32 of 32) is now tried first, checked by
+  the manager's own type, before any search.
+- **The choices' memory never reached the joiner's game** (`p2-rr1`: the host's read of the report's five choices faulted five times)
+  [bench, binary]. The game's own by-name finder of a dialogue's sequences takes a reference to the name (its predicate reads the
+  characters through the argument: the Modding Tools DialogModule and the retail WHGame alike); the mod passed the characters. So the
+  joiner's own talk with Ptacek after a report the host's world played offered only its first line, and Necessary Evil did not move on
+  (the same thing the 0.67.0 field saw the other way round). Fixed: the finder is given the address of the name; the leader's line
+  route, which uses the same finder, too.
 - **A harness fault, not the mod's**: in `p2-rj6` the bench voted 40 s late on the first decision (its position read of the joiner
   waited behind the joiner's queue), so the host's world answered after 30 s, as item 3 says it may. That decision is not counted.

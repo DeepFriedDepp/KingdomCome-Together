@@ -35,9 +35,19 @@ public static class W233Switch
     /// p2-kj1/kj2: the Klara scene the joiner's step started in the host's world held its positioning 90 s; the root was w233_scene_seat's).
     /// w233_scene_seat -- a partner's new seat waits while this game's own scene plays or positions, and is taken at the scene's release
     /// (bench p2-kj1/kj2: the host's world sat the joiner's figure on the ground spot where the Klara scene ends, 0.5 s before its own
-    /// content ended; the scene never placed the host's Henry there, and the conversation queued behind it never started).</summary>
+    /// content ended; the scene never placed the host's Henry there, and the conversation queued behind it never started).
+    /// w233_seat_host -- a copy whose host NPC sits is given the seat order when the host NPC's own newest sample is at the seat, wherever
+    /// the copy stands (bench p2-kj4: Klara's copy stood 36 m off, the rule read "the copy is far, so its host NPC is not there yet" and
+    /// gave no order for 8.3 s -- the copy far from her place at the after-talk's first line). Rides in WO-225's native word.
+    /// w233_talk_tail -- a copy whose conversation on the joiner's game ended keeps its own schedule refused for 10 s more (WO-170 leaves it
+    /// awake while its dialogue's scene ends; bench p2-kj4: 0.14 s after Klara's talk ended her own schedule's herb picking moved her copy
+    /// 36 m, and she stood there at the after-talk's first line). Rides in WO-225's native word.
+    /// w233_pose_smooth -- a listener's game eases each of the starter's pose rows in over the time the last row took (0.1-0.5 s; a cut of over
+    /// 1.5 m or 90 degrees at once): the rows come at 4 Hz, and a twin the starter's dialogue turned was drawn in 0.3-0.6 rad steps (the 0.67.0
+    /// field's torture talk, 20:32:16-17). The script's own (no DLL bit).</summary>
     public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host",
-        "w233_story_reward", "w233_story_memory", "w233_profile_fast", "w233_host_ff", "w233_scene_seat"];
+        "w233_story_reward", "w233_story_memory", "w233_profile_fast", "w233_host_ff", "w233_scene_seat", "w233_seat_host", "w233_pose_smooth",
+        "w233_talk_tail"];
 
     public static readonly HashSet<string> DefaultOff = [];
 
@@ -57,6 +67,15 @@ public static class W233Switch
     public const uint NativeProfileFast = 1u << 31;
     /// <summary>wo228.h kBitW233HostFF.</summary>
     public const uint NativeHostFF = 1u << 11;
+
+    /// <summary>wo225.h kBitW233SeatHost: WO-228's word is full, so this one rides in WO-225's.</summary>
+    public const uint Native225SeatHost = 1u << 25;
+    /// <summary>wo225.h kBitW233TalkTail.</summary>
+    public const uint Native225TalkTail = 1u << 26;
+
+    /// <summary>The bits of WO-225's native word that are WO-233's (the agent ORs them into that word).</summary>
+    public static uint Native225Bits(Func<string, bool> on) =>
+        (on("w233_seat_host") ? Native225SeatHost : 0) | (on("w233_talk_tail") ? Native225TalkTail : 0);
 
     /// <summary>The DLL's bits: they ride in WO-228's native word.</summary>
     public static uint NativeBits(Func<string, bool> on) =>

@@ -25,6 +25,9 @@ namespace kcdmp::talkhold {
 constexpr uint8_t kOpTalk = 194;
 constexpr uint8_t kHeld = 1, kReleased = 2, kNotHeld = 3, kOff = 4;
 constexpr double kLapseS = 45.0;   // the agent renews every 15 s while the conversation runs
+// WO-233 (w233_talk_tail, WO-225 word bit 26): after its conversation's end a copy's own schedule stays refused this long -- WO-170 leaves a
+// copy whose dialogue's scene still runs awake until the scene ends (10 s at most), and the game pauses it again then
+constexpr double kTailS = 10.0;
 
 // WO-228 (mp_w228_talk_keep): two more lanes read the word. Brain: wo216's census does not freeze the copy again (the script's
 // 120 s for a woken copy come some frames after the wake; a census sample in between froze it under the talk's ask). Order:

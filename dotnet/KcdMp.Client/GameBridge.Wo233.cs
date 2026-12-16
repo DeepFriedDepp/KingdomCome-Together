@@ -47,6 +47,7 @@ public partial class GameBridge
                 _w233On[arg[..eq]] = arg[(eq + 1)..] == "on";
                 Console.WriteLine($"MP-W233 cfg {arg}");
                 _ = Wo228PushNativeAsync();   // the DLL's bits ride in WO-228's word
+                _ = Wo225PushNativeAsync();   // ... and w233_seat_host in WO-225's (WO-228's is full)
                 _ = Wo233TellModAsync();
                 return;
             }
