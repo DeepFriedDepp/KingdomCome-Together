@@ -33,6 +33,9 @@ public static class W233Switch
     /// w233_host_ff -- the host watches its own NPCs' end fast-forward (a scene's skipped hour, a sleep): 5 s into an episode and every 15 s
     /// after, how long it has run and how many NPCs it still counts. A watch: it cancels nothing, the host's NPCs are the real ones (bench
     /// p2-kj1/kj2: the Klara scene the joiner's step started in the host's world held its positioning 90 s; the root was w233_scene_seat's).
+    /// w233_twin_anim -- the joiner listening to a host's conversation: each speaker's copy plays the conversation animation the host's
+    /// dialogue twin of him plays (the DLL reads the twin's whole-body fragment into the pose row; WO-143's one-shot); let go at the end.
+    /// Agent only (no native bit). The 0.67.0 field: the torture conversation's copies stood in their idle the whole time.
     /// w233_scene_seat -- a partner's new seat waits while this game's own scene plays or positions, and is taken at the scene's release
     /// (bench p2-kj1/kj2: the host's world sat the joiner's figure on the ground spot where the Klara scene ends, 0.5 s before its own
     /// content ended; the scene never placed the host's Henry there, and the conversation queued behind it never started).
@@ -54,7 +57,8 @@ public static class W233Switch
     /// field's torture talk, 20:32:16-17). The script's own (no DLL bit).</summary>
     public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host",
         "w233_story_reward", "w233_story_memory", "w233_profile_fast", "w233_host_ff", "w233_scene_seat",
-        "w233_duel_quiet", "w233_duel_lock", "w233_duel_ease", "w233_duel_ledger", "w233_seat_host", "w233_pose_smooth", "w233_talk_tail"];
+        "w233_duel_quiet", "w233_duel_lock", "w233_duel_ease", "w233_duel_ledger", "w233_seat_host", "w233_pose_smooth", "w233_talk_tail",
+        "w233_twin_anim"];
 
     public static readonly HashSet<string> DefaultOff = [];
 

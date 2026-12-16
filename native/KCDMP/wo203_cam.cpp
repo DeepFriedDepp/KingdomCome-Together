@@ -51,6 +51,7 @@
 #include "wo208.h"
 #include "wo208_rules.h"
 #include "wo228.h"
+#include "wo187.h"
 #include "wo163.h"
 #include "engine.h"
 #include "anchors.h"
@@ -813,7 +814,7 @@ SRWLOCK g_bysLock = SRWLOCK_INIT;
 char g_bysText[1600] = {};
 uint32_t g_bysSeq = 0;
 int g_bysCount = 0;
-char g_poseText[480] = {};   // WO-228 (mp_w228_cam_pose): the twins' places and headings, by the same walk, under the same lock
+char g_poseText[800] = {};   // WO-228 (mp_w228_cam_pose): the twins' places and headings, by the same walk, under the same lock (WO-233: + the fragment)
 uint32_t g_poseSeq = 0;
 int g_poseCount = 0;
 int64_t g_bysLastMs = 0;
@@ -823,6 +824,8 @@ struct BysWalk {
     char inv[48][wo203cam::kHideNameMax + 1];
     char tw[8][wo203cam::kHideNameMax + 12];
     float twPose[8][4];
+    uint32_t twEid[8];                             // WO-233 Phase 4 D: the twin's entity, for its whole-body fragment read after the walk
+    char twFrag[8][wo203cam::kFragMax + 1];
     int nInv = 0, nTw = 0;
     float cx = 0, cy = 0;   // the camera, for the bystanders' own radius
 };
@@ -835,6 +838,8 @@ void bys_visit(void* e, const char* name, float x, float y, float, bool isHorse,
             float* p = w->twPose[w->nTw];
             p[0] = p[1] = p[2] = p[3] = std::numeric_limits<float>::quiet_NaN();
             npcscan::read_entity(e, &p[0], &p[1], &p[2], &p[3]);   // a guarded read of the twin's own place and heading
+            w->twEid[w->nTw] = engine::entity_id(e);
+            w->twFrag[w->nTw][0] = 0;
             std::strcpy(w->tw[w->nTw++], name);
         }
         return;
@@ -859,6 +864,22 @@ void bys_tick() {
     uint32_t walked = 0;
     uint8_t refuse = 0;
     if (!npcscan::for_each_in_radius(&a, 1, kTwinRadius, &bys_visit, &w, &walked, &refuse)) return;
+    // WO-233 Phase 4 D (mp_w233_twin_anim): what each twin's whole body plays, read after the walk is over (no engine read inside the
+    // walk's own callback): the body's action controller, read-only (WO-190's reader, the anim trace's own read of twins), and the
+    // fragment's name in the body's own table. This thread (the main thread, from this area's tick); at most eight twins, four times a
+    // second, only while a partner listens (the agent's ask). A twin with no fragment read keeps the five-field row.
+    const char* frags[8];
+    for (int i = 0; i < w.nTw; ++i) {
+        frags[i] = w.twFrag[i];
+        if (!w.twEid[i]) continue;
+        wo187::ScopeInfo sc[12];
+        const int ns = wo187::read_all_scopes(w.twEid[i], sc, 12);
+        for (int k = 0; k < ns && k < 12; ++k)
+            if (sc[k].ok && !sc[k].empty && std::strcmp(sc[k].name, "FullBody") == 0) {
+                if (!wo187::fragment_name(w.twEid[i], sc[k].frag, w.twFrag[i], sizeof w.twFrag[i]) || !wo203cam::frag_ok(w.twFrag[i])) w.twFrag[i][0] = 0;
+                break;
+            }
+    }
     const char* inv[48];
     const char* tw[8];
     for (int i = 0; i < w.nInv; ++i) inv[i] = w.inv[i];
@@ -866,7 +887,7 @@ void bys_tick() {
     char text[sizeof g_bysText];
     const int n = wo203cam::bystanders(inv, w.nInv, tw, w.nTw, text, sizeof text);
     char poses[sizeof g_poseText];
-    const int np = wo203cam::twin_poses(tw, w.twPose, w.nTw, poses, sizeof poses);
+    const int np = wo203cam::twin_poses(tw, w.twPose, w.nTw, poses, sizeof poses, frags);
     c_bysWalks.fetch_add(1, std::memory_order_relaxed);
     bool changed = false, posesChanged = false;
     AcquireSRWLockExclusive(&g_bysLock);
