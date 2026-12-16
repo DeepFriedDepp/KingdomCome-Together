@@ -26,7 +26,7 @@ public partial class GameBridge
     private void Wo233OnConnect(CancellationToken ct) => _ = Wo233TellModAsync();
 
     private string Wo233StatsLine() =>
-        $"MP-W233-STATS {string.Join(' ', W233Switch.Names.Select(n => $"{n}={(W233On(n) ? "on" : "off")}"))} | clock_node_opens={Interlocked.Read(ref _w233NodeOpens)} | {Wo233HideStats()} | {Wo233StoryStats()}";
+        $"MP-W233-STATS {string.Join(' ', W233Switch.Names.Select(n => $"{n}={(W233On(n) ? "on" : "off")}"))} | clock_node_opens={Interlocked.Read(ref _w233NodeOpens)} | {Wo233HideStats()} | {Wo233StoryStats()}{Wo233DuelStats()}";
 
     /// <summary>The 4 Hz session tick: the switches to the script every 60 s, the stats every 30 s.</summary>
     private void Wo233Tick(long n)

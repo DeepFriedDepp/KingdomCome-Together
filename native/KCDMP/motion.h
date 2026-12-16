@@ -167,6 +167,9 @@ bool test_fight(uint32_t eid);
 // against his skirmish opponent, so his blows go through the game's own hit --
 // the proof of "the host is a real target" without any input.
 bool player_automation(bool on);
+// WO-233 (w233_duel_lock, main thread): the player's combat mode started the engine's own way (TryStartCombatMode, then the guard-request
+// flag, as a copy's combat start does) -- no automation. False = no combat actor or the call faulted.
+bool player_combat_start();
 size_t npc_engaged_count();
 
 // WO-132 (host, main thread): one NPC's combat state, read from its combat model.

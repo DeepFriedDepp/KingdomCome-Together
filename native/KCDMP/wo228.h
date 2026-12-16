@@ -65,7 +65,10 @@ constexpr uint32_t kBitW232DuelHalf = 1u << 26;    // the winner's clinch strike
 constexpr uint32_t kBitW232DiceNpc = 1u << 27;     // the host's dice order: a talking copy's table requests go through (talk_hold.cpp, op 233)
 // WO-233's switch rides here too (bit 30; the agent's W233Switch.NativeBits; its twin is KCDMP_TEST_W233_OFF).
 constexpr uint32_t kBitW233StoryHost = 1u << 30;   // a story conversation a joiner's step starts is played by the host's world; his copy never starts (wo200.cpp gate, w231_tick)
-constexpr uint32_t kBitsDefault = kBitW233StoryHost | kBitsAll | kBitW230SceneBoth | kBitW230StepThread | kBitW231StoryTalk | kBitW231EntryCounts | kBitW231StepOnce |
+constexpr uint32_t kBitW233DuelLock = 1u << 12;    // the duel's lock watch reads the game's own combat state and says when the lock went and came back (wo226_duel.cpp op 7)
+constexpr uint32_t kBitW233DuelEase = 1u << 13;    // a duel's end: the figure's own model read 3 s after it (wo226_duel.cpp op 7, bits 0)
+constexpr uint32_t kBitW233DuelLedger = 1u << 14;  // the swing ledger calls a swing at the duel's figure a duel blow (the defender judges it), never "not hostile here"
+constexpr uint32_t kBitsDefault = kBitW233StoryHost | kBitW233DuelLock | kBitW233DuelEase | kBitW233DuelLedger | kBitsAll | kBitW230SceneBoth | kBitW230StepThread | kBitW231StoryTalk | kBitW231EntryCounts | kBitW231StepOnce |
                                   kBitW231DiceOwn | kBitW232NullTarget | kBitW232DuelFast | kBitW232DuelReach | kBitW232DuelWeapon | kBitW232DuelClinchGap | kBitW232DuelHalf | kBitW232DiceNpc | kBitW232DuelCue;
 
 uint8_t role();

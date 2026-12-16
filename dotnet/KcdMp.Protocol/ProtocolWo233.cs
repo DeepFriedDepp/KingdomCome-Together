@@ -19,8 +19,16 @@ public static class W233Switch
     /// w233_story_host -- a story conversation the joiner's step starts (the forced or fader dialogue its replay reaches in the host's world)
     /// is played by the host's world, with the joiner brought beside the host first; the joiner's own copy never starts, and the joiner
     /// decides it: his answer is the one the host's game takes (the host's own confirm and skip are held while he decides; after 30 s
-    /// without his answer the host may answer).</summary>
-    public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host"];
+    /// without his answer the host may answer).
+    /// w233_duel_quiet -- a duel ends "apart" only when the partner's figure stays more than 30 m away for 5 s, and a duel nobody fights
+    /// any more ends with its own reason ("nobody is fighting"), warned 10 s before (the 0.67.0 field: 66 s of a dead duel, then "apart").
+    /// w233_duel_lock -- the duel's lock watch reads the game's combat state (combat mode, the player's opponent), not only its own record,
+    /// and logs when the lock went and when it came back (W233-LOCK).
+    /// w233_duel_ease -- at a duel's end the picker's yes for the figure is withdrawn at once, and 3 s later both the player's and the
+    /// figure's combat state are read (W233-EASE).
+    /// w233_duel_ledger -- a swing at the duel's figure is a duel blow in the swing ledger (its defender judges it), never "not hostile here".</summary>
+    public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host", "w233_duel_quiet", "w233_duel_lock",
+                                             "w233_duel_ease", "w233_duel_ledger"];
 
     public static readonly HashSet<string> DefaultOff = [];
 
@@ -35,8 +43,12 @@ public static class W233Switch
     /// <summary>wo228.h kBitW233StoryHost.</summary>
     public const uint NativeStoryHost = 1u << 30;
 
+    /// <summary>wo228.h kBitW233DuelLock / kBitW233DuelEase / kBitW233DuelLedger.</summary>
+    public const uint NativeDuelLock = 1u << 12, NativeDuelEase = 1u << 13, NativeDuelLedger = 1u << 14;
+
     /// <summary>The DLL's bits: they ride in WO-228's native word.</summary>
-    public static uint NativeBits(Func<string, bool> on) => on("w233_story_host") ? NativeStoryHost : 0;
+    public static uint NativeBits(Func<string, bool> on) => (on("w233_story_host") ? NativeStoryHost : 0) | (on("w233_duel_lock") ? NativeDuelLock : 0) |
+                                                         (on("w233_duel_ease") ? NativeDuelEase : 0) | (on("w233_duel_ledger") ? NativeDuelLedger : 0);
 
     /// <summary>The op-252 sub-ops (wo228.h): the leader's answer (kSubW233Dlg) and the joiner's held copy (kSubW233Hosted).</summary>
     public const byte Wo228SubDlg = 8, Wo228SubHosted = 9;

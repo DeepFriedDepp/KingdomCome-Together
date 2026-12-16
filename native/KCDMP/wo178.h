@@ -64,6 +64,8 @@ void offer_local(uint32_t eid);
 // kOfferTtlS). The local player's opponent picker then takes the figure the game's own way (lock-on, the opponent held, combat mode
 // kept) -- no skirmish is made. Answered whatever mp_joiner_lock / mp_host_lock_answer say: the duel has its own switch.
 void offer_duel(uint32_t eid);
+// WO-233 (w233_duel_ease): the duel is over -- the picker's yes for that figure goes at once (not after the offer's 3.5 s). Any thread.
+bool withdraw_duel(uint32_t eid);
 // WO-209 (main thread): the game's own last answer to the local player's picker for a listed copy, before this hook's override:
 // 1 hostile, 0 not hostile, -1 not listed or not asked yet.
 int game_hostile(uint32_t eid);
