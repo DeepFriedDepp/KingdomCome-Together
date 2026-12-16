@@ -39082,6 +39082,7 @@ do
         w233_story_memory = "the story: the answers chosen in a story conversation the host's world plays are remembered by the joiner's game too (later talks offer what follows from them)",
         w233_pose_smooth = "conversations you listen to: a speaker the other player's dialogue turns or moves is shown turning smoothly, not in steps four times a second (the torture talk's jitter)",
         w233_talk_tail = "people: a copy's own schedule stays blocked for 10 s after its conversation with you ends (Klara's copy walked off 36 m right after her talk)",
+        w233_join_first = "conversations you listen to: when the story moves the host away, you are placed beside him and listening before its first line (no stale placement puts you back where he stood before the fade)",
         w233_seat_host = "people: a copy whose host NPC sits down is sent to that seat as soon as the host's NPC is on it, even from far off (Klara stood 36 m away at the start of her talk)",
     }
     function KCD2MP_W233On(name)

@@ -139,8 +139,8 @@ public static class Wo228Rules
     /// What goes out (the joiner) and what is applied (the host) is "nothing".</summary>
     public static ActivityState SeatInStretch(bool keepOn, bool otherCharacter, ActivityState a) =>
         keepOn && otherCharacter && (ActivityState.ObjectStance(a.Stance) || a.Unstance != ActivityState.NoUnstance) ? ActivityState.None : a;
-    public static bool ListenPlaces(bool storyMoved, bool placedAlready, long sinceOfferMs, float distM) =>
-        storyMoved && !placedAlready && sinceOfferMs >= ListenPlaceAfterMs && distM > ListenRangeM - 5f;
+    public static bool ListenPlaces(bool storyMoved, bool placedAlready, long sinceOfferMs, float distM, bool atOnce = false) =>
+        storyMoved && !placedAlready && distM > ListenRangeM - 5f && (sinceOfferMs >= ListenPlaceAfterMs || atOnce && distM > ListenRangeM);
     public const float ListenRangeM = 30f;
     public const long BoardTtlMs = 30 * 60_000;
     /// <summary>A player placed by a scene is not judged for trespass this long.</summary>

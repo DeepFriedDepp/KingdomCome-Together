@@ -168,6 +168,29 @@ public class W233StoryHostTests
         Assert.Equal(0u, W225Switch.NativeBits(_ => true) & W233Switch.Native225Bits(_ => true));
     }
 
+    [Fact]
+    public void The_join_first_switch_is_the_agents_own()
+    {
+        // bench p2-rr1 (a stale WO-231 placement put the leader back 141 m off) and p2-rh1 (placed 2.2 s after the offer): w233_join_first
+        Assert.Contains("w233_join_first", W233Switch.Names);
+        Assert.True(W233Switch.Default("w233_join_first"));
+        Assert.Equal(0u, W233Switch.NativeBits(n => n == "w233_join_first"));
+        Assert.Equal(0u, W233Switch.Native225Bits(n => n == "w233_join_first"));
+        Assert.True(W233Switch.TwinOff("w233_join_first", "w233_join_first"));
+    }
+
+    [Fact]
+    public void A_listener_the_story_moved_far_from_is_placed_at_the_offer()
+    {
+        // bench p2-rh1: the host's Fader moved him 145 m, his story conversation started 2 ms later; this player stood 151 m off
+        Assert.True(Wo228Rules.ListenPlaces(true, false, 0, 151f, atOnce: true));     // w233_join_first: at the offer
+        Assert.False(Wo228Rules.ListenPlaces(true, false, 0, 151f));                  // the old rule: the script's first try has its second
+        Assert.False(Wo228Rules.ListenPlaces(true, false, 400, 27f, atOnce: true));   // within the script's 30 m: its own try may succeed
+        Assert.True(Wo228Rules.ListenPlaces(true, false, 1000, 27f, atOnce: true));   // ... and after its second the old rule places him
+        Assert.False(Wo228Rules.ListenPlaces(false, false, 0, 577f, atOnce: true));   // an everyday talk of the host far away: he stays
+        Assert.False(Wo228Rules.ListenPlaces(true, true, 0, 577f, atOnce: true));     // once per conversation
+    }
+
     [Theory]
     [InlineData("Barbora.trosecko.nebakovPruzkum.storyProgressReward")]
     [InlineData("Barbora.trosecko.nebakovPruzkum.zpatky_na_troskach.bergov__report_z_nebakovske_mise_a_start_m08.malePodezdreni")]

@@ -166,6 +166,7 @@ public partial class GameBridge
     private long _w233LedTalks, _w233LedPicks, _w233LedHostHeld, _w233LedHostMays, _w233LedSkips, _w233SkipsIgnored, _w233SkipsSent;
     private long _w233BringsSent, _w233BringsIn, _w233Brought, _w233BringRefused;
     private int _w233Bringing;
+    private long _w233BringStartMs, _w233ListenAtOnce;
 
     private bool W233StoryOn => W233On("w233_story_host");
 
@@ -260,6 +261,12 @@ public partial class GameBridge
         if (!W137Joiner) return;
         Interlocked.Increment(ref _w233BringsIn);
         if (!W233StoryOn) { Console.WriteLine("W233-BRING the host's world plays the conversation this joiner leads -- mp_w233_story_host is off here: not brought"); return; }
+        if (W233On("w233_join_first"))
+        {
+            // the host's word carries his place after the fade; WO-231's wait for the same conversation named his place before it
+            Volatile.Write(ref _w233BringStartMs, Environment.TickCount64);
+            if (_w231BringTo is not null) { _w231BringTo = null; Console.WriteLine("W233-BRING the partner's WO-231 wait is superseded: this bring places beside the host"); }
+        }
         _ = Task.Run(async () =>
         {
             if (Interlocked.CompareExchange(ref _w233Bringing, 1, 0) != 0) return;
@@ -519,6 +526,6 @@ public partial class GameBridge
         $"led_picks={Interlocked.Read(ref _w233LedPicks)} led_host_held={Interlocked.Read(ref _w233LedHostHeld)} led_host_may={Interlocked.Read(ref _w233LedHostMays)} " +
         $"led_skips={Interlocked.Read(ref _w233LedSkips)} skips_ignored={Interlocked.Read(ref _w233SkipsIgnored)} skips_sent={Interlocked.Read(ref _w233SkipsSent)} " +
         $"led_changes={Interlocked.Read(ref _w233LedChanges)} brings_sent={Interlocked.Read(ref _w233BringsSent)} brings_in={Interlocked.Read(ref _w233BringsIn)} " +
-        $"brought={Interlocked.Read(ref _w233Brought)} bring_refused={Interlocked.Read(ref _w233BringRefused)} " +
+        $"brought={Interlocked.Read(ref _w233Brought)} bring_refused={Interlocked.Read(ref _w233BringRefused)} listen_placed_at_once={Interlocked.Read(ref _w233ListenAtOnce)} " +
         $"rewards_carried={Interlocked.Read(ref _w233RewardsCarried)} rewards_in={Interlocked.Read(ref _w233RewardsIn)} lines_carried={Interlocked.Read(ref _w233LinesCarried)} lines_in={Interlocked.Read(ref _w233LinesIn)} lines_unmapped={Interlocked.Read(ref _w233LinesUnmapped)} led_never_started={Interlocked.Read(ref _w233LedNeverStarted)} seats_waited={Interlocked.Read(ref _w233SeatsWaited)} seats_taken_after={Interlocked.Read(ref _w233SeatsTaken)} " + Wo233MemoryStats();
 }

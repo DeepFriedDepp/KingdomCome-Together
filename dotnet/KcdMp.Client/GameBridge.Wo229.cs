@@ -70,9 +70,18 @@ public partial class GameBridge
 
     /// <summary>Phase 1: a placement beside (hx, hy, hz) at about <paramref name="dist"/> m where the player's body fits. dist &lt;= 0 (an
     /// exact spot: the leash's fallback onto a spot the host stood on) and the switch off take the old way unchanged.</summary>
-    private async Task<CombatPipe.JoinPlaceReport?> W229PlaceAsync(float hx, float hy, float hz, float dist, string why, bool lookAgain = true)
+    private async Task<CombatPipe.JoinPlaceReport?> W229PlaceAsync(float hx, float hy, float hz, float dist, string why, bool lookAgain = true,
+        Func<string?>? stale = null)
     {
-        if (!W229On("w229_place_free") || !(dist > 0)) return await _combat.JoinPlaceAsync(hx, hy, hz, dist);
+        // WO-233 (w233_join_first): the caller's placement may stop being wanted while the script looks for a spot (bench p2-rr1: a 3 s
+        // space test) -- asked before every write; null = not placed
+        bool Gone()
+        {
+            if (stale?.Invoke() is not { } no) return false;
+            Console.WriteLine($"W229-PLACE {why}: not placed -- {no}");
+            return true;
+        }
+        if (!W229On("w229_place_free") || !(dist > 0)) return Gone() ? null : await _combat.JoinPlaceAsync(hx, hy, hz, dist);
         Interlocked.Increment(ref _w229Places);
         var cands = Wo229Rules.Candidates(hx, hy, dist);
         string ans = await AskModAsync("KCD2MP_W229Pick", 3000, "\"" + Wo229Rules.CandidateArg(hz, cands) + "\"");
@@ -81,13 +90,14 @@ public partial class GameBridge
         {
             Interlocked.Increment(ref _w229OldWay);
             Console.WriteLine($"W229-PLACE {why}: the script did not answer the space test ('{ans}') -- placed the old way (ground only)");
-            return await _combat.JoinPlaceAsync(hx, hy, hz, dist);
+            return Gone() ? null : await _combat.JoinPlaceAsync(hx, hy, hz, dist);
         }
         Interlocked.Add(ref _w229SpotsRefused, refused.Count);
         if (refused.Count > 0)
             Console.WriteLine(FormattableString.Invariant($"W229-PLACE {why}: {refused.Count} of {cands.Count} spot(s) around ({hx:F1}, {hy:F1}, {hz:F1}) refused -- {string.Join("; ", refused.Take(12).Select(r => $"({cands[r.I].X:F1}, {cands[r.I].Y:F1}) {r.What}"))}{(refused.Count > 12 ? "; ..." : "")}"));
         foreach (int i in free)
         {
+            if (Gone()) return null;
             _w179OwnMoveMs = Environment.TickCount64;
             var pr = await _combat.JoinPlaceAsync(cands[i].X, cands[i].Y, hz, 0.05f);   // the DLL's ground snap of this spot
             if (pr is not { Ok: true }) continue;
@@ -108,7 +118,7 @@ public partial class GameBridge
         if (W137Joiner && hid != 0xFF && _ghostLastPos.TryGetValue(hid, out var hp) && Wo229Rules.HostSpotFree(hx, hy, hp.X, hp.Y))
         {
             string a2 = await AskModAsync("KCD2MP_W229Pick", 2000, "\"" + Wo229Rules.CandidateArg(hz, [(hx, hy)]) + "\"");
-            if (Wo229Rules.ParsePick(a2).Free.Count == 1)
+            if (Wo229Rules.ParsePick(a2).Free.Count == 1 && !Gone())
             {
                 _w179OwnMoveMs = Environment.TickCount64;
                 var pr = await _combat.JoinPlaceAsync(hx, hy, hz, 0.05f);
@@ -123,6 +133,7 @@ public partial class GameBridge
         }
         Interlocked.Increment(ref _w229OldWay);
         Console.WriteLine($"W229-PLACE {why}: no spot within {dist + Wo229Rules.RingSteps[^1]:F1} m fits the body -- the nearest walkable point (the old ground search)");
+        if (Gone()) return null;
         var last = await _combat.JoinPlaceAsync(hx, hy, hz, dist);
         if (lookAgain && last is { Ok: true }) _ = Wo229LookAgainAsync(why);
         return last;
