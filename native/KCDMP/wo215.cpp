@@ -15,6 +15,7 @@
 #include "npc_drive.h"
 #include "respawn_actions.h"
 #include "wo187.h"
+#include "motion.h"
 #include "wo208.h"
 #include "wo138.h"
 #include "wo216.h"
@@ -1226,6 +1227,15 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
         return wo163::kROk;
     }
     if (opc == kOpProbe) return probe_op(body + 1, len - 1, out, cap, outLen);
+    if (opc == kOpGhostLook) {   // WO-233 H16: [nameLen:1][name] -> [link:1] (255 = looked at lately, skipped); rides the "dormant" switch
+        if (len < 2 || cap < 1 || body[1] == 0 || len != static_cast<size_t>(body[1]) + 2) return wo163::kRBadRequest;
+        if (!wo215rules::ghost_look(on(kBitDormant))) { out[0] = 254; *outLen = 1; return wo163::kROk; }
+        char nm[80]{};
+        std::memcpy(nm, body + 2, (std::min)(static_cast<size_t>(body[1]), sizeof nm - 1));
+        out[0] = ghost_look_op(nm);
+        *outLen = 1;
+        return wo163::kROk;
+    }
     if (opc == kOpTune) {
         if ((len != 4 && len != 12 && len != 14) || cap < 13) return wo163::kRBadRequest;
         uint16_t cm = 0;
@@ -1333,7 +1343,7 @@ void install_reg() { resolve(); }
 void tick_reg() { tick(); }
 int status_reg(char* out, int n) { return status(out, n); }
 const bool kReg = wo203::reg_op(kOpConfig, &op) && wo203::reg_op(kOpStatus, &op) && wo203::reg_op(kOpProbe, &op) &&
-                  wo203::reg_op(kOpTune, &op) && wo203::reg_install("w215", &install_reg) && wo203::reg_tick("w215", &tick_reg) &&
+                  wo203::reg_op(kOpTune, &op) && wo203::reg_op(kOpGhostLook, &op) && wo203::reg_install("w215", &install_reg) && wo203::reg_tick("w215", &tick_reg) &&
                   wo203::reg_status("w215", &status_reg) && wo203::reg_op(wo216::kOpRouteRead, &route_op) && wo203::reg_op(wo216::kOpRouteIn, &route_op) &&
                   wo203::reg_op_off_main(wo216::kOpRouteRead, &route_op_off_main) && wo203::reg_op_off_main(wo216::kOpRouteIn, &route_op_off_main);
 
@@ -1353,6 +1363,41 @@ constexpr double kCensusEveryS = 0.5, kDormantAfterS = 2.0;
 
 std::unordered_map<uint32_t, std::string> g_ghosts;   // D.1 (joiner): copies whose combat actor the engine could not set up
 std::atomic<uint32_t> c_ghosts{0};
+
+// WO-233 H16: the measuring step -- which link of the combat-actor validate's chain is null on a ghost (main thread only; the op runs there)
+std::atomic<uint32_t> c_look[static_cast<int>(GhostLink::kCount)]{};
+std::atomic<uint32_t> c_lookAsked{0}, c_lookSkipped{0};
+std::unordered_map<std::string, double> g_lookAt;   // by name: when it was last looked at
+
+// The class behind an object's vptr (RTTI; logs only), "-" when unreadable. Raw, guarded reads.
+std::string rtti_of(const void* obj) {
+    void* vt = nullptr; void* col = nullptr;
+    if (!obj || !rd(obj, 0, &vt) || !vt || !rd(vt, static_cast<size_t>(-8), &col) || !col) return "-";
+    uint32_t sig = 0, tdRva = 0, selfRva = 0;
+    if (!rd(col, 0, &sig) || sig != 1 || !rd(col, 12, &tdRva) || !rd(col, 20, &selfRva)) return "-";
+    const char* base = static_cast<const char*>(col) - selfRva;
+    char nm[80]{};
+    for (int i = 0; i < 79; ++i) { char ch = 0; if (!rd(base + tdRva + 0x10, i, &ch) || !ch) break; nm[i] = ch; }
+    return nm[0] ? nm : "-";
+}
+// The three links of the validate's gate 1 for one C_Actor, raw reads, nothing called. ca = [actor+0x300] (the engine's own combat actor, null
+// after a failed init); the control body is read the same way.
+struct ChainView { void* actor = nullptr; void* ca = nullptr; void* p = nullptr; void* i = nullptr; void* q = nullptr; GhostLink link = GhostLink::NoBody; };
+constexpr size_t kActorModel = 0x2F0, kActorCombat = 0x300, kLink = 0x18;
+ChainView read_chain(void* actor) {
+    ChainView v;
+    v.actor = actor;
+    ChainRead rp, ri, rq;
+    if (actor) {
+        void* c = nullptr;
+        if (rd(actor, kActorCombat, &c)) v.ca = c;
+        rp.ok = rd(actor, kActorModel, &v.p); rp.nonNull = rp.ok && v.p;
+        if (rp.nonNull) { ri.ok = rd(v.p, kLink, &v.i); ri.nonNull = ri.ok && v.i; }
+        if (ri.nonNull) { rq.ok = rd(v.i, kLink, &v.q); rq.nonNull = rq.ok && v.q; }
+    }
+    v.link = classify_chain(true, actor != nullptr, rp, ri, rq);
+    return v;
+}
 
 } // namespace
 
@@ -1854,6 +1899,53 @@ void note_ghost(uint32_t eid, const char* name) {
 }
 bool ghost(uint32_t eid) { return g_ghosts.count(eid) != 0; }
 
+// WO-233 H16 (the joiner, main thread: a pipe op runs in the frame's task, pipe_server.cpp run_sync_bounded -> main_thread::post). The agent
+// reports a body whose combat actor the engine could not set up; this reads the validate's gate-1 chain raw and logs which link is null.
+// Nothing is called in the engine and nothing is changed. The control: the first other bound copy that has a combat actor.
+uint8_t ghost_look_op(const char* name) {
+    c_lookAsked.fetch_add(1, std::memory_order_relaxed);
+    if (!name || !*name) return static_cast<uint8_t>(GhostLink::kCount);
+    const double now = now_s();
+    auto it = g_lookAt.find(name);
+    if (it != g_lookAt.end() && now - it->second < kGhostLookEveryS) { c_lookSkipped.fetch_add(1, std::memory_order_relaxed); return 255; }
+    if (g_lookAt.size() > 2048) g_lookAt.clear();
+    g_lookAt[name] = now;
+    void* ent = npcdrive::entity_by_name(name);
+    const uint32_t eid = ent ? engine::entity_id(ent) : 0;
+    void* actor = eid ? motion::actor_of(eid) : nullptr;
+    ChainView v;
+    if (!ent) v.link = GhostLink::NoBody;
+    else v = read_chain(actor);
+    const uint32_t n = c_look[static_cast<int>(v.link)].fetch_add(1, std::memory_order_relaxed) + 1;
+    uint32_t total = 0;
+    for (auto& c : c_look) total += c.load(std::memory_order_relaxed);
+    if (look_line_due(total)) {
+        ChainView ctl;
+        uint32_t ctlEid = 0;
+        npcdrive::BoundBody bb[48];
+        const int nb = npcdrive::bound_bodies(bb, 48);
+        for (int k = 0; k < nb && !ctlEid; ++k) {
+            if (bb[k].eid == eid || g_ghosts.count(bb[k].eid)) continue;
+            ChainView c = read_chain(motion::actor_of(bb[k].eid));
+            if (c.actor && c.ca) { ctl = c; ctlEid = bb[k].eid; }
+        }
+        logf("WO215-GHOST-LOOK npc=%s eid=0x%X actor=%p combat_actor=%p | P=[actor+0x2F0]=%p %s | I=[P+0x18]=%p | Q=[I+0x18]=%p %s | null_link=%s | control eid=0x%X "
+             "combat_actor=%p P=%p %s I=%p Q=%p %s link=%s [n=%u of %u]",
+             name, eid, v.actor, v.ca, v.p, rtti_of(v.p).c_str(), v.i, v.q, rtti_of(v.q).c_str(), ghost_link_name(v.link),
+             ctlEid, ctl.ca, ctl.p, rtti_of(ctl.p).c_str(), ctl.i, ctl.q, rtti_of(ctl.q).c_str(), ctlEid ? ghost_link_name(ctl.link) : "none", n, total);
+    }
+    return static_cast<uint8_t>(v.link);
+}
+// The counters, for the status line: look=<asked>/<skipped> then each outcome that happened.
+static int look_status(char* out, size_t n) {
+    int k = std::snprintf(out, n, "ghost_look asked=%u skipped=%u", c_lookAsked.load(), c_lookSkipped.load());
+    for (int i = 0; i < static_cast<int>(GhostLink::kCount) && k > 0 && static_cast<size_t>(k) < n; ++i) {
+        const uint32_t c = c_look[i].load();
+        if (c) k += std::snprintf(out + k, n - static_cast<size_t>(k), " %s=%u", ghost_link_name(static_cast<GhostLink>(i)), c);
+    }
+    return k;
+}
+
 void streamed_cb(const char* name, uint32_t eid, bool notHuman, void* ctx) {
     auto* v = static_cast<std::vector<CapBody>*>(ctx);
     CapBody b; b.eid = eid; b.name = name ? name : ""; b.beast = notHuman;
@@ -1986,12 +2078,14 @@ int status(char* out, int n) {
     for (const auto& kv : g_routes) if (kv.second.active) ++active;
     uint32_t wc[6]{}, miss = 0;
     wo208::w215_counters(wc, &miss);
+    char lookTxt[200];
+    look_status(lookTxt, sizeof lookTxt);
     return std::snprintf(out, static_cast<size_t>(n),
                          "w215 bits=0x%X twin_off=0x%X configured=%d | A.0 request=%s (%s) queued=%u refused=%u cancels=%u faults=%u ai_hook=%d ai_ticks=%u drained=%u no_npc_ai=%u | A.1 routes=%zu active=%u "
                          "routed_frames=%u orders=%u faces=%u route_corrections=%u releases=%u stall_holds=%u routed_body_s=%u correct_m=%.2f per_frame=%d | writer_frames off=%u beast=%u "
                          "parented=%u air=%u fight=%u refused=%u no_npc=%u not_armed=%u correcting=%u figure=%u budget=%u not_human=%u no_physics=%u far=%u | A.2 gait orders walk=%u jog=%u run=%u "
                          "sprint=%u changes=%u meter windows=%u within15=%u p50_bin=%d p90_bin=%d (5%% bins) | D.1 census dormant_now=%u went_dormant=%u woke=%u "
-                         "skipped_sends=%u ghosts=%u | cancels_stale=%u | C activity_missing_now=%u refused_here=%u refused_rest=%u ladder_bases=%u stale_ours=%u "
+                         "skipped_sends=%u ghosts=%u | %s | cancels_stale=%u | C activity_missing_now=%u refused_here=%u refused_rest=%u ladder_bases=%u stale_ours=%u "
                          "dormant_host_parks=%u npc_state_paths=%u",
                          g_bits.load(), twin_off(), g_configured.load() ? 1 : 0, g_armed.load() ? "armed" : "unarmed", g_api.why, c_queued.load(),
                          c_refused.load(), c_cancels.load(), c_faults.load(), g_hooked.load() ? 1 : 0, c_aiTicks.load(), c_drained.load(), c_noNpcAi.load(),
@@ -2003,7 +2097,7 @@ int status(char* out, int n) {
                          w[static_cast<int>(WriterWhy::Figure)], w[static_cast<int>(WriterWhy::Budget)], w[static_cast<int>(WriterWhy::NotHuman)],
                          w[static_cast<int>(WriterWhy::NoPhysics)], w[static_cast<int>(WriterWhy::Far)], c_gaitOrders[0].load(), c_gaitOrders[1].load(), c_gaitOrders[2].load(),
                          c_gaitOrders[3].load(), c_gaitChanges.load(), c_meterN.load(), c_meterOk.load(), p50, p90, c_dormantNow.load(),
-                         c_wentDormant.load(), c_woke.load(), c_dormantSkips.load(), c_ghosts.load(), c_cancelStale.load(), miss, wc[1], wc[2], wc[0], wc[4], wc[3], wc[5]);
+                         c_wentDormant.load(), c_woke.load(), c_dormantSkips.load(), c_ghosts.load(), lookTxt, c_cancelStale.load(), miss, wc[1], wc[2], wc[0], wc[4], wc[3], wc[5]);
 }
 
 } // namespace kcdmp::wo215

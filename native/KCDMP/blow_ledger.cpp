@@ -27,6 +27,8 @@
 #include "wo173_rules.h"
 #include "wo203.h"
 #include "wo222.h"
+#include "wo226.h"
+#include "wo228.h"
 
 namespace kcdmp::blow_ledger {
 namespace {
@@ -71,7 +73,8 @@ const char* cls_name(int c) {
 }
 const char* verdict_name(uint8_t v) {
     switch (v) { case 1: return "hit"; case 2: return "blocked"; case 3: return "pb"; case 4: return "broken";
-                 case kGatedSent: return "sent-to-host"; case kGatedNoType: return "no-attack-type"; case kGatedRepeat: return "repeat-of-swing"; default: return "-"; }
+                 case kGatedSent: return "sent-to-host"; case kGatedNoType: return "no-attack-type"; case kGatedRepeat: return "repeat-of-swing";
+                 case kDuelBlow: return "duel-blow"; default: return "-"; }
 }
 
 // The body's situation when the blow landed (A.0's rows): its own blocked / mid-attack / after a block / in a hit reaction / low
@@ -128,12 +131,12 @@ void finish_swing(const Swing& s) {
     const uint32_t k = c_swings;
     if (s.touched) {
         ++c_touched;
-        c_reason[s.verdict == kGatedRepeat ? "touched-repeat" : s.verdict == kGatedNoType ? "touched-no-attack-type" : "touched"]++;
+        c_reason[s.verdict == kDuelBlow ? "duel-blow" : s.verdict == kGatedRepeat ? "touched-repeat" : s.verdict == kGatedNoType ? "touched-no-attack-type" : "touched"]++;
         const bool copy = npcdrive::is_bound_eid(s.touched);
         const char* n = nullptr;
         if (void* e = engine::entity_by_id(s.touched)) n = engine::entity_name(e);
         logf("W222-SWING by=%s n=%u touched=%s npc=%s engaged=%d verdict=%s reason=%s", wo222::role() == 1 ? "host" : "joiner", k, copy ? "copy" : "body", n ? n : "?",
-             wo132::engaged(s.touched) ? 1 : 0, verdict_name(s.verdict), s.verdict == kGatedNoType ? "touched-no-attack-type" : s.verdict == kGatedRepeat ? "touched-repeat" : "touched");
+             wo132::engaged(s.touched) ? 1 : 0, verdict_name(s.verdict), s.verdict == kDuelBlow ? "duel-blow" : s.verdict == kGatedNoType ? "touched-no-attack-type" : s.verdict == kGatedRepeat ? "touched-repeat" : "touched");
         return;
     }
     ++c_untouched;
@@ -181,7 +184,10 @@ void finish_swing(const Swing& s) {
     const bool eng = wo132::engaged(ce);
     motion::NpcCombat c{};
     const bool cm = motion::read_npc_combat(ce, &c) && c.combat;
-    const char* why = dead ? "dead" : bestD > kReachM ? "out-of-reach" : !eng ? "not-hostile-here" : bb[best].held ? "held" : "in-reach-no-touch";
+    // WO-233 (w233_duel_ledger): the duel partner's figure is the player's enemy for as long as the duel runs (the engine's contact decides, the
+    // defender judges): a swing at it that touched nothing is a miss in reach, never "not hostile here" (engaged is an NPC's word)
+    const bool duelFig = wo228::on(wo228::kBitW233DuelLedger) && wo226::duel_figure_eid(ce);
+    const char* why = dead ? "dead" : bestD > kReachM ? "out-of-reach" : duelFig ? "duel-figure-no-touch" : !eng ? "not-hostile-here" : bb[best].held ? "held" : "in-reach-no-touch";
     c_reason[why]++;
     logf("W222-SWING by=%s n=%u touched=none front=%s@%.1fm/%.0fdeg engaged=%d combat=%d held=%d speed=%.1f my_opponent=%s reason=%s", wo222::role() == 1 ? "host" : "joiner", k,
          n ? n : "?", bestD, bestDeg, eng ? 1 : 0, cm ? 1 : 0, bb[best].held ? 1 : 0, bb[best].speedMps, opp, why);
@@ -278,6 +284,14 @@ void on_player_hit() {
     std::lock_guard<std::mutex> lk(g_mu);
     // before the blade's own moment (a swing strikes 0.5-0.6 s after its action starts): later, the swing had its chance
     for (auto& s : g_swings) if (!s.touched && s.hitAt < 0 && t - s.t0 < kStrikeByS && t >= s.t0) s.hitAt = t;
+}
+
+void on_duel_blow(uint32_t veid) {
+    if (!veid) return;
+    const double t = now_s();
+    std::lock_guard<std::mutex> lk(g_mu);
+    for (auto it = g_swings.rbegin(); it != g_swings.rend(); ++it)
+        if (t - it->t0 < kSwingWindowS) { if (!it->touched) { it->touched = veid; it->verdict = kDuelBlow; } break; }
 }
 
 void on_player_blow(uint32_t veid, uint8_t verdict) {

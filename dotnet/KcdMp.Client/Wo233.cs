@@ -240,6 +240,18 @@ public static class Wo233Rules
     /// he is not listening.</summary>
     public static bool HostMay(long optionsAgoMs, bool leaderListens, long talkAgoMs) =>
         (optionsAgoMs >= 0 && optionsAgoMs >= KcdMp.Wire.W233Switch.HostMayMs) || (!leaderListens && talkAgoMs >= LeaderAbsentMs);
+
+    // ---------------------------------------------------------------- w233_duel_lock (Phase 3 item 2)
+    /// <summary>The game's own lines that end this player's lock (WO-232's bench logs): "Player: Combat player controller requested end of
+    /// combat due no weapon or no enemy." and "... Unlocking from opponent due to obstacles". The kind names are the bench scene's
+    /// (tools/rig/scen233.py KINDS). Null: not one of them, or not the player's controller.</summary>
+    public static string? DuelBreakKind(string? line)
+    {
+        if (string.IsNullOrEmpty(line)) return null;
+        if (line.Contains("no weapon or no enemy", StringComparison.OrdinalIgnoreCase) && line.Contains("Player", StringComparison.Ordinal)) return "no-weapon-no-enemy";
+        if (line.Contains("Unlocking from opponent due to obstacles", StringComparison.OrdinalIgnoreCase)) return "obstacles";
+        return null;
+    }
 }
 
 /// <summary>WO-233 Phase 4 B (mp_w233_story_memory): the game's memory of a conversation's choices ("this answer was used"), kept by each

@@ -719,6 +719,7 @@ public partial class GameBridge
         if (key != Interlocked.Exchange(ref _w228PoseLast, key) && Interlocked.Increment(ref _w228PoseIn) <= 10)
             Console.WriteLine($"W228-POSE listening to {src}:{cid}: {rows.Length} speaker(s) as the starter's dialogue shows them: {Wo228Rules.PoseRowsText(rows)}");
         _ = ExecLuaAsync(Wo228Rules.PoseLua(src, cid, rows));
+        Wo233TwinFrame(rows);   // WO-233 Phase 4 D (mp_w233_twin_anim): the speakers' copies play what their twins play
     }
 
     private async Task Wo228SceneTickAsync()
@@ -1094,6 +1095,7 @@ public partial class GameBridge
     /// <summary>What a listener got of the partner's conversation, once at its end (WO207-VOICE names only the first three lines).</summary>
     private void Wo228ListenOver(W203Listen l, string why)
     {
+        Wo233TwinOver(why);   // WO-233 Phase 4 D: every copy played for this conversation is let go
         // the conversation's end or this player's own leave ends the retries; a fault or a scene of his own does not
         if (_w228AutoOffers.TryGetValue(l.Starter, out var ao) && ao.Cid == l.Cid)
         {

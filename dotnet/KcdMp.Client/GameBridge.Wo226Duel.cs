@@ -289,32 +289,45 @@ public partial class GameBridge
         // the people around the duel (the host's game runs their minds): they do not mind a drawn weapon while it runs
         bool calm = W137Host && W226On("w226_pduel_calm");
         int turn = 0;
+        long calmAt = 0;
+        Wo233DuelLockBegin();
         try
         {
             while (true)
             {
                 lock (_w226dLock) { if (_w226dPhase != W226DuelPhase.Running || _w226dId != id) break; }
-                if (calm && turn++ % 10 == 0)   // every 5 s: the walk costs the host's frame 7-10 ms (c65)
+                if (calm && Environment.TickCount64 - calmAt >= 5000)   // every 5 s: the walk costs the host's frame 7-10 ms (c65)
                 {
+                    calmAt = Environment.TickCount64; turn++;
                     var c = await _combat.Wo163Async(Protocol.Wo226OpDuel, [Protocol.Wo226DuelCalm, 1]);
                     string cs = c is { Ok: true } cr ? Encoding.ASCII.GetString(cr.Payload) : "watchers: no answer from the DLL";
                     if (turn == 1 || cs.Contains("refused", StringComparison.Ordinal) || !cs.Contains(" set=0 ", StringComparison.Ordinal)) Wo226DuelLog($"watchers id={id} {cs}");
                 }
+                // WO-233 (w233_duel_lock): in a menu, a load or the pause the player's own lock is left alone (the DLL would start his combat
+                // mode again behind the menu): the figure is still offered to his picker, read only
+                bool away = W233On("w233_duel_lock") && (_localAutoPaused || _localManualPaused || _where is GameWhere.Menu or GameWhere.Loading);
+                body[1] = away ? (byte)(bits & ~1) : bits;
                 var r = await _combat.Wo163Async(Protocol.Wo226OpDuel, body);
                 string s = r is { Ok: true } rr ? Encoding.ASCII.GetString(rr.Payload) : "no answer from the DLL";
                 if (s != last) { last = s; Wo226DuelLog($"opponent id={id} {s}"); }
-                await Task.Delay(500);
+                // WO-233 (w233_duel_lock): when the lock went and when it came back; every 0.1 s while it is away, else every 0.5 s (a break the
+                // game logs wakes the loop at once)
+                await Wo233DuelLockWaitAsync(Wo233DuelLockSeen(partner, s));
             }
+            Wo233DuelLockEnd(id);
             // a clinch with his figure still held here when the duel is over is ended (the DLL: both bodies back to the plain guard)
             if (_ghostEntityIds.TryGetValue(partner.ToString(CultureInfo.InvariantCulture), out uint fe) && fe != 0)
             {
                 var ce = await _combat.Wo163Async(Protocol.Wo224OpClinchEnd, Wo224Pair(0, fe));
                 if (ce is { Ok: true, Payload.Length: >= 1 } cx && cx.Payload[0] > 0) Wo226DuelLog($"clinch id={id} still held at the duel's end: ended here (bodies={cx.Payload[0]})");
             }
+            bool ease = W233On("w233_duel_ease");
+            if (ease) await Wo233DuelEaseAsync(id, name, "at the end");
             await Task.Delay(3000);
             body[1] = 0;
             var e = await _combat.Wo163Async(Protocol.Wo226OpDuel, body);
             Wo226DuelLog($"opponent id={id} 3 s after the end: {(e is { Ok: true } er ? Encoding.ASCII.GetString(er.Payload) : "no answer from the DLL")}");
+            if (ease) await Wo233DuelEaseAsync(id, name, "3 s after the end");
         }
         catch (Exception ex) { Wo226DuelLog($"opponent id={id} failed: {ex.GetType().Name}: {ex.Message}"); }
     }

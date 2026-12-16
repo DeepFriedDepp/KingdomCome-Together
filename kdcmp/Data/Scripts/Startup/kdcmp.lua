@@ -39098,9 +39098,14 @@ do
         w233_clock_node = "the story: a conversation the story starts by itself counts as your conversation (its scene is not ended in the middle of it)",
         w233_mark_odd = "marks: mark_odd <what you saw> keeps your words as the mark's note, as mark <what you saw> does",
         w233_hide_calm = "conversations you listen to: the people out of the speaker's picture change at most once a second (no flicker)",
+        w233_duel_quiet = "duels: a duel ends 'apart' only after 5 s out of range, and a duel nobody fights any more (no blow, no combat for 30 s) ends with that said, 10 s after a warning",
+        w233_duel_lock = "duels: when the game drops your lock on your partner while your weapon is drawn, the mod puts you back in combat and locked on him within a second",
+        w233_duel_ease = "duels: when a duel ends, your game stops counting your partner as your duel enemy at once, and checks both of you 3 s later",
+        w233_duel_ledger = "duels: (log) a swing at your partner in a duel is a duel blow in the swing count, never 'not hostile here'",
         w233_story_host = "the story: a story conversation the joiner's step starts is played by the host's world with both of you there, and the joiner answers it (the host may answer after 30 s); its money and rewards are the joiner's",
         w233_host_ff = "scenes: the host logs its NPCs' end fast-forward (a skipped hour, a sleep) when it runs past 5 s -- how long, how many; a watch, it cancels nothing",
         w233_scene_seat = "scenes: a partner's new seat waits while this game's own scene plays, so the scene can put this player's Henry on its own spot (the Klara scene stopped at its end)",
+        w233_twin_anim = "listening to the host's conversation: the people in it move as they do in the host's picture (the conversation's own gestures), not standing idle",
         w233_profile_fast = "the quest world layers the host's world turns on and off reach the joiner's game without freezing it (and the join reads the host's at once)",
         w233_story_reward = "the story: the experience, reputation, money and items of a conversation the joiner leads in the host's world (its chosen lines' speech experience and reputation too) are given in the joiner's game; codex entries go to both",
         w233_story_memory = "the story: the answers chosen in a story conversation the host's world plays are remembered by the joiner's game too (later talks offer what follows from them)",
@@ -39110,6 +39115,7 @@ do
         w233_join_live = "conversations you listen to: a line still being spoken when you join the conversation is voiced on your game, not only shown as a subtitle",
         w233_scan_jump = "people: when the host is moved far at once (a fade, a fast travel), the people around him are shown on your game at once, not up to 2 s later (Bergov stood 10 m off his place at the report's first line)",
         w233_seat_host = "people: a copy whose host NPC sits down is sent to that seat as soon as the host's NPC is on it, even from far off (Klara stood 36 m away at the start of her talk)",
+        w233_obj_either = "the story: an objective you finish yourself (the herbs for Klara) counts for the host too: your game asks the host's world, which finishes it if it still stands where yours began",
     }
     function KCD2MP_W233On(name)
         local v = W233.on[tostring(name)]
@@ -40197,6 +40203,7 @@ do
         d_prompt_hide()
         D.phase, D.id, D.partner, D.waiting = "running", tonumber(id) or 0, tonumber(partner) or -1, nil
         D.runAt, D.checkAt, D.dangerSince, D.lastStop, D.loggedState = os.clock(), 0, nil, nil, nil
+        D.apartSince, D.lastActiveAt, D.quietWarned = nil, D.runAt, false   -- WO-233 (w233_duel_quiet)
         D.stats.runs = D.stats.runs + 1
         d_lock(true)
         mp_log(string.format("W226-PDUEL run id=%.0f partner=%d", D.id, D.partner))
@@ -40214,6 +40221,7 @@ do
         if outcome == "won" then d_note(reason == "yield" and "Your partner yields. You won the duel." or "You won the duel.")
         elseif outcome == "lost" then d_note(reason == "yield" and "You yielded the duel." or "You lost the duel.")
         elseif reason == "apart" then d_note("The duel is off: you are too far apart.")
+        elseif reason == "quiet" then d_note("The duel is off: nobody is fighting.")
         elseif reason == "fight" then d_note("The duel is off: a real fight began.")
         elseif reason == "link" then d_note("The duel is off: the connection to your partner was lost.")
         elseif reason == "off" then d_note("The duel is off: the host turned duels off.")
@@ -40281,7 +40289,41 @@ do
         if mounted then return d_stop("mounted") end
         if W226.duelDangerStops ~= false and D.dangerSince and (now - D.dangerSince) >= 1.0 then return d_stop("fight") end
         local f = d_figure(D.partner, LEAVE_RANGE + 40)
+        if KCD2MP_W233On and KCD2MP_W233On("w233_duel_quiet") then
+            -- WO-233: "apart" only when the partner stays out of range for 5 s in a row (a jump, a figure late to stream is not apart);
+            -- a figure not found within 70 m for 5 s is apart too (it never fired beyond 70 m before)
+            if (not f) or f.d > LEAVE_RANGE then
+                D.apartSince = D.apartSince or now
+                if (now - D.apartSince) >= 5 then
+                    mp_log(string.format("W233-DUEL apart id=%.0f: the partner's figure %s for 5 s", D.id, f and string.format("%.1f m away", f.d) or "not within 70 m"))
+                    return d_stop("apart")
+                end
+            else D.apartSince = nil end
+            -- WO-233: nobody is fighting -- this player out of combat and no blow either way (the agent: KCD2MP_W233DuelBlow) for 30 s,
+            -- said 10 s before, so a player who sheathed to talk can draw and carry on
+            local cm = false
+            pcall(function() cm = player.soul:IsInCombatMode() == true end)
+            if cm or danger then D.lastActiveAt, D.quietWarned = now, false end
+            local idle = now - (D.lastActiveAt or D.runAt)
+            if idle >= 30 then
+                mp_log(string.format("W233-DUEL quiet id=%.0f: no blow and no combat for %.0f s", D.id, idle))
+                return d_stop("quiet")
+            end
+            if idle >= 20 and not D.quietWarned then
+                D.quietWarned = true
+                mp_log(string.format("W233-DUEL quiet warning id=%.0f: no blow and no combat for %.0f s", D.id, idle))
+                d_note("The duel ends in 10 s: nobody is fighting. Draw and fight to carry on.")
+            end
+            return
+        end
         if f and f.d > LEAVE_RANGE then return d_stop("apart") end
+    end
+
+    -- WO-233 (w233_duel_quiet): the agent -- a duel blow went out or came in; the duel is being fought.
+    function KCD2MP_W233DuelBlow()
+        if D.phase ~= "running" then return false end
+        D.lastActiveAt, D.quietWarned = os.clock(), false
+        return true
     end
 
     -- A load: nothing of a duel outlives it (the agent ends it without writing over the save's own health).

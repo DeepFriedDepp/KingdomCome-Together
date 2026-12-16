@@ -40,6 +40,9 @@ bool add_status(const char* area, StatusFn fn);   // static-init time
 // Phase 3 (any thread): is this combat actor the duel partner's figure? True only while a duel runs and the agent's lock (op 251 cmd 7,
 // bit 3) named it in the last 3 s. The clinch gates (wo178.cpp) ask: the local player's own grab of that figure is the engine's.
 bool duel_figure_ca(const void* ca);
+// WO-233 (any thread): is eid the duel partner's figure? True while a duel runs and the agent's lock (op 251 cmd 7) named it in the last 4 s
+// (the swing ledger asks: a swing at it is a duel blow, w233_duel_ledger).
+bool duel_figure_eid(uint32_t eid);
 // One clinch between the two players, the same roles on both screens: the HOST's game says when the two grab each other (its player the
 // master); the joiner's game is told and starts the same clinch with the host's figure the master. After each a short pause, or two
 // fighters at arm's length would do nothing but grab (their bodies are not pushed apart: each stands where his own player stands).

@@ -302,7 +302,19 @@ inline int bystanders(const char* const* invisible, int nInv, const char* const*
 // 8.5 m from its body. A listener's game has no twin: it shows the body. The list "name,x,y,z,yaw;..." (the name without the twin's
 // prefix; "Dude" is the starter's own player) lets the listener draw the body's picture where the twin stands.
 constexpr int kPoseMax = 4;
-inline int twin_poses(const char* const* twins, const float (*pose)[4], int nTw, char* out, int cap) {
+// WO-233 Phase 4 D (mp_w233_twin_anim): what the twin's whole body plays -- the game's own fragment name, "ADLG_Listen" and the like --
+// rides as a sixth field when it is read: letters, digits and the underscore, 1..47 of them, or nothing.
+constexpr int kFragMax = 47;
+inline bool frag_ok(const char* s) {
+    if (!s || !*s) return false;
+    int n = 0;
+    for (; s[n]; ++n) {
+        const char c = s[n];
+        if (n >= kFragMax || !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
+    }
+    return true;
+}
+inline int twin_poses(const char* const* twins, const float (*pose)[4], int nTw, char* out, int cap, const char* const* frags = nullptr) {
     int n = 0, k = 0;
     if (cap > 0) out[0] = 0;
     for (int i = 0; i < nTw && n < kPoseMax; ++i) {
@@ -313,9 +325,10 @@ inline int twin_poses(const char* const* twins, const float (*pose)[4], int nTw,
         bool finite = true;
         for (int j = 0; j < 4; ++j) finite = finite && pose[i][j] == pose[i][j] && pose[i][j] > -1e7f && pose[i][j] < 1e7f;
         if (!finite) continue;
-        char row[kHideNameMax + 64];
-        const int len = std::snprintf(row, sizeof row, "%s%s,%.2f,%.2f,%.2f,%.3f", n ? ";" : "", s, double(pose[i][0]), double(pose[i][1]),
-                                      double(pose[i][2]), double(pose[i][3]));
+        char row[kHideNameMax + 64 + kFragMax + 2];
+        const char* fr = frags && frag_ok(frags[i]) ? frags[i] : nullptr;
+        const int len = std::snprintf(row, sizeof row, "%s%s,%.2f,%.2f,%.2f,%.3f%s%s", n ? ";" : "", s, double(pose[i][0]), double(pose[i][1]),
+                                      double(pose[i][2]), double(pose[i][3]), fr ? "," : "", fr ? fr : "");
         if (len <= 0 || len >= int(sizeof row) || k + len + 1 > cap) break;
         std::memcpy(out + k, row, size_t(len));
         k += len;

@@ -35,6 +35,10 @@ void on_player_hit();
 void on_player_blow(uint32_t veid, uint8_t verdict);
 // the joiner's touches on copies go through WO-210's gate (judged on the host): its verdict codes for on_player_blow
 constexpr uint8_t kGatedSent = 9, kGatedNoType = 10, kGatedRepeat = 11;
+// WO-233 (w233_duel_ledger): the local player's blow on the duel partner's figure. The engine judged the contact; the defender's game judges
+// the blow (WO-226), so the ledger calls it a duel blow, never a miss. Any thread (the hit processor); no engine call.
+constexpr uint8_t kDuelBlow = 12;
+void on_duel_blow(uint32_t veid);
 // main thread (wo173.cpp): a joiner's blow was applied on the host. verdict as above (0 = the engine did not judge it); react = wo173's
 // React code; heldS = how long it waited for the figure's strike window (-1 not held).
 void on_figure_blow(uint32_t veid, uint8_t verdict, uint8_t react, int32_t kind, double heldS, int8_t type, int8_t zone, float strength,

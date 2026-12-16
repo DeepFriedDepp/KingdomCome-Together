@@ -2083,6 +2083,18 @@ bool player_automation(bool on) {
     return call_auto(A.fnAuto, g_autoCmd, ca, false);
 }
 
+bool player_combat_start() {
+    if (!g_combat) return false;
+    void* actor = player_actor();
+    void* ca = actor ? combat_actor_of(actor, true) : nullptr;
+    if (!ca) return false;
+    uint64_t r = 0;
+    if (!call_trystart(A.fnTryStart, ca, &r)) return false;
+    void* model = nullptr;
+    if (rd(ca, kCaModel, &model) && model) call_setflag(A.fnSetFlag, static_cast<char*>(model) + kModelFlags, kGuardRequestScope, 1);
+    return true;
+}
+
 bool player_block(bool on) {
     void* pca = g_playerCa.load();
     if (!g_combat || !pca || !A.fnSetBlock) return false;

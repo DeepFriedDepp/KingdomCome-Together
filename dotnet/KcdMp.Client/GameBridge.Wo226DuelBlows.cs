@@ -47,6 +47,7 @@ public partial class GameBridge
     private bool Wo226DuelOwnBlow(byte victim, float stamina, float health, byte flags, byte material)
     {
         int n = Interlocked.Increment(ref _w226dBlowsOut);
+        Wo233DuelFought();
         _w226dPending[n] = (Environment.TickCount64, health, stamina);
         Wo226DuelLog(FormattableString.Invariant($"blow n={n} dir=out claim={health:F1}/{stamina:F1} unarmed={((flags & PlayerHitV8.FlagUnarmed) != 0 ? 1 : 0)} missile={((flags & PlayerHitV8.FlagMissile) != 0 ? 1 : 0)} -- sent, the partner's game judges it"));
         return false;
@@ -70,6 +71,7 @@ public partial class GameBridge
     {
         uint id = _w226dId;
         int n = Interlocked.Increment(ref _w226dBlowsIn);
+        Wo233DuelFought();
         _ = Task.Run(async () =>
         {
             try { await Wo226DuelJudgeAsync(attacker, hit, id, n, ct); }

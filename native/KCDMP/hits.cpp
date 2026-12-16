@@ -317,6 +317,8 @@ void* hit_common(bool missile, HitFn orig, void* self, void* out, const uint8_t*
         // every frame for kWatchS, every drop is put back at once, and the
         // total is what friendly fire forwards. Other attackers: untouched.
         const bool byPlayer = aw != 0 && aw == g_playerWuid.load(std::memory_order_relaxed);
+        // WO-233 (w233_duel_ledger): the player's blow on his duel partner's figure is a duel blow in the swing ledger (no engine call here)
+        if (byPlayer && kcdmp::wo228::on(kcdmp::wo228::kBitW233DuelLedger) && kcdmp::respawn::duel_running()) kcdmp::blow_ledger::on_duel_blow(veid);
         // WO-132: an NPC's hit is watched the same way, so the owner gets the
         // hit's own damage -- never a bleed tick or any other drop between hits.
         const bool byNpc = !byPlayer && aeid != 0 && g_npcWatch.load(std::memory_order_relaxed);

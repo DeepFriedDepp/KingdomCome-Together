@@ -278,4 +278,47 @@ inline bool ghost_fight(bool on, bool playerInCombat, int opponents, int ghostOp
     return on && playerInCombat && opponents > 0 && ghostOpponents == opponents && sinceS >= kGhostFightS;
 }
 
+// ---- WO-233 H16: why does a copy's combat actor fail? (the measuring step; no behaviour) ------------------------------------------------
+// The engine's own validate of a new combat actor (CombatModule+0x69A10, via C_Actor::InitCombatActor) first wants a chain from the body
+// to be non-null: P = [actor+0x2F0], I = [P+0x18], Q = [I+0x18] (then two virtual getters on Q, which this step never calls). The DLL reads
+// the three links raw when the agent reports a ghost, and says which one is null. The reads' answers go in; the first break comes out.
+enum class GhostLink : uint8_t {
+    Whole = 0,        // P, I and Q are all non-null: the failure is later than the chain's three links (the two getters, or a later gate)
+    NoBody,           // no entity of that name here (left the world since the engine's line)
+    NoActor,          // the entity has no C_Actor
+    PNull,            // [actor+0x2F0] is null
+    PUnreadable,      // that read faulted
+    INull,            // [P+0x18] is null
+    IUnreadable,
+    QNull,            // [I+0x18] is null
+    QUnreadable,
+    kCount
+};
+inline const char* ghost_link_name(GhostLink l) {
+    static const char* const k[static_cast<int>(GhostLink::kCount)] = {"whole", "no_body", "no_actor", "p_null", "p_unreadable",
+                                                                       "i_null", "i_unreadable", "q_null", "q_unreadable"};
+    const int i = static_cast<int>(l);
+    return i >= 0 && i < static_cast<int>(GhostLink::kCount) ? k[i] : "?";
+}
+// One read of the chain: ok = the read answered; the value is meaningful only then.
+struct ChainRead { bool ok = false; bool nonNull = false; };
+// haveBody / haveActor: the entity and its C_Actor were found. The first link that is missing, null or unreadable wins.
+inline GhostLink classify_chain(bool haveBody, bool haveActor, const ChainRead& p, const ChainRead& i, const ChainRead& q) {
+    if (!haveBody) return GhostLink::NoBody;
+    if (!haveActor) return GhostLink::NoActor;
+    if (!p.ok) return GhostLink::PUnreadable;
+    if (!p.nonNull) return GhostLink::PNull;
+    if (!i.ok) return GhostLink::IUnreadable;
+    if (!i.nonNull) return GhostLink::INull;
+    if (!q.ok) return GhostLink::QUnreadable;
+    if (!q.nonNull) return GhostLink::QNull;
+    return GhostLink::Whole;
+}
+// Which lines are written in full (the counters always count): the first 40, then every 25th.
+inline bool look_line_due(uint32_t n) { return n <= 40 || n % 25 == 0; }
+// A body is looked at again no sooner than this (the agent tells a ghost every 5 s; the engine repeats its line many times a second).
+constexpr double kGhostLookEveryS = 20.0;
+// The measuring line rides the ghost marking's own switch ("dormant", D.1: the mod's Lua marks a ghost only while it is on).
+inline bool ghost_look(bool dormantOn) { return dormantOn; }   // the agent sends the op on the joiner only
+
 } // namespace kcdmp::wo215rules

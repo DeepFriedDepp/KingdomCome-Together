@@ -14,6 +14,8 @@ public static partial class Protocol
 {
     /// <summary>The DLL's ops (native/KCDMP/wo215.h): 150 Config [bits:4] -> [bits:4], 151 Status -> text, 152 Probe, 153 Tune.</summary>
     public const byte Wo215OpConfig = 150, Wo215OpStatus = 151, Wo215OpProbe = 152, Wo215OpTune = 153;
+    /// <summary>WO-233 H16 (the joiner): 154 GhostLook [nameLen:1][name] -> [link:1] -- the DLL reads why this copy's combat actor failed and logs one line (rides the "dormant" switch).</summary>
+    public const byte Wo215OpGhostLook = 154;
     /// <summary>D.1: the owner's watchdog asks (op 140) kind 3 -- the host NPC's whole body empty past 2 s: dormant on the host, the copy parked.</summary>
     public const byte Wo215AskDormant = 3;
 }

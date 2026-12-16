@@ -33,9 +33,19 @@ public static class W233Switch
     /// w233_host_ff -- the host watches its own NPCs' end fast-forward (a scene's skipped hour, a sleep): 5 s into an episode and every 15 s
     /// after, how long it has run and how many NPCs it still counts. A watch: it cancels nothing, the host's NPCs are the real ones (bench
     /// p2-kj1/kj2: the Klara scene the joiner's step started in the host's world held its positioning 90 s; the root was w233_scene_seat's).
+    /// w233_twin_anim -- the joiner listening to a host's conversation: each speaker's copy plays the conversation animation the host's
+    /// dialogue twin of him plays (the DLL reads the twin's whole-body fragment into the pose row; WO-143's one-shot); let go at the end.
+    /// Agent only (no native bit). The 0.67.0 field: the torture conversation's copies stood in their idle the whole time.
     /// w233_scene_seat -- a partner's new seat waits while this game's own scene plays or positions, and is taken at the scene's release
     /// (bench p2-kj1/kj2: the host's world sat the joiner's figure on the ground spot where the Klara scene ends, 0.5 s before its own
     /// content ended; the scene never placed the host's Henry there, and the conversation queued behind it never started).
+    /// w233_duel_quiet -- a duel ends "apart" only when the partner's figure stays more than 30 m away for 5 s, and a duel nobody fights
+    /// any more ends with its own reason ("nobody is fighting"), warned 10 s before (the 0.67.0 field: 66 s of a dead duel, then "apart").
+    /// w233_duel_lock -- the duel's lock watch reads the game's combat state (combat mode, the player's opponent), not only its own record,
+    /// and logs when the lock went and when it came back (W233-LOCK).
+    /// w233_duel_ease -- at a duel's end the picker's yes for the figure is withdrawn at once, and 3 s later both the player's and the
+    /// figure's combat state are read (W233-EASE).
+    /// w233_duel_ledger -- a swing at the duel's figure is a duel blow in the swing ledger (its defender judges it), never "not hostile here".
     /// w233_seat_host -- a copy whose host NPC sits is given the seat order when the host NPC's own newest sample is at the seat, wherever
     /// the copy stands (bench p2-kj4: Klara's copy stood 36 m off, the rule read "the copy is far, so its host NPC is not there yet" and
     /// gave no order for 8.3 s -- the copy far from her place at the after-talk's first line). Rides in WO-225's native word.
@@ -45,6 +55,9 @@ public static class W233Switch
     /// w233_pose_smooth -- a listener's game eases each of the starter's pose rows in over the time the last row took (0.1-0.5 s; a cut of over
     /// 1.5 m or 90 degrees at once): the rows come at 4 Hz, and a twin the starter's dialogue turned was drawn in 0.3-0.6 rad steps (the 0.67.0
     /// field's torture talk, 20:32:16-17). The script's own (no DLL bit).
+    /// w233_obj_either -- an objective finished by either player counts for both: a journal objective the joiner's own world completes (an engine
+    /// item trigger over his inventory: the herb objectives) is asked of the host, which pulses the same completion while its State still has
+    /// the joiner's old value (Phase 4 A).
     /// w233_join_first -- the listener is beside the host and listening before a story conversation's first line: (a) a WO-231 placement
     /// whose wait was ended (the host's "go") or overtaken by the led conversation's own bring while its spot was looked for is not made
     /// (bench p2-rr1: a 3 s space test finished after both and put the leader back 141 m off, at the host's place before the fade; the
@@ -58,8 +71,9 @@ public static class W233Switch
     /// so his game's late-line rule voices it; before, it went as an "earlier" line, shown and never voiced (bench p2-rr1, p2-rh1, p2-rmt:
     /// the join came 0.4-0.5 s after the first line began, 52 of 53 voiced). The agent's own (no DLL bit).</summary>
     public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host",
-        "w233_story_reward", "w233_story_memory", "w233_profile_fast", "w233_host_ff", "w233_scene_seat", "w233_seat_host", "w233_pose_smooth",
-        "w233_talk_tail", "w233_join_first", "w233_scan_jump", "w233_join_live"];
+        "w233_story_reward", "w233_story_memory", "w233_profile_fast", "w233_host_ff", "w233_scene_seat",
+        "w233_duel_quiet", "w233_duel_lock", "w233_duel_ease", "w233_duel_ledger", "w233_seat_host", "w233_pose_smooth", "w233_talk_tail",
+        "w233_twin_anim", "w233_obj_either", "w233_join_first", "w233_scan_jump", "w233_join_live"];
 
     public static readonly HashSet<string> DefaultOff = [];
 
@@ -80,6 +94,9 @@ public static class W233Switch
     /// <summary>wo228.h kBitW233HostFF.</summary>
     public const uint NativeHostFF = 1u << 11;
 
+    /// <summary>wo228.h kBitW233DuelLock / kBitW233DuelEase / kBitW233DuelLedger.</summary>
+    public const uint NativeDuelLock = 1u << 12, NativeDuelEase = 1u << 13, NativeDuelLedger = 1u << 14;
+
     /// <summary>wo225.h kBitW233SeatHost: WO-228's word is full, so this one rides in WO-225's.</summary>
     public const uint Native225SeatHost = 1u << 25;
     /// <summary>wo225.h kBitW233TalkTail.</summary>
@@ -92,7 +109,8 @@ public static class W233Switch
     /// <summary>The DLL's bits: they ride in WO-228's native word.</summary>
     public static uint NativeBits(Func<string, bool> on) =>
         (on("w233_story_host") ? NativeStoryHost : 0) | (on("w233_story_reward") ? NativeStoryReward : 0) | (on("w233_profile_fast") ? NativeProfileFast : 0)
-        | (on("w233_host_ff") ? NativeHostFF : 0);
+        | (on("w233_host_ff") ? NativeHostFF : 0) | (on("w233_duel_lock") ? NativeDuelLock : 0) | (on("w233_duel_ease") ? NativeDuelEase : 0)
+        | (on("w233_duel_ledger") ? NativeDuelLedger : 0);
 
     /// <summary>The op-252 sub-ops (wo228.h): the leader's answer (kSubW233Dlg), the joiner's held copy (kSubW233Hosted), the leader's
     /// rewards (kSubW233Reward: 0 = the host takes the refused paths, 1 = the leader's game gives one).</summary>

@@ -905,6 +905,16 @@ void offer_duel(uint32_t eid) {
     o.why = static_cast<uint8_t>(Why::Duel); o.down = false; o.at = now_s(); o.local = true;
 }
 
+bool withdraw_duel(uint32_t eid) {
+    if (!eid) return false;
+    std::lock_guard<std::mutex> lk(g_offerMx);
+    auto it = g_offers.find(eid);
+    if (it == g_offers.end() || it->second.why != static_cast<uint8_t>(Why::Duel)) return false;
+    g_offers.erase(it);
+    c_withdrawn.fetch_add(1);
+    return true;
+}
+
 void tick() {
     if (!g_mainTid) g_mainTid = GetCurrentThreadId();
     const double now = now_s();

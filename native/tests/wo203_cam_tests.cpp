@@ -205,6 +205,18 @@ int wo203_cam_tests(int* passed) {
         const float p6[6][4] = {};
         char big[400];
         WCHECK(twin_poses(six, p6, 6, big, sizeof big) == kPoseMax, "four speakers at most");
+        // WO-233 Phase 4 D: the whole body's fragment as a sixth field, only when it is a plain name
+        const char* fr[5] = {"ADLG_Listen", "", "x", "y", "z"};
+        WCHECK(twin_poses(tw, pose, 5, out, sizeof out, fr) == 2 &&
+               std::strcmp(out, "Dude,2248.91,2025.03,105.90,2.069,ADLG_Listen;ttkc_drozd,2240.34,2020.37,105.06,-1.073") == 0,
+               "the twin's fragment rides as a sixth field; a twin with none read keeps five");
+        const char* odd[5] = {"ADLG_\"x", nullptr, "", "", ""};
+        WCHECK(twin_poses(tw, pose, 2, out, sizeof out, odd) == 2 &&
+               std::strcmp(out, "Dude,2248.91,2025.03,105.90,2.069;ttkc_drozd,2240.34,2020.37,105.06,-1.073") == 0,
+               "a fragment name with other characters is left out (the row goes into a script call)");
+        WCHECK(frag_ok("ADLG_PliersClamp_Twist") && !frag_ok("") && !frag_ok(nullptr) && !frag_ok("a b") &&
+               !frag_ok("ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUV") && frag_ok("ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTU"),
+               "a fragment name: 1..47 letters, digits and underscores");
     }
     *passed = g_pass;
     return g_fail;

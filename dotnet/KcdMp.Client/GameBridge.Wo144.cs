@@ -150,6 +150,7 @@ public partial class GameBridge
         Wo201OnEngineLine(line);              // WO-201: inventory screens (B5), scenes, conversations, loads -- never consumes
         Wo167OnEngineLine(line);              // WO-167: the host's collision barks (T2), tree paths (T3), faders (T4) -- never consumes
         Wo179OnEngineLine(line);              // WO-179 A3: a sign the conversation runs (WO-183 2: the twin lines are forwarded) -- never consumes
+        Wo233DuelOnEngineLine(line);          // WO-233: the game's own unlock lines while a duel runs (w233_duel_lock) -- never consumes
         Wo191OnEngineLineAll(line);           // WO-191: the conversation waiting for its NPC (4), an NPC targeting a partner (3b) -- never consumes
         if (line.Contains("DialogTwin_", StringComparison.Ordinal)) return;   // WO-183 2: counted by A3 only (they are many); nothing else reads them
         Wo184OnEngineLine(line);              // WO-184: the conversation clock's lines, the engine's save readiness, the exit dialog -- never consumes

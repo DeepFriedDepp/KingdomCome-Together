@@ -88,7 +88,7 @@ public class W233StoryHostTests
         Assert.True(W233Switch.Default("w233_story_host"));
         Assert.Equal(1u << 30, W233Switch.NativeBits(n => n == "w233_story_host"));
         Assert.Equal(0u, W233Switch.NativeBits(_ => false));
-        Assert.Equal(0u, W233Switch.NativeBits(n => n != "w233_story_host") & W233Switch.NativeStoryHost);
+        Assert.Equal(0u, W233Switch.NativeBits(n => n != "w233_story_host") & W233Switch.NativeStoryHost);   // Phase 3's duel bits ride there too
     }
 
     [Fact]

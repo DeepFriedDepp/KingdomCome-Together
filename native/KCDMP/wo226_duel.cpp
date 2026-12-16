@@ -80,6 +80,11 @@ std::atomic<uint32_t> c_ripostesSent{0}, c_ripostesUnread{0};   // WO-232: the p
 constexpr uint32_t kFragRiposte = 907;   // CombatAttackRiposteGen (wo209_rules.h's fragment table)
 std::atomic<const void*> g_duelFigCa{nullptr};     // the duel partner's figure's combat actor (the clinch gates ask, any thread)
 std::atomic<uint64_t> g_duelFigUntilMs{0};
+// WO-233: the duel partner's figure's entity id while the agent's lock names it (the swing ledger asks, any thread), and the lock watch's numbers
+std::atomic<uint32_t> g_duelFigEid{0};
+std::atomic<uint64_t> g_duelFigEidUntilMs{0};
+std::atomic<uint32_t> c_w233Starts{0}, c_w233StartOk{0}, c_w233StartFail{0}, c_w233Skips{0}, c_w233Withdrawn{0}, c_w233Eases{0};
+double g_w233StartAt = 0;   // main thread (op 251 is dispatched there)
 constexpr double kPerfectS = 0.60, kPerfectCleanS = 0.50;
 double g_blockUpAt = -1e9, g_blockDownAt = -1e9;   // main thread: the local player's block went up / came down then
 bool g_blockWas = false, g_blockClean = false;
@@ -186,10 +191,37 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
             void* pe = engine::entity_by_id(kPlayerEntity);
             const uint32_t peid = pe ? engine::entity_id(pe) : 0;
             int had = -1, set = -1;
-            int figT = -1, offered = 0;
+            int figT = -1, offered = 0, inHand = -1, restore = 0;
+            auto name_of_eid = [](uint32_t e, char* o, size_t n) {
+                const char* x = nullptr;
+                if (e) if (void* oe = engine::entity_by_id(e)) x = engine::entity_name(oe);
+                std::snprintf(o, n, "%s", !e ? "-" : x ? x : "?");
+            };
+            if (body[2] & 0x10) {   // WO-233 (w233_duel_ease): the duel is over here -- the picker's yes goes now; both bodies' combat state read
+                const bool wd = wo178::withdraw_duel(feid);
+                if (wd) c_w233Withdrawn.fetch_add(1);
+                c_w233Eases.fetch_add(1);
+                g_duelFigEid.store(0, std::memory_order_relaxed); g_duelFigEidUntilMs.store(0, std::memory_order_relaxed);
+                g_duelFigUntilMs.store(0, std::memory_order_relaxed);
+                motion::ModelRead pm{}, fm{};
+                const bool pr = peid && motion::read_model(peid, &pm);
+                const bool fr = feid && motion::read_model(feid, &fm);
+                char po[48], fo[48];
+                name_of_eid(pr ? pm.opponentEid : 0, po, sizeof po);
+                name_of_eid(fr ? fm.opponentEid : 0, fo, sizeof fo);
+                bool fd = false, fdr = false;
+                if (void* fs = feid ? hits::soul_of_eid(feid) : nullptr) fdr = rttr::combat_bool(fs, "HasWeaponInHand", &fd);
+                k = std::snprintf(t, sizeof t, "ease withdrawn=%d me cm=%d opp=%s state=%d | figure=%s cm=%d opp=%s state=%d in_hand=%d", wd ? 1 : 0,
+                                  pr ? pm.combatMode : -1, po, pr ? pm.state : -1, fig ? nm : "absent", fr ? fm.combatMode : -1, fo, fr ? fm.state : -1,
+                                  fdr ? (fd ? 1 : 0) : -1);
+                break;
+            }
+            const bool w233Lock = wo228::on(wo228::kBitW233DuelLock);
             if (body[2] != 0) {
                 c_lockAsks.fetch_add(1);
                 if (on(kBitPduel) && respawn::duel_running() && fig && feid) {
+                    g_duelFigEid.store(feid, std::memory_order_relaxed);
+                    g_duelFigEidUntilMs.store(GetTickCount64() + 4000, std::memory_order_relaxed);
                     if (body[2] & 2) { wo178::offer_duel(feid); offered = 1; c_offers.fetch_add(1); }
                     if (body[2] & 8) {
                         void* gca = nullptr; void* gmodel = nullptr;
@@ -210,26 +242,55 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
                 }
                 void* ca = nullptr; void* model = nullptr;
                 if (!on(kBitPduel) || !respawn::duel_running()) { k = std::snprintf(t, sizeof t, "lock refused=no-duel"); break; }
+                // WO-233: bit 0 = the player's own lock (the agent leaves it out while the player is in a menu or paused); without it, read only
+                if (!(body[2] & 1)) goto w233_read;
                 if (!fig || !peid || !motion::combat_parts(peid, false, &ca, &model)) {
                     c_lockFail.fetch_add(1);
                     k = std::snprintf(t, sizeof t, "lock refused=%s", !fig ? "no-figure" : "no-combat-actor");
                     break;
                 }
                 bool hadIt = false;
-                const bool ok = wo187::ensure_target(ca, model, fig, &hadIt);
+                // WO-233 (w233_duel_lock): the game's own state decides. Out of combat with nothing in hand there is nothing to lock (the game drops a
+                // target set out of combat on its next update: the 0.67.0 field's set/clear every 0.5 s) -- read only. Out of combat WITH the weapon in
+                // hand (the game's "no weapon or no enemy", "due to obstacles", an unlock after a hit or a draw): the combat mode is started the engine's
+                // own way, then the figure locked -- at most every 0.25 s.
+                bool hand = false;
+                if (void* ps = hits::soul_of_eid(peid)) { if (rttr::combat_bool(ps, "HasWeaponInHand", &hand)) inHand = hand ? 1 : 0; }
+                motion::ModelRead m0{};
+                const bool m0r = motion::read_model(peid, &m0) && (m0.valid & motion::kMvCombatMode);
+                const bool skip = w233Lock && m0r && m0.combatMode == 0 && inHand != 1;
+                bool ok = false;
+                if (skip) c_w233Skips.fetch_add(1);
+                else ok = wo187::ensure_target(ca, model, fig, &hadIt);
                 had = hadIt ? 1 : 0; set = ok ? 1 : 0;
-                if (hadIt) c_lockHad.fetch_add(1); else if (ok) c_lockSet.fetch_add(1); else c_lockFail.fetch_add(1);
+                if (skip) {} else if (hadIt) c_lockHad.fetch_add(1); else if (ok) c_lockSet.fetch_add(1); else c_lockFail.fetch_add(1);
+                motion::ModelRead m1{};
+                if (w233Lock && inHand == 1 && motion::read_model(peid, &m1) && (m1.valid & motion::kMvCombatMode) && m1.combatMode == 0) {
+                    const double now = qpc_s();
+                    if (now - g_w233StartAt >= 0.25) {
+                        g_w233StartAt = now;
+                        const uint32_t n = c_w233Starts.fetch_add(1) + 1;
+                        const bool st = motion::player_combat_start();
+                        bool h2 = false;
+                        const bool ok2 = st && wo187::ensure_target(ca, model, fig, &h2);
+                        restore = !st ? 3 : ok2 ? 1 : 2;
+                        if (ok2) c_w233StartOk.fetch_add(1); else c_w233StartFail.fetch_add(1);
+                        if (n <= 20 || n % 50 == 0)
+                            logf("W233-LOCK restore: out of combat with the weapon in hand -> combat mode started=%d, figure locked=%d [n=%u]", st ? 1 : 0, ok2 ? 1 : 0, n);
+                    }
+                }
             }
+          w233_read:
             motion::ModelRead m{};
             const bool mr = peid && motion::read_model(peid, &m);
             const char* on2 = "-";
             if (mr && m.opponentEid) { void* oe = engine::entity_by_id(m.opponentEid); const char* x = oe ? engine::entity_name(oe) : nullptr; on2 = x ? x : "?"; }
-            k = std::snprintf(t, sizeof t, "lock %s had=%d set=%d my_opponent=%s combat_mode=%d state=%d answer=%d fig_target=%d", body[2] ? "on" : "read", had,
-                              set, on2, mr ? m.combatMode : -1, mr ? m.state : -1, offered, figT);
+            k = std::snprintf(t, sizeof t, "lock %s had=%d set=%d my_opponent=%s combat_mode=%d state=%d answer=%d fig_target=%d in_hand=%d restore=%d", body[2] ? "on" : "read", had,
+                              set, on2, mr ? m.combatMode : -1, mr ? m.state : -1, offered, figT, inHand, restore);
             {   // one line a change, not one a call
                 static char s_last[96] = "";
                 char key[96];
-                std::snprintf(key, sizeof key, "%d/%d/%d/%s/%d/%d", body[2], had, set, on2, mr ? m.combatMode : -1, figT);
+                std::snprintf(key, sizeof key, "%d/%d/%d/%s/%d/%d/%d/%d", body[2], had, set, on2, mr ? m.combatMode : -1, figT, inHand, restore);
                 if (std::strcmp(key, s_last) != 0) { std::snprintf(s_last, sizeof s_last, "%s", key); logf("W226-PDUEL op 7 -> %s", t); }
             }
             if (static_cast<size_t>(k) > cap) k = static_cast<int>(cap);
@@ -374,6 +435,10 @@ int status(char* out, int n) {
     if (k > 0 && k < n - 1)
         k += std::snprintf(out + k, static_cast<size_t>(n - k), " | watchers walks=%u marked=%u unmarked=%u gone=%u held_now=%zu", c_calmWalks.load(),
                            c_calmSet.load(), c_calmOff.load(), c_calmGone.load(), g_calmed.size());
+    if (k > 0 && k < n - 1)
+        k += std::snprintf(out + k, static_cast<size_t>(n - k), " | w233_duel_lock=%d combat_starts=%u locked_after=%u not_locked_after=%u read_only=%u | w233_duel_ease=%d eases=%u offers_withdrawn=%u",
+                           wo228::on(wo228::kBitW233DuelLock) ? 1 : 0, c_w233Starts.load(), c_w233StartOk.load(), c_w233StartFail.load(), c_w233Skips.load(),
+                           wo228::on(wo228::kBitW233DuelEase) ? 1 : 0, c_w233Eases.load(), c_w233Withdrawn.load());
     return k;
 }
 
@@ -388,6 +453,11 @@ bool duel_clinch_paused() { return GetTickCount64() - g_localClinchOutMs.load(st
 
 bool duel_figure_ca(const void* ca) {
     return ca && ca == g_duelFigCa.load(std::memory_order_relaxed) && GetTickCount64() < g_duelFigUntilMs.load(std::memory_order_relaxed);
+}
+
+bool duel_figure_eid(uint32_t eid) {
+    return eid && respawn::duel_running() && eid == g_duelFigEid.load(std::memory_order_relaxed) &&
+           GetTickCount64() < g_duelFigEidUntilMs.load(std::memory_order_relaxed);
 }
 
 // Main thread, every frame. Reads only (the local player's combat model, the reader every module uses); nothing while no duel runs.

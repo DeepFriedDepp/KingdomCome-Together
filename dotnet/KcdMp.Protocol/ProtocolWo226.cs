@@ -37,7 +37,9 @@ public static class Wo226DuelWire
     /// <summary>Why a duel ended. The first two have a loser; the rest cancel it with none.</summary>
     public const string Knockout = "knockout", Yielded = "yield", Apart = "apart", Fight = "fight", Scene = "scene", Talk = "talk",
                         Load = "load", Link = "link", Off = "off", Mounted = "mounted";
-    public static readonly string[] Reasons = [Knockout, Yielded, Apart, Fight, Scene, Talk, Load, Link, Off, Mounted];
+    /// <summary>WO-233 (w233_duel_quiet): nobody is fighting -- no blow either way and the player out of combat for 30 s.</summary>
+    public const string Quiet = "quiet";
+    public static readonly string[] Reasons = [Knockout, Yielded, Apart, Fight, Scene, Talk, Load, Link, Off, Mounted, Quiet];
     public static bool HasLoser(string reason) => reason is Knockout or Yielded;
 
     public const int AnswerSeconds = 15;
