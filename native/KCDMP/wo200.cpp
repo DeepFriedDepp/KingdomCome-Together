@@ -1296,8 +1296,42 @@ void w231_tick() {
     }
 }
 
+bool gate_body(void* node, void* ctx);
+// WO-233 (a measure, for 5.C): the gate's own time on the thread that runs the graph. Bench p2-rr1 (build p2e): the joiner's game stood
+// 3.8 s when the host's report ended and Necessary Evil started (02:58:18.6-22.4), 192 gate lines in it -- is that this gate or the
+// engine's own start? One line a second while the gate took more than 100 ms of it, and every single call of 20 ms or more (capped).
+thread_local uint64_t g_gwStart = 0, g_gwUs = 0, g_gwMaxUs = 0;   // the window, per thread (a graph may run on another one)
+thread_local uint32_t g_gwCalls = 0, g_gwLogged = 0;
+std::atomic<uint32_t> c_gateCostLines{0}, c_gateSlowCalls{0};
 bool gate(void* node, void* ctx) {
     if (!g_gateOn.load(std::memory_order_relaxed) || t_inGate) return false;
+    static const double g_qpcUs = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return 1e6 / static_cast<double>(f.QuadPart); }();
+    LARGE_INTEGER a, b;
+    QueryPerformanceCounter(&a);
+    const bool r = gate_body(node, ctx);
+    QueryPerformanceCounter(&b);
+    const uint64_t us = static_cast<uint64_t>(static_cast<double>(b.QuadPart - a.QuadPart) * g_qpcUs);
+    const uint64_t now = now_ms();
+    if (now - g_gwStart >= 1000) {
+        if (g_gwUs >= 100000 && c_gateCostLines.load() < 200) {
+            c_gateCostLines.fetch_add(1);
+            logf("WO233-GATE-COST window_ms=%llu gate_ms=%.1f calls=%u max_ms=%.1f lines=%u (the gate's own time on this thread)",
+                 static_cast<unsigned long long>(now - g_gwStart), g_gwUs / 1000.0, g_gwCalls, g_gwMaxUs / 1000.0, g_gwLogged);
+        }
+        g_gwStart = now; g_gwUs = 0; g_gwMaxUs = 0; g_gwCalls = 0; g_gwLogged = 0;
+    }
+    g_gwUs += us; ++g_gwCalls;
+    if (us > g_gwMaxUs) g_gwMaxUs = us;
+    if (us >= 20000 && c_gateSlowCalls.fetch_add(1) < 40) {
+        char path[480] = "?";
+        ++t_inGate;
+        wo137::path_of(node, path, sizeof path);
+        --t_inGate;
+        logf("WO233-GATE-SLOW %.1f ms in one gate call (%s) %s", us / 1000.0, r ? "kept" : "ran", path);
+    }
+    return r;
+}
+bool gate_body(void* node, void* ctx) {
     c_gateCalls.fetch_add(1, std::memory_order_relaxed);
     const void* vt = nullptr;
     if (!rd(node, 0, &vt) || !vt) return false;
@@ -1510,6 +1544,7 @@ bool gate(void* node, void* ctx) {
         }
     }
     if (first) {
+        ++g_gwLogged;
         logf("WO200-GATE %s: %s not run (%s)%s", role == kRoleHost ? "host" : "joiner", path, a,
              carried ? " in a closure its scene carried" : cid ? " in a closure" : mirror ? " in a mirror of the host's conversation" : "");
         push_event(kEvRefused, cid, a, path);
@@ -1762,7 +1797,10 @@ struct LedgerApi {
     bool done = false;   // resolved, or refused for good on this build
     const char* why = "not resolved yet";
     const char* build = "-";
-    void* (*find)(void* container, const char* name) = nullptr;
+    // WO-233: the finder's name is a reference to a string (its predicate reads [arg] for the characters: DialogModule +0x15FF70 /
+    // WHGame +0x1E71A19, both builds), so the call passes the address of a char pointer -- passing the characters themselves faulted on
+    // every read (bench p2-rr1: 5 of 5 "a fault", the report's choices never reached the joiner's game)
+    void* (*find)(void* container, const char* const* name) = nullptr;
     size_t container = 0, flags = 0;
     uint32_t tries = 0;
 };
@@ -1844,7 +1882,7 @@ void ledger_resolve() {
                  "played are not copied to the joiner's game", b.name, b.module, g_led.why, nf, ns);
             return;
         }
-        g_led.find = reinterpret_cast<void* (*)(void*, const char*)>(const_cast<uint8_t*>(f));
+        g_led.find = reinterpret_cast<void* (*)(void*, const char* const*)>(const_cast<uint8_t*>(f));
         g_led.container = b.container;
         g_led.flags = b.flags;
         g_led.armed = true;
@@ -1871,7 +1909,7 @@ bool ledger_on_node(void* node, void* ctx) {
     void* cont = static_cast<char*>(node) + g_led.container;
     const char* nm = c->job->name.c_str();
     void* seq = nullptr;
-    if (!fault::guarded(g_ledFindSite, [&] { seq = g_led.find(cont, nm); })) { c->result = -3; return false; }
+    if (!fault::guarded(g_ledFindSite, [&] { seq = g_led.find(cont, &nm); })) { c->result = -3; return false; }
     if (!seq) { c->result = -1; return false; }
     uint8_t fl = 0;
     if (!rd(seq, g_led.flags, &fl)) { c->result = -3; return false; }
@@ -1985,6 +2023,7 @@ constexpr size_t kIfaceRpg = 0x138, kRpgDialogObj = 0x90, kSoulHandle = 0x40, kS
 constexpr uint64_t kSoulIsPlayer = 1ull << 3;   // [soul+0xD78] bit 3: the funnel gives XP to these souls, the reputation to the others
 const uint8_t kRpgLineHead[] = {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57};
 std::atomic<uint32_t> c_lineCalls{0}, c_lineLed{0}, c_lineOther{0}, c_lineGiven{0}, c_lineUsedHere{0}, c_lineFail{0}, c_lineNpcMissing{0};
+std::atomic<uint32_t> c_lineSkip{0};   // WO-233: a call inside the led conversation's window that was not kept (logged, to see why: p2-rr2 kept 0 of 928)
 fault::Site g_lineFindSite{"w233line::find", fault::Kind::Call};
 
 // the identifier a char* field points at (raw, guarded reads); false when unreadable, too long or not an identifier ("" is one)
@@ -2010,7 +2049,8 @@ void line_on_node(void* node, LineFind* c) {
     if (!std::strstr(cls, "DialogueNode@") || !std::strstr(cls, "dialogmodule")) { c->result = -2; return; }
     void* cont = static_cast<char*>(node) + g_led.container;
     void* seq = nullptr;
-    if (!fault::guarded(g_lineFindSite, [&] { seq = g_led.find(cont, c->name); })) { c->result = -3; return; }
+    const char* nm = c->name;
+    if (!fault::guarded(g_lineFindSite, [&] { seq = g_led.find(cont, &nm); })) { c->result = -3; return; }
     c->seq = seq;
     c->result = seq ? 1 : -1;
 }
@@ -2033,7 +2073,7 @@ void* line_find(const std::string& path, const char* name, std::string* dlg, int
 void hooked_rpg_line(void* self, void* participants, void* targets, void* seq, bool firstUse, bool counts, bool skillcheck) {
     c_lineCalls.fetch_add(1, std::memory_order_relaxed);
     // the test below finds a quest node: the engine's main thread only (the dialogue's own update); any other thread passes through
-    if (firstUse && counts && seq && g_role.load() == kRoleHost && g_led.armed && wo228::on(wo228::kBitW233StoryReward) &&
+    if (g_role.load() == kRoleHost && g_led.armed && wo228::on(wo228::kBitW233StoryReward) &&
         wo228::on(wo228::kBitW233StoryHost) && GetCurrentThreadId() == main_thread::main_thread_id()) {
         std::string path;
         {
@@ -2043,8 +2083,17 @@ void hooked_rpg_line(void* self, void* participants, void* targets, void* seq, b
             if (lk.owns_lock() && g_w233LedAt != 0 && now - g_w233LedAt <= kW233LedKeepMs && g_w233LineEndAt < g_w233LedAt) path = g_w233LedPath;
         }
         void* vt = nullptr;
-        char name[96], role[64];
-        if (!path.empty() && rd(seq, 0, &vt) && vt == g_line.seqVft && field_ident(seq, kSeqNameOff, name, sizeof name) && name[0]) {
+        char name[96] = "", role[64];
+        const bool isSeq = seq && rd(seq, 0, &vt) && vt == g_line.seqVft;
+        const bool named = isSeq && field_ident(seq, kSeqNameOff, name, sizeof name) && name[0];
+        if (!path.empty() && !(firstUse && counts && named)) {
+            const uint32_t k = c_lineSkip.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (k <= 30 || k % 200 == 0)
+                logf("W233-LINE a line inside the led conversation goes to the host's Henry as before: first_use=%d counts=%d skillcheck=%d "
+                     "sequence=%s (vtable %p, want %p) name=%s [n=%u]", firstUse ? 1 : 0, counts ? 1 : 0, skillcheck ? 1 : 0, isSeq ? "yes" : "no", vt,
+                     g_line.seqVft, name[0] ? name : "-", k);
+        }
+        if (!path.empty() && firstUse && counts && named) {
             std::string dlg;
             int r = 0;
             if (line_find(path, name, &dlg, &r) == seq) {
@@ -2070,7 +2119,10 @@ void hooked_rpg_line(void* self, void* participants, void* targets, void* seq, b
                          "host's Henry [n=%u]", name, dlg.c_str(), repId, role, n);
                 return;
             }
-            c_lineOther.fetch_add(1, std::memory_order_relaxed);
+            const uint32_t o = c_lineOther.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (o <= 30 || o % 200 == 0)
+                logf("W233-LINE line %s is not found as a line of the led conversation %s here (finder result %d, dialogue %s) -- the host's Henry "
+                     "keeps it [n=%u]", name, path.c_str(), r, dlg.empty() ? "-" : dlg.c_str(), o);
         }
     }
     g_line.orig(self, participants, targets, seq, firstUse, counts, skillcheck);
@@ -2203,8 +2255,8 @@ void w233_line_tick() {
     }
 }
 int w233_line_status(char* out, int n) {
-    return std::snprintf(out, static_cast<size_t>(n), "line_hook=%s why=%s calls=%u led_kept=%u other_dialogue=%u give_asked=%u given=%u "
-                         "used_here=%u failed=%u npcs_missing=%u", g_line.armed ? "armed" : "off", g_line.why, c_lineCalls.load(), c_lineLed.load(),
+    return std::snprintf(out, static_cast<size_t>(n), "line_hook=%s why=%s calls=%u led_skipped=%u led_kept=%u other_dialogue=%u give_asked=%u given=%u "
+                         "used_here=%u failed=%u npcs_missing=%u", g_line.armed ? "armed" : "off", g_line.why, c_lineCalls.load(), c_lineSkip.load(), c_lineLed.load(),
                          c_lineOther.load(), c_w233LineGiveAsked.load(), c_lineGiven.load(), c_lineUsedHere.load(), c_lineFail.load(),
                          c_lineNpcMissing.load());
 }

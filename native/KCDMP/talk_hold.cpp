@@ -14,6 +14,7 @@
 #include "engine.h"
 #include "respawn_actions.h"
 #include "wo228.h"
+#include "wo225.h"
 
 #include <atomic>
 #include <cctype>
@@ -54,6 +55,44 @@ bool dice_ordered(uint64_t w) {
 void slot_remove(uint64_t w) {
     if (!w) return;
     for (auto& s : g_heldWuid) { uint64_t x = w; if (s.compare_exchange_strong(x, 0)) { g_heldN.fetch_sub(1); return; } }
+}
+// WO-233 (w233_talk_tail): the copies whose conversation ended in the last kTailS -- their own schedule is still refused (any thread reads)
+std::atomic<uint64_t> g_tailWuid[kSlots]{};
+std::atomic<int64_t> g_tailUntilMs[kSlots]{};
+std::atomic<int> g_tailN{0};
+std::atomic<uint32_t> c_tailSet{0}, c_tailRefused{0}, c_tailFull{0};
+int64_t now_ms() { return static_cast<int64_t>(npcdrive::now_s() * 1000.0); }
+void tail_add(uint64_t w, const char* name) {
+    if (!w || !wo225::on(wo225::kBitW233TalkTail) || wo225::role() != 2) return;   // the joiner's copies only: the host's NPCs are its own
+    const int64_t until = now_ms() + static_cast<int64_t>(kTailS * 1000.0);
+    for (int i = 0; i < kSlots; ++i) if (g_tailWuid[i].load() == w) { g_tailUntilMs[i].store(until); return; }
+    for (int i = 0; i < kSlots; ++i) {
+        uint64_t z = 0;
+        if (g_tailWuid[i].compare_exchange_strong(z, w)) {
+            g_tailUntilMs[i].store(until); g_tailN.fetch_add(1);
+            const uint32_t k = c_tailSet.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (k <= 40 || k % 200 == 0)
+                logf("W233-TALKTAIL npc=%s its conversation here ended: its own schedule stays refused for %.0f s more (the copy's scene may still "
+                     "run, and the game pauses it again then) [n=%u]", name, kTailS, k);
+            return;
+        }
+    }
+    c_tailFull.fetch_add(1, std::memory_order_relaxed);
+}
+bool in_tail(uint64_t w) {
+    if (g_tailN.load(std::memory_order_relaxed) <= 0) return false;
+    for (int i = 0; i < kSlots; ++i) {
+        if (g_tailWuid[i].load(std::memory_order_relaxed) != w) continue;
+        if (now_ms() < g_tailUntilMs[i].load(std::memory_order_relaxed) && wo225::on(wo225::kBitW233TalkTail)) return true;
+        uint64_t x = w;
+        if (g_tailWuid[i].compare_exchange_strong(x, 0)) g_tailN.fetch_sub(1);   // its time is over
+        return false;
+    }
+    return false;
+}
+void tail_remove(uint64_t w) {
+    if (!w) return;
+    for (auto& s : g_tailWuid) { uint64_t x = w; if (s.compare_exchange_strong(x, 0)) { g_tailN.fetch_sub(1); return; } }
 }
 std::unordered_map<std::string, Held> g_byName;   // lower-case name; main thread
 std::unordered_map<uint32_t, std::string> g_byEid;
@@ -101,7 +140,9 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
     if (!on) {
         if (it == g_byName.end()) return answer(kNotHeld);
         c_released.fetch_add(1, std::memory_order_relaxed);
+        const uint64_t w = it->second.wuid;
         drop(it, "the conversation ended", now);
+        tail_add(w, name);
         return answer(kReleased);
     }
     if (!wo221::on(wo221::kBitTalkHold)) return answer(kOff);
@@ -111,6 +152,7 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
     if (h.eid) g_byEid[h.eid] = key;
     if (void* e = h.eid ? engine::entity_by_id(h.eid) : nullptr) h.wuid = actions::entity_wuid(e);
     slot_add(h.wuid);
+    tail_remove(h.wuid);
     g_byName.emplace(key, h);
     c_set.fetch_add(1, std::memory_order_relaxed);
     logf("WO221-TALK npc=%s (id %u) is in a conversation here -- held: the owner's installs and queue drain, its hand / gait / one-shot rows and the "
@@ -119,9 +161,11 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
 }
 
 int status(char* out, int n) {
-    return std::snprintf(out, static_cast<size_t>(n), "held_now=%zu set=%u renewed=%u released=%u lapsed=%u own_schedule_requests_refused=%u stood_down: %s=%u %s=%u %s=%u %s=%u %s=%u",
+    return std::snprintf(out, static_cast<size_t>(n), "held_now=%zu set=%u renewed=%u released=%u lapsed=%u own_schedule_requests_refused=%u stood_down: %s=%u %s=%u %s=%u %s=%u %s=%u"
+                         " | w233_talk_tail=%d tails=%u tail_now=%d tail_refused=%u tail_full=%u",
                          g_byName.size(), c_set.load(), c_renewed.load(), c_released.load(), c_lapsed.load(), c_refusedReq.load(), kLaneNames[0], c_lane[0].load(),
-                         kLaneNames[1], c_lane[1].load(), kLaneNames[2], c_lane[2].load(), kLaneNames[3], c_lane[3].load(), kLaneNames[4], c_lane[4].load());
+                         kLaneNames[1], c_lane[1].load(), kLaneNames[2], c_lane[2].load(), kLaneNames[3], c_lane[3].load(), kLaneNames[4], c_lane[4].load(),
+                         wo225::on(wo225::kBitW233TalkTail) ? 1 : 0, c_tailSet.load(), g_tailN.load(), c_tailRefused.load(), c_tailFull.load());
 }
 
 uint8_t dice_op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t* outLen) {
@@ -156,12 +200,19 @@ const bool kRegDice = wo203::reg_op(kOpDiceOrder, &dice_op) && wo221::add_status
 
 } // namespace
 
-bool any_held() { return g_heldN.load(std::memory_order_relaxed) > 0; }
+bool any_held() { return g_heldN.load(std::memory_order_relaxed) > 0 || g_tailN.load(std::memory_order_relaxed) > 0; }
 
 bool refuses_request(uint64_t npcWuid, const char* requester) {
     if (!npcWuid || !requester || !wo221::on(wo221::kBitTalkHold)) return false;
     bool held = false;
     for (const auto& s : g_heldWuid) if (s.load(std::memory_order_relaxed) == npcWuid) { held = true; break; }
+    if (!held && std::strstr(requester, "(Base-SUBB)") && in_tail(npcWuid)) {   // WO-233: its conversation ended a moment ago
+        const uint32_t k = c_tailRefused.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (k <= 40 || k % 200 == 0)
+            logf("W233-TALKTAIL a copy's own schedule asked for a state change just after its conversation here (%.150s) -- refused the engine's "
+                 "own way [n=%u]", requester, k);
+        return true;
+    }
     if (!held || !std::strstr(requester, "(Base-SUBB)")) return false;
     if (dice_ordered(npcWuid) && dice_table_request(requester)) {   // WO-232 3.A: the host's dice order -- the table's tree carries it out
         const uint32_t k = c_diceLet.fetch_add(1, std::memory_order_relaxed) + 1;

@@ -169,7 +169,8 @@ bool physics_status(void* e, PhysicsStatus* out);
 // seconds since the last accepted sample (-1 none), and whether it drives a body.
 bool stream_info(const char* name, double* ageS, bool* bound);
 // WO-190 0.1 (main thread): the bound bodies (entity id, rendered planar speed, seconds since the stream's newest sample, held for a swing).
-struct BoundBody { uint32_t eid = 0; float speedMps = 0; double streamAgeS = -1; bool held = false; };
+// hostPos: the stream's newest accepted sample (where the host's NPC is), when haveHost (WO-233 w233_seat_host)
+struct BoundBody { uint32_t eid = 0; float speedMps = 0; double streamAgeS = -1; bool held = false; bool haveHost = false; float hostPos[3]{}; };
 int bound_bodies(BoundBody* out, int max);
 // WO-210 E.6: this writer drives the body (a copy of the host's NPC, a partner's figure). Main thread.
 bool is_bound_eid(uint32_t eid);

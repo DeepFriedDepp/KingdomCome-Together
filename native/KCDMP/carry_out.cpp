@@ -149,12 +149,24 @@ float dist3(const float a[3], const float b[3]) {
     return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
 }
 // the copy follows its host NPC's stream (not held off, a fresh sample) and stands over kAwayM from this object: metres, else -1
+std::atomic<uint32_t> c_w233HostAtSeat{0};
 float stream_away_m(const npcdrive::BoundBody& b, void* copy, uint64_t objGuid) {
     if (b.held || b.streamAgeS < 0 || b.streamAgeS > 2.0) return -1.0f;
     float cp[3]{}, op[3]{};
     void* oe = engine::entity_by_guid(objGuid);
     if (!oe || !engine::entity_world_pos(copy, cp) || !engine::entity_world_pos(oe, op)) return -1.0f;
     const float d = dist3(cp, op);
+    // WO-233 (w233_seat_host): "the copy is far, so its host NPC is not there yet" is read from the host NPC's own newest sample. Bench
+    // p2-kj4 (03:12:47-55): Klara's host NPC sat on her seat at 03:12:46.9; her copy stood 36 m off (put there on the joiner while its
+    // conversation's scene ended), the writer held off it -- and this rule waited for the stream to bring it: no order for 8.3 s, the
+    // copy 36 m from her place at the after-talk's first line. The order's own step brings a far copy to its host NPC first.
+    if (d > kAwayM && wo225::on(wo225::kBitW233SeatHost) && b.haveHost && dist3(b.hostPos, op) <= kAwayM) {
+        const uint32_t k = c_w233HostAtSeat.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (k <= 40 || k % 200 == 0)
+            logf("W233-SEATHOST npc=%s its host NPC is at its seat (%.1f m) while the copy stands %.1f m off it: the order goes (its step brings the copy) [n=%u]",
+                 engine::entity_name(copy) ? engine::entity_name(copy) : "?", dist3(b.hostPos, op), d, k);
+        return -1.0f;
+    }
     return d > kAwayM ? d : -1.0f;
 }
 std::unordered_map<uint32_t, uint64_t> g_notHere;       // eid -> the host's object that does not exist in this game (said once; main thread)
