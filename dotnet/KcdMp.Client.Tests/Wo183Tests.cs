@@ -83,6 +83,7 @@ public class Wo183Tests
         (" state: ", "a refinement of 'Interrupting dialog' / 'Dialog interrupted.' lines (forwarded)"),
         ("souls = 'Ex: Dude", "a refinement of 'New dialogue' lines (forwarded as a prefix)"),
         (" - Id: ", "a refinement of 'New dialogue' lines (forwarded as a prefix)"),
+        ("(ForceDialogNode)", "a refinement of 'New dialogue' lines (forwarded as a prefix): WO-233 w233_clock_node, the story's forced talk"),
         (".nextnextgenpunishment.", "a refinement of 'New dialogue' lines (forwarded as a prefix): the game's own arrest dialogues"),
         ("started async waiting", "a refinement of the BeforeGameSave readiness prefix (forwarded)"),
         ("is ready", "a refinement of the BeforeGameSave readiness prefix (forwarded)"),

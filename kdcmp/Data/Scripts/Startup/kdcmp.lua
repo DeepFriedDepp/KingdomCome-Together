@@ -19177,7 +19177,12 @@ KCD2MP_MARKS = { "setup", "join", "fight", "fightboth", "ko", "hostdown", "horse
     "voice", "caravan",
     -- WO-160: the 0.46.0 tester page's markers
     "sellkeeper", "joinclean", "convstand", "naked", "mount5", "ownhorse", "hostkill" }
-function KCD2MP_Mark(word, note)
+function KCD2MP_Mark(word, note, viaMarkCommand)
+    -- WO-233: the console form is KCD2MP_Mark('<word>', [==[%line]==]): the engine inserts the typed rest of the line already quoted
+    -- (nothing when none is typed), so a bare command gives "" and "mark_x some words" gives '"some words"'; inside a long bracket a
+    -- typed quote or backslash cannot break the chunk, and the note's own filter below drops the quotes. A table's first entry is taken too.
+    if type(note) == "table" then note = note[1] end
+    if note ~= nil and tostring(word) == "odd" and ((KCD2MP_W201On and not KCD2MP_W201On("mark_note")) or (not viaMarkCommand and KCD2MP_W233On and not KCD2MP_W233On("w233_mark_odd"))) then note = nil end
     word = tostring(word or "odd"):gsub("[^%w_]", "")
     if word == "" then word = "odd" end
     local t = 0
@@ -19198,7 +19203,7 @@ end
 -- never reads keys to make one)
 function KCD2MP_MarkNote(text)
     if KCD2MP_W201On and not KCD2MP_W201On("mark_note") then return KCD2MP_Mark("odd") end
-    return KCD2MP_Mark("odd", text)
+    return KCD2MP_Mark("odd", text, true)
 end
 
 function KCD2MP_W140Status()
@@ -29751,7 +29756,7 @@ local ok, err = pcall(function()
     System.AddCCommand("mp_w138_levers", 'KCD2MP_W138SetLevers(%line)', "WO-138: in a session with a partner, no menu stops the world (the ESC menu's and a video's pause declined, the inventory's time-scale divide off); default on: mp_w138_levers on|off")
     System.AddCCommand("mp_w138_pausetest", 'KCD2MP_W138PauseTest(%line)', "WO-138 live checks: mp_w138_pausetest <source> on|off -- the engine's PauseGame from that source (7 = the ESC menu) through the DLL's gate, a stand-in for a menu")
     for _, w in ipairs(KCD2MP_MARKS) do
-        System.AddCCommand("mark_" .. w, "KCD2MP_Mark('" .. w .. "')", "Checklist marker: writes MP-MARK " .. w .. " into this game's and the agent's logs")
+        System.AddCCommand("mark_" .. w, "KCD2MP_Mark('" .. w .. "', [==[%line]==])", "Checklist marker: writes MP-MARK " .. w .. " into this game's and the agent's logs; words after it are kept as the note: mark_" .. w .. " <what you saw>")
     end
     System.AddCCommand("mp_sleep_yes", "KCD2MP_W140Answer(true)", "WO-140: answer the other player's sleep request YES (same as F11)")
     System.AddCCommand("mp_sleep_no", "KCD2MP_W140Answer(false)", "WO-140: answer the other player's sleep request NO (same as F12)")
@@ -33230,7 +33235,7 @@ do
 end
 
 do
-    System.AddCCommand("mark", 'KCD2MP_MarkNote(%line)', "WO-201 B24: mark this moment with a note of what you saw: mark <what you saw> (it goes into the logs and the bundle's list)")
+    System.AddCCommand("mark", 'KCD2MP_MarkNote([==[%line]==])', "WO-201 B24: mark this moment with a note of what you saw: mark <what you saw> (it goes into the logs and the bundle's list)")
     function KCD2MP_W201SetMarkNote(arg) return KCD2MP_W201Set("mark_note", arg) end
     System.AddCCommand("mp_mark_note", 'KCD2MP_W201SetMarkNote(%line)', "WO-201 B24: a mark can carry your note (mark <text>) and the menu says how (default on): mp_mark_note on|off")
 end
@@ -39012,6 +39017,64 @@ do
         local fname = "KCD2MP_W232Set_" .. k
         _G[fname] = function(arg) return KCD2MP_W232Set(k, arg) end
         System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-232 " .. W232.HELP[k] .. " (default on): mp_" .. k .. " on|off")
+    end
+end
+
+-- ===== WO-233: story conversations played by the host's world, duels that hold, the marks (docs/WO-233-findings.md) =====
+-- Same shape as WO-232: every switch ships on; the agent tells this file the states (KCD2MP_W233Cfg, with the bench's twins applied);
+-- a console switch here goes to the agent. mp_w233_status lists them. Log tags: W233-CFG, W233-TOGGLE, W233-STATUS.
+do
+    W233 = W233 or {}
+    W233.on = W233.on or {}
+    W233.HELP = {
+        w233_clock_node = "the story: a conversation the story starts by itself counts as your conversation (its scene is not ended in the middle of it)",
+        w233_mark_odd = "marks: mark_odd <what you saw> keeps your words as the mark's note, as mark <what you saw> does",
+        w233_hide_calm = "conversations you listen to: the people out of the speaker's picture change at most once a second (no flicker)",
+    }
+    function KCD2MP_W233On(name)
+        local v = W233.on[tostring(name)]
+        if v == nil then return true end
+        return v
+    end
+    function KCD2MP_W233Cfg(list)
+        local n = 0
+        for kv in string.gmatch(tostring(list or ""), "[^,]+") do
+            local k, v = string.match(kv, "^%s*([%w_]+)=(%a+)%s*$")
+            if k and W233.HELP[k] then W233.on[k] = (v == "on"); n = n + 1 end
+        end
+        if n > 0 and not W233.told then
+            W233.told = true
+            local parts = {}
+            for k in pairs(W233.HELP) do parts[#parts + 1] = k .. "=" .. (KCD2MP_W233On(k) and "on" or "off") end
+            table.sort(parts)
+            mp_log("W233-CFG " .. table.concat(parts, " "))
+        end
+        return true
+    end
+    function KCD2MP_W233Set(name, arg)
+        local k = tostring(name)
+        if not W233.HELP[k] then mp_log("W233-TOGGLE unknown switch '" .. k .. "'"); return false end
+        local v = KCD2MP_Wo122ParseBool(arg)
+        if v == "bad" then mp_log("mp_" .. k .. ": expected on|off, got '" .. tostring(arg) .. "'"); return false end
+        if v == nil then mp_log("W233-TOGGLE mp_" .. k .. " is " .. (KCD2MP_W233On(k) and "on" or "off")); return true end
+        W233.on[k] = v
+        mp_log("W233-TOGGLE mp_" .. k .. " " .. (v and "on" or "off") .. " -- sent to the agent")
+        KCD2MP_EmitEvent("w233_cfg", k .. "=" .. (v and "on" or "off"))
+        return true
+    end
+    function KCD2MP_W233Status()
+        local parts = {}
+        for k in pairs(W233.HELP) do parts[#parts + 1] = "mp_" .. k .. "=" .. (KCD2MP_W233On(k) and "on" or "off") end
+        table.sort(parts)
+        mp_log("W233-STATUS " .. table.concat(parts, " ") .. " (the agent's numbers follow in its log: MP-W233-STATS)")
+        KCD2MP_EmitEvent("w233_status", "")
+        return true
+    end
+    System.AddCCommand("mp_w233_status", "KCD2MP_W233Status()", "WO-233: every WO-233 switch and the agent's numbers")
+    for k in pairs(W233.HELP) do
+        local fname = "KCD2MP_W233Set_" .. k
+        _G[fname] = function(arg) return KCD2MP_W233Set(k, arg) end
+        System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-233 " .. W233.HELP[k] .. " (default on): mp_" .. k .. " on|off")
     end
 end
 

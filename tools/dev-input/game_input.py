@@ -158,6 +158,12 @@ class Game:
         log(self.test, what)
 
     def key(self, name, down):
+        if down and name in ('home',):   # WO-233: the mod's quick-save key goes only to a bench copy with a verified save folder
+            sys.path.insert(0, os.path.join(HERE, '..', 'rig'))
+            import saveguard
+            for pid in self.pids:
+                try: saveguard.check_key(pid, name, log=lambda m: log(self.test, m))
+                except saveguard.Refused as ex: raise SystemExit(str(ex))
         i = INPUT(type=INPUT_KEYBOARD)
         ext = KEYEVENTF_EXTENDEDKEY if name in EXTENDED else 0
         i.u.ki = KEYBDINPUT(0, SCAN[name], KEYEVENTF_SCANCODE | ext | (0 if down else KEYEVENTF_KEYUP), 0, 0)

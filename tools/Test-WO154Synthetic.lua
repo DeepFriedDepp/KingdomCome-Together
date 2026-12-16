@@ -346,7 +346,7 @@ do
         end
     end
     check("e: every item calls the function its console command names", #bad == 0, table.concat(bad, " "))
-    check("e: 'Something's wrong here' is mark_odd exactly", CCMDS.mark_odd ~= nil and CCMDS.mark_odd.body == "KCD2MP_Mark('odd')" and item("report").arg == "odd")
+    check("e: 'Something's wrong here' is mark_odd exactly", CCMDS.mark_odd ~= nil and CCMDS.mark_odd.body == "KCD2MP_Mark('odd', [==[%line]==])" and item("report").arg == "odd")
     -- each switch: End once flips it through that function, End again flips it back
     for _, it in ipairs(M.ITEMS) do
         if it.kind == "onoff" or it.kind == "crime" then

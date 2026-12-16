@@ -104,7 +104,7 @@ public partial class GameBridge
     {
         var d = Wo184Rules.Parse(line);
         if (d.Kind is Wo184Rules.DialogKind.Request or Wo184Rules.DialogKind.Attempt)
-            Wo184ClockEdge(_w184Clock.Feed(d, Environment.TickCount64), "engine");
+            Wo184ClockEdge(Wo233ClockFeed(d, Environment.TickCount64), "engine");
     }
 
     /// <summary>The mod's talk events (WO-164's talk line: ask / start / end).</summary>
@@ -133,7 +133,7 @@ public partial class GameBridge
         long now = Environment.TickCount64;
         var d = Wo184Rules.Parse(line);
         if (d.Kind is not (Wo184Rules.DialogKind.None or Wo184Rules.DialogKind.Request or Wo184Rules.DialogKind.Attempt))
-            Wo184ClockEdge(_w184Clock.Feed(d, now), "engine");
+            Wo184ClockEdge(Wo233ClockFeed(d, now), "engine");
         if (line.StartsWith(Wo184Rules.ObserverPrefix, StringComparison.Ordinal))
         {
             if (line.Contains("started async waiting", StringComparison.Ordinal)) Volatile.Write(ref _w184LinePendingSince, Math.Max(now, 1));

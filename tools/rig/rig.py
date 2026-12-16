@@ -22,7 +22,7 @@ import json, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import machine, mirror, procs
+import machine, mirror, procs, saveguard
 
 REPO = os.path.abspath(os.path.join(HERE, '..', '..'))
 RIG = os.environ.get('KCDMP_RIG_DIR', os.path.join(REPO, 'release', 'w206rig'))
@@ -79,6 +79,8 @@ def api_up(port):
 
 
 def console(port, c, timeout=20):
+    # WO-233: a save or a quit goes only to a bench copy whose save folder the running game itself showed to be its throwaway one
+    saveguard.check_send(port, c, log=say)
     enc = urllib.parse.quote(c, safe='')
     if len(enc) > 1900: raise ValueError('command too long: %d encoded' % len(enc))
     # 503 = the game's API is busy with another request (an agent's batch): the command never ran, so it is sent again
@@ -104,16 +106,66 @@ def klog(root):
 
 # ---- the checks ------------------------------------------------------------------------------------------------------
 
-def saves_ok(tag):
-    """The real saves folder against the WO's hash list. A change stops the whole WO (the caller exits)."""
-    changed, gone, added = procs.saves_check(SAVES_A, HASHES)
-    expected, added = throwaway_split(added)
-    note('saves-check', tag=tag, changed=changed[:50], gone=gone[:50], added=added[:50], throwaway_new=expected[:50])
-    ok = not changed and not gone and not added
-    say('real saves hash list:', 'MATCH' if ok else 'DIFFERS changed=%d gone=%d added=%d' % (len(changed), len(gone), len(added)),
-        '(%d new file(s) in the throwaway %s, moved out by the rig)' % (len(expected), THROWAWAY) if expected else '')
-    for k in (changed + gone + added)[:20]: say('   ', k)
+DIRTY = os.path.join(RIG, 'saves-dirty.json')
+DIRTY_MSG = ('the real saves differ from the list: no run starts until the maintainer has looked '
+             '(see release/w206rig/saves-dirty.json)')
+
+
+def _mtime(p):
+    try: return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(os.path.getmtime(p)))
+    except OSError: return '?'
+
+
+def saves_report(saves_dir, hash_list):
+    """Every file added, changed or gone in the saves folder against the list, with sizes and times. Pure read."""
+    changed, gone, added = procs.saves_check(saves_dir, hash_list)
+    before = {}
+    with open(hash_list, encoding='utf-8') as f:
+        for l in f:
+            h, n, k = l.rstrip('\n').split('  ', 2)
+            before[k] = int(n)
+    size = lambda k: os.path.getsize(os.path.join(saves_dir, k))
+    return dict(
+        added=[dict(path=k, size=size(k), mtime=_mtime(os.path.join(saves_dir, k))) for k in added],
+        changed=[dict(path=k, old_size=before.get(k), size=size(k), mtime=_mtime(os.path.join(saves_dir, k))) for k in changed],
+        gone=[dict(path=k) for k in gone])
+
+
+def saves_lines(rep):
+    out = ['  added   %s  %d B  %s' % (e['path'], e['size'], e['mtime']) for e in rep['added']]
+    out += ['  changed %s  %s -> %d B  %s' % (e['path'], e['old_size'], e['size'], e['mtime']) for e in rep['changed']]
+    out += ['  gone    %s' % e['path'] for e in rep['gone']]
+    return out
+
+
+def saves_ok(tag, saves_dir=None, hash_list=None, record=True):
+    """The real saves folder against the WO's hash list. A change stops the whole WO (the caller exits). Every name is printed
+    (no cap), the full list goes into the run folder and into release/w206rig/saves-dirty.json (removed when clean)."""
+    saves_dir = saves_dir or SAVES_A
+    hash_list = hash_list or HASHES
+    rep = saves_report(saves_dir, hash_list)
+    ok = not (rep['added'] or rep['changed'] or rep['gone'])
+    if record:
+        note('saves-check', tag=tag, ok=ok, **rep)
+        try:
+            if ok:
+                if os.path.exists(DIRTY): os.remove(DIRTY)
+            else:
+                os.makedirs(os.path.dirname(DIRTY), exist_ok=True)
+                with open(DIRTY, 'w', encoding='utf-8') as f:
+                    json.dump(dict(t=time.strftime('%Y-%m-%d %H:%M:%S'), tag=tag, **rep), f, indent=1)
+        except OSError as e:
+            say('could not write', DIRTY, e)
+    say('real saves hash list:', 'MATCH' if ok else 'DIFFERS added=%d changed=%d gone=%d' % (len(rep['added']), len(rep['changed']), len(rep['gone'])))
+    for l in saves_lines(rep): say(l)
     return ok
+
+
+def saves_gate(tag):
+    """True when the real saves match the list; otherwise prints why and the caller must start nothing."""
+    if saves_ok(tag): return True
+    say(DIRTY_MSG)
+    return False
 
 
 # A.5 first ran copy A on the real saves folder's throwaway playline4: the host's own world saves wrote over the loaded save
@@ -129,15 +181,10 @@ def throwaway_split(added):
 
 
 def move_throwaway_new(tag):
-    """Move the copies' new autosaves out of the throwaway playline into the run folder (the hash list stays exact)."""
-    _, _, added = procs.saves_check(SAVES_A, HASHES)
-    exp, _ = throwaway_split(added)
-    dst = os.path.join(run_dir(), 'autosaves-%s' % tag)
-    for k in exp:
-        os.makedirs(dst, exist_ok=True)
-        os.replace(os.path.join(SAVES_A, k), os.path.join(dst, os.path.basename(k)))
-    note('throwaway-moved', tag=tag, files=exp)
-    return exp
+    """WO-233: the rig never moves, writes or deletes a file in the real saves folder (THROWAWAY is None since WO-206 A.5: there is
+    no throwaway inside it). Kept as a no-op for its callers; a file found there is reported by the saves check, never touched."""
+    note('throwaway-moved', tag=tag, files=[])
+    return []
 
 
 def checks(for_b):
@@ -214,6 +261,7 @@ def restore_profile_a():
 def up_a():
     st = load_state()
     if procs.matches(st.get('a')): say('copy A already up', st['a']['pid']); return 0
+    if not saves_gate('before-up-a'): return 3
     exe = os.path.join(mirror.ROOT_A, EXE_REL)
     argv = [exe] + (A_WINDOWED if os.environ.get('KCDMP_RIG_A_WINDOWED', '1') == '1' else [])
     keep_profile_a()
@@ -226,6 +274,7 @@ def up_a():
     r = wait_menu(w, rec, 300, 'A')
     note('a-menu', result=r, user_folder=w.user_folder, http_port=w.http_port)
     say('copy A:', r, 'user folder', w.user_folder, 'port', w.http_port)
+    if r == 'menu' and not guard_after_start('A', rec, klog(mirror.ROOT_A), t0, mirror.ROOT_A, lambda: w.http_port): return 1
     return 0 if r == 'menu' else 1
 
 
@@ -267,7 +316,25 @@ def up_b():
          device_lost=(a_watch.device_lost + w.device_lost)[:5])
     say('copy B:', r, 'user folder', w.user_folder, 'port', w.http_port, 'instance lines', w.multi[:3])
     if r == 'device-lost': down('all')
+    if r == 'menu' and not guard_after_start('B', rec, klog(rootb), t0, rootb, lambda: w.http_port): return 1
     return 0 if r == 'menu' else 1
+
+
+def guard_after_start(cid, rec, log_path, since, root, port_of):
+    """WO-233: the running game's own read-back of its save folder (its log line, then its sys_user_folder through its console);
+    recorded when inside this copy's throwaway folder, the game stopped by its process otherwise. True = verified."""
+    saveguard.forget(cid)
+    ok, why, folder, cvar, port = saveguard.read_back(
+        cid, rec, log_path, since, mirror.SAVED_GAMES, mirror.user_folders(cid), mirror.USER_FOLDER_REAL, port_of=port_of,
+        cvar_of=lambda port: lua_value(port, root, 'System.GetCVar("sys_user_folder")'), matches=procs.matches, stop=procs.stop,
+        say=say)
+    note('save-folder-guard', copy=cid, ok=ok, why=why, folder=folder, cvar=cvar, port=port)
+    if ok:
+        saveguard.record_verified(cid, rec, folder, cvar, port)
+        say('copy %s: save folder read back from the game: %s (sys_user_folder %s) -- inside its throwaway folder' % (cid, folder, cvar))
+    else:
+        say('copy %s REFUSED: %s' % (cid, why))
+    return ok
 
 
 def frame_id(port, root, wait=3.0):
@@ -414,13 +481,19 @@ def down(which='all'):
         rec = st.get(k)
         if not procs.matches(rec): say('copy', k.upper(), 'not running'); continue
         w = procs.LogWatch(klog(mirror.ROOT_A if k == 'a' else mirror.ROOT_B)); w.poll()
-        if w.http_port:
+        # WO-233: a quit (the game then writes its quit save) only to a copy whose own save folder was read back as its throwaway one;
+        # any other copy is stopped by its recorded process, with no quit and so no quit save
+        verified = saveguard.verified_for(pid=rec.get('pid'), matches=procs.matches)
+        if w.http_port and verified:
             try: console(w.http_port, '#System.Quit()', timeout=5)
             except Exception: pass
-        for _ in range(60):
-            if not procs.matches(rec): break
-            time.sleep(1)
+            for _ in range(60):
+                if not procs.matches(rec): break
+                time.sleep(1)
+        elif not verified:
+            say('copy', k.upper(), 'has no verified bench save folder: stopped by its process, never by a quit')
         r = 'quit' if not procs.matches(rec) else procs.stop(rec)
+        saveguard.forget(k.upper())
         note('stop', copy=k.upper(), result=r, pid=rec['pid'])
         say('copy', k.upper(), r)
         if k == 'a' and os.path.isdir(PROFILE_KEEP):   # A.4 ran copy A in the install: the player's profile is put back if changed

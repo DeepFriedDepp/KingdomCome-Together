@@ -26,7 +26,7 @@ import glob, json, os, re, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import dialogs, mirror, procs, rig
+import dialogs, saveguard, mirror, procs, rig
 
 COPIES = os.path.join(rig.RIG, 'copies')
 RELAY_PORT = int(os.environ.get('KCDMP_RIG_RELAY_PORT', '7790'))
@@ -72,6 +72,7 @@ def test_env():
 
 def prepare():
     """Fresh per-copy agent and DLL folders from the rig's build (release\\w206rig\\run\\agent, dll\\KCDMP_w206_*.dll)."""
+    if not rig.saves_gate('prepare'): sys.exit(3)   # the first step of every run: nothing is seeded while the real saves differ
     ddir = os.path.join(mirror.BUILD, 'dll') if os.environ.get('KCDMP_RIG_BUILD') else os.path.join(rig.RIG, 'dll')
     dlls = sorted(glob.glob(os.path.join(ddir, 'KCDMP_w2[0-9]*.dll')), key=os.path.getmtime)
     if not dlls: raise SystemExit('no DLL in the rig (run deploy.ps1)')
@@ -215,6 +216,7 @@ def up(cid):
     st = state()
     key = cid.lower()
     if procs.matches(st.get(key)): rig.say('copy', cid, 'already up'); return 0
+    if cid == 'A' and not rig.saves_gate('before-up-A'): return 3
     if cid == 'B':
         bad = rig.checks(for_b=True)
         if bad:
@@ -250,6 +252,15 @@ def up(cid):
         if w.device_lost: break
         if w.user_folder and mirror.COPIES[cid]['user_folder'].lower() not in w.user_folder.lower():
             rig.say('copy %s uses the user folder %s -- stopped at once' % (cid, w.user_folder)); procs.stop(rec); return 1
+        # WO-233: the moment the running game names its folder, the guard's own rule (the real one, or a self-test decoy, stops it)
+        if w.user_folder:
+            why = saveguard.folder_verdict(w.user_folder, mirror.SAVED_GAMES, mirror.user_folders(cid),
+                                           saveguard.real_names(mirror.USER_FOLDER_REAL))
+            if why:
+                rig.say('copy %s REFUSED before its menu: %s -- stopped at once by its process (no quit, no quit save)' % (cid, why))
+                rig.say('stop %s: %s' % (cid, procs.stop(rec))); rig.note('save-folder-guard', copy=cid, ok=False, why=why,
+                                                                          folder=w.user_folder, stage='before-menu')
+                return 1
         if w.menu or not procs.matches(rec): break
         time.sleep(1)
     if box:
@@ -259,6 +270,7 @@ def up(cid):
         rig.note('device-lost', copy=cid, lines=w.device_lost[:5]); rig.say('DEVICE-REMOVED: stopping both'); down(); return 1
     rig.note('menu', copy=cid, ok=w.menu, user_folder=w.user_folder, http_port=w.http_port)
     rig.say('copy', cid, 'menu' if w.menu else 'NOT at its menu', 'port', w.http_port, 'user folder', w.user_folder)
+    if w.menu and not rig.guard_after_start(cid, rec, log, t0, p['root'], lambda: w.http_port): return 1
     return 0 if w.menu else 1
 
 
@@ -549,10 +561,29 @@ def down(tag='run'):
     return 0 if ok and not bad else 3
 
 
+def savecmd(v, a):
+    """savecheck --saves <folder> --list <list>: the same check on any folder (0 clean, 3 not). savelist --saves <folder> --out
+    <file>: writes a list in the hash-list format."""
+    opt = lambda n: a[a.index(n) + 1] if n in a and a.index(n) + 1 < len(a) else None
+    folder = opt('--saves')
+    if not folder or not os.path.isdir(folder): print('--saves <existing folder> is required'); return 2
+    if v == 'savelist':
+        out = opt('--out')
+        if not out: print('--out <file> is required'); return 2
+        n = procs.saves_list(folder, out)
+        print('wrote %d entries to %s' % (n, out))
+        return 0
+    lst = opt('--list')
+    if not lst or not os.path.isfile(lst): print('--list <existing hash list> is required'); return 2
+    ok = rig.saves_ok('savecheck', folder, lst, record=False)
+    return 0 if ok else 3
+
+
 if __name__ == '__main__':
     v = sys.argv[1] if len(sys.argv) > 1 else ''
     a = sys.argv[2:]
     if v == 'prepare': prepare()
+    elif v in ('savecheck', 'savelist'): sys.exit(savecmd(v, a))
     elif v == 'relay': sys.exit(relay(a[0] if a else None))
     elif v == 'up': sys.exit(up(a[0]))
     elif v == 'guard':   # WO-207 0.2's dry run: would this copy (or this user folder) be started? Nothing is started.

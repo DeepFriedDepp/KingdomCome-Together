@@ -418,7 +418,7 @@ do
     check("K: every checklist marker is a console command", (function()
         for _, w in ipairs(KCD2MP_MARKS) do
             local c = CCMDS["mark_" .. w]
-            if not c or c.body ~= "KCD2MP_Mark('" .. w .. "')" then return false end
+            if not c or c.body ~= "KCD2MP_Mark('" .. w .. "', [==[%line]==])" then return false end   -- WO-233: the words after it are the note
         end
         return #KCD2MP_MARKS >= 40
     end)())

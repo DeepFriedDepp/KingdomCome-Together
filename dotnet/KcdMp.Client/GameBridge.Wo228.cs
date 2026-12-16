@@ -34,7 +34,7 @@ public partial class GameBridge
         {
             var body = new byte[6];
             body[0] = Protocol.Wo228SubConfig;
-            BitConverter.GetBytes(W228Switch.NativeBits(W228On) | W230Switch.NativeBits(W230On) | W231Switch.NativeBits(W231On) | W232Switch.NativeBits(W232On)).CopyTo(body, 1);   // WO-230's, WO-231's and WO-232's bits ride here
+            BitConverter.GetBytes(W228Switch.NativeBits(W228On) | W230Switch.NativeBits(W230On) | W231Switch.NativeBits(W231On) | W232Switch.NativeBits(W232On) | W233Switch.NativeBits(W233On)).CopyTo(body, 1);   // WO-230's, WO-231's and WO-232's bits ride here
             body[5] = Wo218Role();
             await _combat.Wo163Async(Protocol.Wo228Op, body);
         }
@@ -618,14 +618,20 @@ public partial class GameBridge
                     if (Wo228Rules.ParseBystanders(x.Payload) is { } b)
                     {
                         long now = Environment.TickCount64;
-                        bool fresh = cid.Value != lastCid || b.Text != lastText || !to.AsSpan().SequenceEqual(lastTo);
-                        if (fresh || now - sentAt >= 2000)
+                        // WO-233 w233_hide_calm: the same names in another order are no change, and a changed list waits 1 s after the last
+                        bool calm = W233On("w233_hide_calm");
+                        string names = calm ? Wo233Rules.SortedNames(b.Text) : b.Text;
+                        bool newTalk = cid.Value != lastCid || !to.AsSpan().SequenceEqual(lastTo);
+                        bool fresh = newTalk || names != lastText;
+                        bool due = calm ? Wo233Rules.HideDue(newTalk, names != lastText, now - sentAt) : fresh || now - sentAt >= 2000;
+                        if (due)
                         {
-                            string text = Wo228Rules.HideText(cid.Value, b.Text);
+                            if (fresh && !newTalk) Wo233NoteHideChange(now - sentAt);
+                            string text = Wo228Rules.HideText(cid.Value, names);
                             foreach (byte p in to) _ = Wo203SendConvAsync(p, Protocol.ConvHide, text);
                             if (fresh && (b.Count > 0 || lastText.Length > 0) && Interlocked.Increment(ref _w228HideOut) <= 10)
-                                Console.WriteLine($"W228-HIDE conversation {cid}: {b.Count} bystander(s) out of this game's picture, told to {to.Length} listener(s): {b.Text}");
-                            lastCid = cid.Value; lastText = b.Text; lastTo = to; sentAt = now;
+                                Console.WriteLine($"W228-HIDE conversation {cid}: {b.Count} bystander(s) out of this game's picture, told to {to.Length} listener(s): {names}");
+                            lastCid = cid.Value; lastText = names; lastTo = to; sentAt = now;
                         }
                     }
                     else if (Interlocked.Increment(ref _w228HideBad) <= 3) Console.WriteLine($"W228-HIDE the DLL's list refused ({x.Payload.Length} bytes)");
@@ -648,7 +654,9 @@ public partial class GameBridge
         // mp_w228_cam_self: this player's own figure among them = his own body is out of the starter's picture
         string[] others = Wo228Rules.HideWithoutSelf(names, _myGhostId, out bool self);
         bool selfOut = self && W228On("w228_cam_self");
-        if (key != Interlocked.Exchange(ref _w228HideLast, key) && Interlocked.Increment(ref _w228HideIn) <= 10)
+        bool changedIn = key != Interlocked.Exchange(ref _w228HideLast, key);
+        if (changedIn) Wo233NoteHideIn(src, cid, names.Length);   // WO-233: every changed list this listener's game draws, with the gap
+        if (changedIn && Interlocked.Increment(ref _w228HideIn) <= 10)
             Console.WriteLine($"W228-HIDE listening to {src}:{cid}: {others.Length} bystander(s) out of the starter's picture: {string.Join(';', others)}" +
                               (self ? $" -- and this player's own figure (his own body is {(selfOut ? "not drawn here either" : "left drawn: mp_w228_cam_self is off")})" : ""));
         _ = ExecLuaAsync(Wo228Rules.HideLua(src, cid, others, selfOut));

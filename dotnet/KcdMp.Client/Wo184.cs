@@ -55,7 +55,8 @@ public static class Wo184Rules
     /// <summary>A dialogue line of the engine, read for the clock.</summary>
     public enum DialogKind { None, Chat, Request, Attempt, Start, End, Interrupted, Cancel }
 
-    public readonly record struct DialogLine(DialogKind Kind, int Id, bool Dude, bool Monolog, bool Bark, string Npc, bool Forced = false);
+    /// <summary>Node (WO-233 w233_clock_node): the start came from the story's "(ForceDialogNode)" -- the engine logs these "forced = false".</summary>
+    public readonly record struct DialogLine(DialogKind Kind, int Id, bool Dude, bool Monolog, bool Bark, string Npc, bool Forced = false, bool Node = false);
 
     private static readonly Regex RxChat = new(@"^OnChatWithFocus: Dude->(?<npc>[A-Za-z0-9_.\-]+)", RegexOptions.CultureInvariant);
     private static readonly Regex RxRequest = new(@"^Soul 'Dude' requested dialog\. Assigned id is (?<id>\d+)", RegexOptions.CultureInvariant);
@@ -88,7 +89,8 @@ public static class Wo184Rules
             bool monolog = m.Groups["kind"].Value.Contains("monolog", StringComparison.OrdinalIgnoreCase)
                            || m.Groups["rest"].Value.Contains("DoMonologue", StringComparison.Ordinal);
             bool bark = Wo137Rules.IsBarkAttempt(souls) || souls.Contains("meta override: COMBAT_", StringComparison.Ordinal);
-            return new DialogLine(DialogKind.Start, Id(m), HasDude(souls), monolog, bark, "", m.Groups["forced"].Value == "true");
+            return new DialogLine(DialogKind.Start, Id(m), HasDude(souls), monolog, bark, "", m.Groups["forced"].Value == "true",
+                                  m.Groups["rest"].Value.Contains("(ForceDialogNode)", StringComparison.Ordinal));
         }
         if ((m = RxEnd.Match(line)).Success)
         {
@@ -204,8 +206,9 @@ public static class Wo184Rules
                 return _open && (_npc.Length == 0 || _npc == npc) ? Close("the talk ended") : Edge.None;
         }
 
-        /// <summary>One engine dialogue line (Parse's result).</summary>
-        public Edge Feed(DialogLine d, long now)
+        /// <summary>One engine dialogue line (Parse's result). nodeStarts (WO-233 w233_clock_node): a start of the story's ForceDialogNode
+        /// with Henry opens the clock by itself, as a "forced = true" start does (the engine logs those starts "forced = false").</summary>
+        public Edge Feed(DialogLine d, long now, bool nodeStarts = false)
         {
             if (d.Kind == DialogKind.Chat) return Ask(d.Npc, now);
             lock (_gate)
@@ -226,7 +229,8 @@ public static class Wo184Rules
                         if (d.Id >= 0 && _closedSet.Contains(d.Id)) return Edge.None;
                         if (_open) { _id = d.Id; _confirmed = true; return Edge.None; }   // a talk's chat handing over to its haggle: the same conversation
                         // by itself (no talk asked) only a FORCED dialogue with Henry is a conversation of his (a quest's, an NPC's address)
-                        return d.Forced ? Open(now, d.Id, "", "a forced dialogue with Henry started", true) : Edge.None;
+                        if (d.Forced) return Open(now, d.Id, "", "a forced dialogue with Henry started", true);
+                        return d.Node && nodeStarts ? Open(now, d.Id, "", "the story's forced dialogue with Henry started (ForceDialogNode)", true) : Edge.None;
                     case DialogKind.End:
                     case DialogKind.Interrupted:
                         if (d.Id >= 0 && _otherSet.Contains(d.Id)) return Edge.None;

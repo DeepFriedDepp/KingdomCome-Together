@@ -132,6 +132,18 @@ def sha(p):
     return h.hexdigest()
 
 
+def saves_list(saves_dir, out):
+    """Write the hash list of a whole folder tree ("sha  size  relpath", sorted). Returns the entry count."""
+    rows = []
+    for d, _, fs in os.walk(saves_dir):
+        for fn in fs:
+            p = os.path.join(d, fn)
+            rows.append('%s  %d  %s' % (sha(p), os.path.getsize(p), os.path.relpath(p, saves_dir)))
+    with open(out, 'w', encoding='utf-8', newline='\n') as f:
+        for r in sorted(rows, key=lambda r: r.split('  ', 2)[2]): f.write(r + '\n')
+    return len(rows)
+
+
 def saves_check(saves_dir, hash_list):
     """(changed, gone, added) against the hash list written at the WO's backup ("sha  size  relpath" lines)."""
     before = {}

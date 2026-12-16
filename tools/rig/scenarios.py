@@ -57,6 +57,8 @@ class Copy:
         and the defender stalled behind it, missing the swings after; a lost turn is only a turn)."""
         # one try, a short timeout: rig.console retries a busy API (503) for up to ~40 s, and d7's defender stalled behind it again
         import urllib.parse, urllib.request
+        import saveguard
+        saveguard.check_send(self.port, '#' + code, log=lambda m: rig.say(m))   # WO-233: never a save or a quit to an unverified copy
         enc = urllib.parse.quote('#' + code, safe='')
         try:
             with urllib.request.urlopen('http://localhost:%d/api/System/Console/ExecuteString?command=%s' % (self.port, enc), timeout=1.5) as resp:
