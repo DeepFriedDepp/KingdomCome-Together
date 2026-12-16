@@ -9078,8 +9078,32 @@ function KCD2MP_NpcSyncTick()
     end
 
     local now = os.clock()
-    if (now - (KCD2MP._npcScanAt or 0)) * 1000 >= KCD2MP.npcSync.scanMs then
+    local scanDue = (now - (KCD2MP._npcScanAt or 0)) * 1000 >= KCD2MP.npcSync.scanMs
+    -- WO-233 (mp_w233_scan_jump): the host's player moved more than 30 m since the last scan (a scene's fade, a fast travel, a story
+    -- placement): the people around him are looked for now, not up to scanMs later. Bench p2-rh3: the report's fader moved the host
+    -- 164 m at 08:29:38.3, the next scan came after it, Bergov's copy on the joiner was bound 08:29:41.6 and stood 9.95 m off his place
+    -- at the first line (08:29:40.5).
+    if not scanDue and isAuthority and player and KCD2MP._npcScanPos and KCD2MP_W233On and KCD2MP_W233On("w233_scan_jump") then
+        W233.scanPosScratch = W233.scanPosScratch or { x = 0, y = 0, z = 0 }
+        local okp, jp = pcall(player.GetWorldPos, player, W233.scanPosScratch)
+        if okp and jp then
+            local dx, dy = jp.x - KCD2MP._npcScanPos.x, jp.y - KCD2MP._npcScanPos.y
+            if dx * dx + dy * dy > 900 then
+                scanDue = true
+                W233.scanJumps = (W233.scanJumps or 0) + 1
+                if W233.scanJumps <= 20 or W233.scanJumps % 50 == 0 then
+                    mp_log(string.format("W233-SCAN the host moved %.0f m since the last NPC scan: the people around him are looked for now [n=%d]",
+                        math.sqrt(dx * dx + dy * dy), W233.scanJumps))
+                end
+            end
+        end
+    end
+    if scanDue then
         KCD2MP._npcScanAt = now
+        if isAuthority and player then
+            local okp, jp = pcall(player.GetWorldPos, player)
+            if okp and jp then KCD2MP._npcScanPos = { x = jp.x, y = jp.y } end
+        end
         -- WO-102.5 Phase 4: the co-location hysteresis, same cadence as the
         -- rescan it gates (mp_npc_rescan reads KCD2MP.wo1025.together).
         -- Decided BEFORE the rescan so a transition this tick is reflected
@@ -39083,6 +39107,8 @@ do
         w233_pose_smooth = "conversations you listen to: a speaker the other player's dialogue turns or moves is shown turning smoothly, not in steps four times a second (the torture talk's jitter)",
         w233_talk_tail = "people: a copy's own schedule stays blocked for 10 s after its conversation with you ends (Klara's copy walked off 36 m right after her talk)",
         w233_join_first = "conversations you listen to: when the story moves the host away, you are placed beside him and listening before its first line (no stale placement puts you back where he stood before the fade)",
+        w233_join_live = "conversations you listen to: a line still being spoken when you join the conversation is voiced on your game, not only shown as a subtitle",
+        w233_scan_jump = "people: when the host is moved far at once (a fade, a fast travel), the people around him are shown on your game at once, not up to 2 s later (Bergov stood 10 m off his place at the report's first line)",
         w233_seat_host = "people: a copy whose host NPC sits down is sent to that seat as soon as the host's NPC is on it, even from far off (Klara stood 36 m away at the start of her talk)",
     }
     function KCD2MP_W233On(name)

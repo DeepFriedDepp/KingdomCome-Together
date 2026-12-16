@@ -27,7 +27,7 @@ public partial class GameBridge
     }
 
     private readonly ConcurrentDictionary<int, W233Conv> _w233Convs = new();
-    private long _w233MemConvs, _w233MemAsked, _w233MemUsed, _w233MemSent, _w233MemIn, _w233MemUnread;
+    private long _w233MemConvs, _w233MemAsked, _w233MemUsed, _w233MemSent, _w233MemIn, _w233MemUnread, _w233MemTakes;
 
     /// <summary>The forwarded engine lines (the host): a story conversation's head, its choice rows, its end.</summary>
     private void Wo233MemoryOnEngineLine(string line)
@@ -70,20 +70,33 @@ public partial class GameBridge
                 Interlocked.Increment(ref _w233MemAsked);
             }
             await Task.Delay(Wo233Memory.TakeAfterMs);
-            var r = await _combat.Wo163Async(Protocol.Wo228Op, new byte[] { Wo233Memory.Sub, Wo233Memory.ModeTake });
-            var answers = Wo233Memory.ParseAnswers(r is { Ok: true } x ? Encoding.ASCII.GetString(x.Payload) : null);
-            var used = new List<string>();
-            int unread = 0;
-            foreach (var a in answers)
+            // the DLL's reply holds three answers of a report's long path: take until every asked name is answered (Wo233Memory.MaxTakes)
+            var answers = new List<(int Result, string Path, string Name)>();
+            int takes = 0;
+            while (takes < Wo233Memory.MaxTakes)
             {
-                if (a.Path != conv.Path || !names.Contains(a.Name)) continue;
-                if (a.Result == 1) used.Add(a.Name);
-                else if (a.Result < 0) unread++;
+                takes++;
+                var r = await _combat.Wo163Async(Protocol.Wo228Op, new byte[] { Wo233Memory.Sub, Wo233Memory.ModeTake });
+                var part = Wo233Memory.ParseAnswers(r is { Ok: true } x ? Encoding.ASCII.GetString(x.Payload) : null);
+                answers.AddRange(part);
+                if (part.Count == 0 || Wo233Memory.Unanswered(names, conv.Path, answers).Count == 0) break;
+            }
+            var missing = Wo233Memory.Unanswered(names, conv.Path, answers);
+            Interlocked.Add(ref _w233MemTakes, takes);
+            var used = new List<string>();
+            int unread = missing.Count;
+            var last = new Dictionary<string, int>(StringComparer.Ordinal);   // one answer a name (the newest)
+            foreach (var a in answers) if (a.Path == conv.Path && names.Contains(a.Name)) last[a.Name] = a.Result;
+            foreach (string nm in names)
+            {
+                if (!last.TryGetValue(nm, out int res)) continue;
+                if (res == 1) used.Add(nm);
+                else if (res < 0) unread++;
             }
             Interlocked.Add(ref _w233MemUnread, unread);
             Interlocked.Add(ref _w233MemUsed, used.Count);
             string tail = conv.Path[(conv.Path.LastIndexOf('.') + 1)..];
-            Console.WriteLine($"W233-MEMORY host: conversation {cid} ({tail}) offered {names.Length} choice(s); used in this world: {(used.Count == 0 ? "none" : string.Join(", ", used))}{(unread > 0 ? $"; {unread} not read here" : "")}{(used.Count > 0 ? " -- sent to the partners" : "")}");
+            Console.WriteLine($"W233-MEMORY host: conversation {cid} ({tail}) offered {names.Length} choice(s); used in this world: {(used.Count == 0 ? "none" : string.Join(", ", used))}{(unread > 0 ? $"; {unread} not read here" : "")}; {takes} take(s){(used.Count > 0 ? " -- sent to the partners" : "")}");
             foreach (string nm in used)
             {
                 Interlocked.Increment(ref _w233MemSent);
@@ -108,5 +121,5 @@ public partial class GameBridge
 
     private string Wo233MemoryStats() =>
         $"memory_convs={Interlocked.Read(ref _w233MemConvs)} memory_asked={Interlocked.Read(ref _w233MemAsked)} memory_used={Interlocked.Read(ref _w233MemUsed)} " +
-        $"memory_sent={Interlocked.Read(ref _w233MemSent)} memory_in={Interlocked.Read(ref _w233MemIn)} memory_unread={Interlocked.Read(ref _w233MemUnread)}";
+        $"memory_sent={Interlocked.Read(ref _w233MemSent)} memory_in={Interlocked.Read(ref _w233MemIn)} memory_unread={Interlocked.Read(ref _w233MemUnread)} memory_takes={Interlocked.Read(ref _w233MemTakes)}";
 }

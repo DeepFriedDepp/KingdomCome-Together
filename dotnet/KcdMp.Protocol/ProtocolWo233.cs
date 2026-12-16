@@ -50,10 +50,16 @@ public static class W233Switch
     /// (bench p2-rr1: a 3 s space test finished after both and put the leader back 141 m off, at the host's place before the fade; the
     /// listen's first try was refused, "farther than 30 m", and the joiner heard the first line as a subtitle only); (b) a listener the
     /// host's story moved away from (more than 30 m) is placed at the offer and joins at once, not a second later (bench p2-rh1: placed
-    /// 2.2 s after the offer, joined after the first line had begun). The agent's own (no DLL bit).</summary>
+    /// 2.2 s after the offer, joined after the first line had begun). The agent's own (no DLL bit).
+    /// w233_scan_jump -- the host's NPC scan runs at once when the host's player moved more than 30 m since the last scan (a scene's fade, a
+    /// fast travel), not up to 2 s later (bench p2-rh3: the report's fader moved the host 164 m, Bergov's copy on the joiner was bound 3.3 s
+    /// after it and stood 9.95 m off his place at the first line). The script's own (no DLL bit).
+    /// w233_join_live -- a line still being spoken when a listener's join reaches the starter goes to him as a live line with its own start,
+    /// so his game's late-line rule voices it; before, it went as an "earlier" line, shown and never voiced (bench p2-rr1, p2-rh1, p2-rmt:
+    /// the join came 0.4-0.5 s after the first line began, 52 of 53 voiced). The agent's own (no DLL bit).</summary>
     public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host",
         "w233_story_reward", "w233_story_memory", "w233_profile_fast", "w233_host_ff", "w233_scene_seat", "w233_seat_host", "w233_pose_smooth",
-        "w233_talk_tail", "w233_join_first"];
+        "w233_talk_tail", "w233_join_first", "w233_scan_jump", "w233_join_live"];
 
     public static readonly HashSet<string> DefaultOff = [];
 

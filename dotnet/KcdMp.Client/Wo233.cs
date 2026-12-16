@@ -6,6 +6,15 @@ namespace KcdMp.Client;
 /// <summary>WO-233's pure rules (docs/WO-233-findings.md).</summary>
 public static class Wo233Rules
 {
+    // ---------------------------------------------------------------- w233_join_live (Phase 2: every line voiced)
+    // Bench p2-rr1, p2-rh1 (p2e) and p2-rmt (p2f): the listener's join reached the host 0.4-0.5 s after the conversation's first line had
+    // begun; the host sent that line as an "earlier" one, which the listener shows as a subtitle and never voices (52 of 53 voiced).
+
+    /// <summary>A line the host keeps is still being spoken at <paramref name="nowHostMs"/> (the relay's clock): sent to a joining
+    /// listener as a live line with its own start, so the listener's own late-line rule (WO-213 E.4) voices it.</summary>
+    public static bool LiveAtJoin(long nowHostMs, long startHostMs, int durMs) =>
+        startHostMs > 0 && durMs > 0 && nowHostMs >= startHostMs - 2_000 && nowHostMs - startHostMs < durMs;
+
     // ---------------------------------------------------------------- w233_hide_calm (Phase 2 item 4)
     // The 0.67.0 field (host listening to the joiner's conversation 387, 20:24:14-18): the starter's list of bystanders out of the picture
     // went to the listener four times in 1.4 s -- the engine hides and shows the bodies it is still dressing after the scene, and the DLL's
@@ -293,6 +302,23 @@ public static class Wo233Memory
         b[4 + p.Length] = (byte)n.Length;
         n.CopyTo(b, 5 + p.Length);
         return b;
+    }
+
+    /// <summary>The DLL hands its answers back in a reply of at most 512 bytes (pipe_server.cpp, WO-163's batched cap), a whole quest path
+    /// in each (a report's path is 140 characters: three answers a take), and keeps the rest for the next take. <c>p2-rf1</c>: one take
+    /// read seq113, seq114 and henry_chce_vyslech_po_zlym, and the leader's own stance (henry_spis_mucit_nechce, the fourth) was never
+    /// answered -- so it never reached his game and Necessary Evil offered him its first row only. The host takes until every name it
+    /// asked about has an answer, a take brings nothing, or <see cref="MaxTakes"/> takes were made.</summary>
+    public const int MaxTakes = 16;
+
+    /// <summary>The names of <paramref name="path"/> asked about that have no answer yet (an answer of another path is not one).</summary>
+    public static List<string> Unanswered(IEnumerable<string> names, string path, IEnumerable<(int Result, string Path, string Name)> answers)
+    {
+        var got = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var a in answers) if (a.Path == path) got.Add(a.Name);
+        var left = new List<string>();
+        foreach (string n in names) if (!got.Contains(n)) left.Add(n);
+        return left;
     }
 
     /// <summary>The DLL's reads ("&lt;result&gt; &lt;path&gt;|&lt;name&gt;" a line; 1 = used, 0 = not, below 0 = not read).</summary>

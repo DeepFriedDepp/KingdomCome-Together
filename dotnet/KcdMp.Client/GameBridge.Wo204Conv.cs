@@ -65,16 +65,18 @@ public partial class GameBridge
         string sn = Wo204Rules.StringNameOf(l.Path);
         if (sn.Length == 0) { Wo207LineDropped(l, "no string name in the voice path"); return; }
         Wo204Rules.ConvLineMsg msg;
+        // WO-213 E.4: the line's start on the relay's clock (both agents' shared clock), so the listener can tell how late it is; kept with
+        // the line (WO-233 w233_join_live: a listener who joins while it is still spoken gets it live)
+        long startHost = UnixMs() + (long)Math.Round(ClockOffsetMs is double o && double.IsFinite(o) ? o : 0.0) - l.AgeMs;
         lock (c)
         {
-            msg = new Wo204Rules.ConvLineMsg(c.Cid, ++c.LineId, me ? "@" : speaker, me ? (config.PlayerName ?? "") : "", me, sn, l.Path, (int)(l.Dur * 1000), false);
+            msg = new Wo204Rules.ConvLineMsg(c.Cid, ++c.LineId, me ? "@" : speaker, me ? (config.PlayerName ?? "") : "", me, sn, l.Path, (int)(l.Dur * 1000), false, startHost);
             c.Lines.Add(msg);
             if (c.Lines.Count > Wo204Rules.ConvLinesKept) c.Lines.RemoveAt(0);
         }
         Wo228ProbeLine('S', msg.Cid, _myGhostId, msg.Speaker, msg.DurMs, l.AgeMs);
         if (to.Length == 0) return;
-        // WO-213 E.4: the line's start on the relay's clock (both agents' shared clock), so the listener can tell how late it is
-        string text = Wo204Rules.LineText(msg, UnixMs() + (long)Math.Round(ClockOffsetMs is double o && double.IsFinite(o) ? o : 0.0) - l.AgeMs);
+        string text = Wo204Rules.LineText(msg, startHost);
         Interlocked.Add(ref _w204LinesOut, to.Length);
         _ = Task.Run(async () => { foreach (byte p in to) await Wo203SendConvAsync(p, Protocol.ConvLine, text); });
     }
@@ -90,11 +92,22 @@ public partial class GameBridge
             earlier = [.. c.Lines];
             if (c.Open && c.Rows.Count > 0) opts = Wo204Rules.OptionsText(c.Cid, c.DecId, 0, c.Rows);
         }
+        // WO-233 (w233_join_live): a line still being spoken when the join lands goes as a live line with its own start (the listener's
+        // late-line rule voices it), not as an earlier one, which the listener only shows (bench p2-rr1, p2-rh1, p2-rmt: 52 of 53 voiced)
+        bool joinLive = W233On("w233_join_live");
+        long nowHost = UnixMs() + (long)Math.Round(ClockOffsetMs is double o && double.IsFinite(o) ? o : 0.0);
         _ = Task.Run(async () =>
         {
-            foreach (var e in earlier) await Wo203SendConvAsync(W3cPeerOf(listener), Protocol.ConvLine, Wo204Rules.LineText(e with { Earlier = true }, 0));
+            int live = 0;
+            foreach (var e in earlier)
+            {
+                bool isLive = joinLive && Wo233Rules.LiveAtJoin(nowHost, e.StartHostMs, e.DurMs);
+                if (isLive) live++;
+                await Wo203SendConvAsync(W3cPeerOf(listener), Protocol.ConvLine,
+                    isLive ? Wo204Rules.LineText(e, e.StartHostMs) : Wo204Rules.LineText(e with { Earlier = true }, 0));
+            }
             if (opts is not null) await Wo203SendConvAsync(W3cPeerOf(listener), Protocol.ConvOptions, opts);
-            Console.WriteLine($"WO204-CONV partner {listener} joined conversation {talk.Cid}: {earlier.Count} earlier line(s){(opts is null ? "" : ", the open options")} sent");
+            Console.WriteLine($"WO204-CONV partner {listener} joined conversation {talk.Cid}: {earlier.Count} earlier line(s){(live > 0 ? $" ({live} still spoken: sent live, W233-JOINLIVE)" : "")}{(opts is null ? "" : ", the open options")} sent");
         });
     }
 

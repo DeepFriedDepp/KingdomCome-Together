@@ -353,6 +353,21 @@ public class W233StoryHostTests
     }
 }
 
+public class W233JoinLiveTests
+{
+    [Fact]
+    public void A_line_still_spoken_when_the_listener_joins_goes_live_and_a_finished_one_does_not()
+    {
+        // p2-rmt: the first line began at 40.193, the join landed at 40.664 (471 ms later); a report line lasts seconds
+        Assert.True(Wo233Rules.LiveAtJoin(40_664, 40_193, 3_500));
+        Assert.False(Wo233Rules.LiveAtJoin(44_000, 40_193, 3_500));   // over before the join
+        Assert.False(Wo233Rules.LiveAtJoin(40_664, 0, 3_500));        // no start known: an earlier line, as before
+        Assert.False(Wo233Rules.LiveAtJoin(40_664, 40_193, 0));
+        Assert.True(Wo233Rules.LiveAtJoin(40_000, 41_000, 3_500));    // a clock a second off still counts as spoken
+        Assert.False(Wo233Rules.LiveAtJoin(30_000, 41_000, 3_500));   // a start far ahead of now is a bad stamp
+    }
+}
+
 public class W233MemoryTests
 {
     private const string Head = "Barbora.trosecko.nebakovPruzkum.zpatky_na_troskach.bergov__report_z_nebakovske_mise_a_start_m08.bergov__report_z_nebakovske_mise_a_start_m08";
@@ -378,6 +393,36 @@ public class W233MemoryTests
     [InlineData("[ID: 436] 1) nodots [used=false]")]
     [InlineData("Topic index '1' selected.")]
     public void Other_lines_are_not_choice_rows(string? line) => Assert.Null(Wo233Memory.ParseChoiceRow(line));
+
+    /// <summary>p2-rf1: the DLL's take answers what fits in its 512-byte reply (the native side cuts there and keeps the rest). Five
+    /// choices of the report: one take holds three; the leader's stance, the fourth, was never answered.</summary>
+    [Fact]
+    public void A_reply_of_512_bytes_holds_three_answers_and_the_host_takes_again_for_the_rest()
+    {
+        string[] names = { "seq113", "seq114", "henry_chce_vyslech_po_zlym", "henry_spis_mucit_nechce", "henry_mucit_nechce" };
+        int[] res = { 0, 1, 0, 1, 0 };
+        var lines = new List<string>();
+        for (int i = 0; i < names.Length; i++) lines.Add($"{res[i]} {Head}|{names[i]}");
+        // the DLL's take (wo200.cpp w233_ledger mode 2): whole lines while line + 2 bytes fit in the reply's 512
+        static (string Reply, int Used) Take(List<string> q)
+        {
+            var sb = new System.Text.StringBuilder();
+            int used = 0;
+            for (; used < q.Count; used++) { if (sb.Length + q[used].Length + 2 >= 512) break; sb.Append(q[used]).Append('\n'); }
+            return (sb.ToString(), used);
+        }
+        var first = Take(lines);
+        Assert.Equal(3, first.Used);
+        var answers = Wo233Memory.ParseAnswers(first.Reply);
+        Assert.Equal(new[] { "henry_spis_mucit_nechce", "henry_mucit_nechce" }, Wo233Memory.Unanswered(names, Head, answers));
+        var second = Take(lines.GetRange(first.Used, lines.Count - first.Used));
+        answers.AddRange(Wo233Memory.ParseAnswers(second.Reply));
+        Assert.Empty(Wo233Memory.Unanswered(names, Head, answers));
+        Assert.Contains(answers, a => a.Name == "henry_spis_mucit_nechce" && a.Result == 1);
+        // an answer of another dialogue's path is not an answer of this one
+        Assert.Equal(new[] { "seq113" }, Wo233Memory.Unanswered(new[] { "seq113" }, Head, new[] { (1, "a.b.c", "seq113") }));
+        Assert.True(Wo233Memory.MaxTakes >= 5);
+    }
 
     [Fact]
     public void A_mark_goes_over_the_bus_and_back()
