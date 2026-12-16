@@ -19,8 +19,12 @@ public static class W233Switch
     /// w233_story_host -- a story conversation the joiner's step starts (the forced or fader dialogue its replay reaches in the host's world)
     /// is played by the host's world, with the joiner brought beside the host first; the joiner's own copy never starts, and the joiner
     /// decides it: his answer is the one the host's game takes (the host's own confirm and skip are held while he decides; after 30 s
-    /// without his answer the host may answer).</summary>
-    public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host"];
+    /// without his answer the host may answer).
+    /// w233_obj_either -- an objective finished by either player counts for both: a journal objective the joiner's own world completes (an engine
+    /// item trigger over his inventory: the herb objectives) is asked of the host, which pulses the same completion while its State still has
+    /// the joiner's old value (Phase 4 A).</summary>
+    public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host",
+        "w233_obj_either"];
 
     public static readonly HashSet<string> DefaultOff = [];
 

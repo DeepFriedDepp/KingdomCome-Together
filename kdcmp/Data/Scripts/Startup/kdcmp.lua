@@ -39036,6 +39036,7 @@ do
         w233_mark_odd = "marks: mark_odd <what you saw> keeps your words as the mark's note, as mark <what you saw> does",
         w233_hide_calm = "conversations you listen to: the people out of the speaker's picture change at most once a second (no flicker)",
         w233_story_host = "the story: a story conversation the joiner's step starts is played by the host's world with both of you there, and the joiner answers it (the host may answer after 30 s); its money and rewards are the joiner's",
+        w233_obj_either = "the story: an objective you finish yourself (the herbs for Klara) counts for the host too: your game asks the host's world, which finishes it if it still stands where yours began"
     }
     function KCD2MP_W233On(name)
         local v = W233.on[tostring(name)]
