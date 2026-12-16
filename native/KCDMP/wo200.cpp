@@ -2069,18 +2069,73 @@ void* line_find(const std::string& path, const char* name, std::string* dlg, int
     return nullptr;
 }
 
-// the host's detour of C_RPGDialog slot 0 (any thread the dialogue runs on: the engine's main thread, its dialogue update)
+// WO-233 (bench p2-rr1..rr3: 0 of 928-1,184 calls kept, and no line ever reached the finder): the game hands a dialogue's lines on from
+// the quest system's worker threads too -- the quest's own nodes are evaluated there (WO204-NEAR's distance triggers log from five
+// threads in the same runs) -- and the detour's main-thread test let every such call through to the host's Henry. The led dialogue's
+// sequence container is found here on the main thread (its quest node, the ledger's offset), once a led path is set; on another thread
+// the detour asks the game's own by-name finder over that container (DialogModule.dll+0x136450 -> +0x136180, read here: a profiler
+// marker, then a walk of the container calling the name predicate -- no lock, no allocation), under the fault guard.
+std::string g_lineContPath;   // under g_w231Mx: the led path the container below belongs to
+std::string g_lineContDlg;    // under g_w231Mx: the dialogue node's own path
+void* g_lineCont = nullptr;   // under g_w231Mx
+uint64_t g_lineContAt = 0;    // under g_w231Mx: the led start (g_w233LedAt) it was found for -- a later lead of the same path finds it anew
+std::atomic<uint32_t> c_lineOffMain{0}, c_lineOffMainKept{0}, c_lineNoCont{0};
+struct ContFind { void* cont; int result; };   // 1 a dialogue node; -2 not one
+bool cont_visit(void* node, void* ctx) {
+    auto* c = static_cast<ContFind*>(ctx);
+    char cls[160] = "";
+    rtti_name(node, cls, sizeof cls);
+    if (!std::strstr(cls, "DialogueNode@") || !std::strstr(cls, "dialogmodule")) { c->result = -2; return true; }
+    c->cont = static_cast<char*>(node) + g_led.container;
+    c->result = 1;
+    return true;
+}
+// the host, main thread: the led dialogue's container, found once per led path (the path itself or the path less its last part)
+void line_cont_tick() {
+    std::string path;
+    uint64_t at = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_w231Mx);
+        if (g_w233LedAt == 0 || g_w233LineEndAt >= g_w233LedAt || g_w233LedPath.empty() || (g_lineContPath == g_w233LedPath && g_lineContAt == g_w233LedAt)) return;
+        path = g_w233LedPath;
+        at = g_w233LedAt;
+    }
+    ContFind c{nullptr, -2};
+    std::string dlg = path;
+    if (!(wo137::visit_node(path.c_str(), &cont_visit, &c) && c.result == 1)) {
+        c = ContFind{nullptr, -2};
+        const size_t dot = path.rfind('.');
+        if (dot != std::string::npos && dot > 0) { dlg = path.substr(0, dot); wo137::visit_node(dlg.c_str(), &cont_visit, &c); }
+    }
+    {
+        std::lock_guard<std::mutex> lk(g_w231Mx);
+        g_lineContPath = path;
+        g_lineContAt = at;
+        g_lineCont = c.result == 1 ? c.cont : nullptr;
+        g_lineContDlg = c.result == 1 ? dlg : std::string();
+    }
+    logf("W233-LINE the led conversation's lines: %s %s (a line handed on from any thread is looked up there)",
+         c.result == 1 ? "its dialogue node is" : "NO dialogue node at the path or above it:", c.result == 1 ? dlg.c_str() : path.c_str());
+}
+
+// the host's detour of C_RPGDialog slot 0 (any thread the dialogue runs on: the engine's main thread, its dialogue update, the quest
+// system's workers)
 void hooked_rpg_line(void* self, void* participants, void* targets, void* seq, bool firstUse, bool counts, bool skillcheck) {
     c_lineCalls.fetch_add(1, std::memory_order_relaxed);
-    // the test below finds a quest node: the engine's main thread only (the dialogue's own update); any other thread passes through
-    if (g_role.load() == kRoleHost && g_led.armed && wo228::on(wo228::kBitW233StoryReward) &&
-        wo228::on(wo228::kBitW233StoryHost) && GetCurrentThreadId() == main_thread::main_thread_id()) {
-        std::string path;
+    // the test below: on the main thread the line's quest node is found (line_find); on another thread the led dialogue's container, found
+    // on the main thread (line_cont_tick), is asked by the game's own finder
+    if (g_role.load() == kRoleHost && g_led.armed && wo228::on(wo228::kBitW233StoryReward) && wo228::on(wo228::kBitW233StoryHost)) {
+        const bool mainT = GetCurrentThreadId() == main_thread::main_thread_id();
+        std::string path, cdlg;
+        void* cont = nullptr;
         {
             // try only: the engine calls this inside its dialogue update, and a caller of ours may hold the lock around an engine call
             std::unique_lock<std::mutex> lk(g_w231Mx, std::try_to_lock);
             const uint64_t now = now_ms();
-            if (lk.owns_lock() && g_w233LedAt != 0 && now - g_w233LedAt <= kW233LedKeepMs && g_w233LineEndAt < g_w233LedAt) path = g_w233LedPath;
+            if (lk.owns_lock() && g_w233LedAt != 0 && now - g_w233LedAt <= kW233LedKeepMs && g_w233LineEndAt < g_w233LedAt) {
+                path = g_w233LedPath;
+                if (g_lineContPath == path && g_lineContAt == g_w233LedAt) { cont = g_lineCont; cdlg = g_lineContDlg; }
+            }
         }
         void* vt = nullptr;
         char name[96] = "", role[64];
@@ -2090,13 +2145,26 @@ void hooked_rpg_line(void* self, void* participants, void* targets, void* seq, b
             const uint32_t k = c_lineSkip.fetch_add(1, std::memory_order_relaxed) + 1;
             if (k <= 30 || k % 200 == 0)
                 logf("W233-LINE a line inside the led conversation goes to the host's Henry as before: first_use=%d counts=%d skillcheck=%d "
-                     "sequence=%s (vtable %p, want %p) name=%s [n=%u]", firstUse ? 1 : 0, counts ? 1 : 0, skillcheck ? 1 : 0, isSeq ? "yes" : "no", vt,
-                     g_line.seqVft, name[0] ? name : "-", k);
+                     "sequence=%s (vtable %p, want %p) name=%s thread=%s [n=%u]", firstUse ? 1 : 0, counts ? 1 : 0, skillcheck ? 1 : 0, isSeq ? "yes" : "no", vt,
+                     g_line.seqVft, name[0] ? name : "-", mainT ? "main" : "worker", k);
         }
         if (!path.empty() && firstUse && counts && named) {
             std::string dlg;
             int r = 0;
-            if (line_find(path, name, &dlg, &r) == seq) {
+            void* found = nullptr;
+            if (mainT) found = line_find(path, name, &dlg, &r);
+            else {
+                c_lineOffMain.fetch_add(1, std::memory_order_relaxed);
+                if (!cont) { r = -4; c_lineNoCont.fetch_add(1, std::memory_order_relaxed); }
+                else {
+                    const char* nm = name;
+                    void* s = nullptr;
+                    if (fault::guarded(g_lineFindSite, [&] { s = g_led.find(cont, &nm); })) { found = s; r = s ? 1 : -1; dlg = cdlg; }
+                    else r = -3;
+                }
+            }
+            if (found == seq) {
+                if (!mainT) c_lineOffMainKept.fetch_add(1, std::memory_order_relaxed);
                 int32_t repId = 0;
                 rd(seq, kSeqRepId, &repId);
                 if (repId == 0) (role[0] = '-', role[1] = 0);   // the line changes no reputation: its role does not matter
@@ -2121,8 +2189,9 @@ void hooked_rpg_line(void* self, void* participants, void* targets, void* seq, b
             }
             const uint32_t o = c_lineOther.fetch_add(1, std::memory_order_relaxed) + 1;
             if (o <= 30 || o % 200 == 0)
-                logf("W233-LINE line %s is not found as a line of the led conversation %s here (finder result %d, dialogue %s) -- the host's Henry "
-                     "keeps it [n=%u]", name, path.c_str(), r, dlg.empty() ? "-" : dlg.c_str(), o);
+                logf("W233-LINE line %s is not found as a line of the led conversation %s here (finder result %d%s, dialogue %s, thread %s) -- the "
+                     "host's Henry keeps it [n=%u]", name, path.c_str(), r, r == -4 ? ": its container is not found yet" : "", dlg.empty() ? "-" : dlg.c_str(),
+                     mainT ? "main" : "worker", o);
         }
     }
     g_line.orig(self, participants, targets, seq, firstUse, counts, skillcheck);
@@ -2240,6 +2309,7 @@ int line_give(const LineJob& j, char* why, size_t wn) {
 
 void w233_line_tick() {
     if (!g_line.done) line_resolve();
+    if (g_line.armed && g_led.armed && g_role.load() == kRoleHost) line_cont_tick();   // the led dialogue's container (the detour's other threads)
     std::vector<std::string> jobs;
     {
         std::lock_guard<std::mutex> lk(g_w233RewMx);
@@ -2256,9 +2326,9 @@ void w233_line_tick() {
 }
 int w233_line_status(char* out, int n) {
     return std::snprintf(out, static_cast<size_t>(n), "line_hook=%s why=%s calls=%u led_skipped=%u led_kept=%u other_dialogue=%u give_asked=%u given=%u "
-                         "used_here=%u failed=%u npcs_missing=%u", g_line.armed ? "armed" : "off", g_line.why, c_lineCalls.load(), c_lineSkip.load(), c_lineLed.load(),
-                         c_lineOther.load(), c_w233LineGiveAsked.load(), c_lineGiven.load(), c_lineUsedHere.load(), c_lineFail.load(),
-                         c_lineNpcMissing.load());
+                         "used_here=%u failed=%u npcs_missing=%u off_main=%u off_main_kept=%u no_container=%u", g_line.armed ? "armed" : "off", g_line.why,
+                         c_lineCalls.load(), c_lineSkip.load(), c_lineLed.load(), c_lineOther.load(), c_w233LineGiveAsked.load(), c_lineGiven.load(),
+                         c_lineUsedHere.load(), c_lineFail.load(), c_lineNpcMissing.load(), c_lineOffMain.load(), c_lineOffMainKept.load(), c_lineNoCont.load());
 }
 const bool kW233LineReg = wo221::add_status("w233_line", &w233_line_status);
 
