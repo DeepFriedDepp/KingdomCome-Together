@@ -17,6 +17,7 @@
 #include "wo189.h"
 #include "wo200.h"
 #include "wo200_rules.h"
+#include "wo225.h"
 #include "wo228.h"
 
 #include <windows.h>
@@ -71,6 +72,7 @@ std::atomic<uint32_t> g_holdMs{static_cast<uint32_t>(kHoldBoundMs)};
 std::atomic<uint32_t> c_graphHeld{0};   // WO-230: Play requests of a quest-played scene kept back for the host's copy
 std::atomic<uint32_t> c_events{0}, c_own{0}, c_mod{0}, c_held{0}, c_released{0}, c_pulses{0}, c_directs{0}, c_starts{0}, c_ffStops{0},
                       c_timeOff{0}, c_timeBack{0}, c_seqSets{0}, c_seqStops{0}, c_seqSpeeds{0};   // c_seqSpeeds: WO-202 V.1
+std::atomic<uint32_t> c_onceKept{0};   // WO-233 (w233_scene_once): re-checks that did not play a scene a second time
 std::atomic<bool> g_armed{false};
 const char* g_why = "not installed";
 
@@ -215,6 +217,7 @@ struct Held {
     bool done = false; int rechecks = 0;
     bool graphPlay = false, playWanted = false;   // WO-230: held at the quest's own Play request (AutoPlay off), and that request came
     uint64_t playAtMs = 0;
+    bool sawProgress = false;   // WO-233 (w233_scene_once): this copy was seen in progress since its release (it has played)
 };
 struct Partner { std::string name; uint64_t atMs; };
 struct TimeGate { void* cs = nullptr; void* cfg = nullptr; uint8_t orig = 1; std::string name; uint64_t atMs = 0; };
@@ -358,6 +361,7 @@ void release(Held& h, Release why) {
     if (h.graphPlay) {   // WO-230: the quest's own Play request, kept back, is fired now; one that has not come yet passes when it does
         h.rechecks = 2;
         const std::string how = h.playWanted ? play_initialized(h) : std::string("the quest has not asked for its Play yet: it passes when it does");
+        { bool a2 = false, p2 = false; player_view(h.cfg, &a2, &p2); if (p2) h.sawProgress = true; }   // WO-233 (w233_scene_once)
         c_released.fetch_add(1);
         char det[200];
         std::snprintf(det, sizeof det, "why=%s play_request=%s held_ms=%llu", release_name(why), h.playWanted ? "kept back" : "not yet",
@@ -375,7 +379,9 @@ void release(Held& h, Release why) {
     switch (act) {
         case Act::Gone: how = "the handler no longer holds it (a load?) -- nothing written"; h.rechecks = 2; break;
         case Act::AlreadyPlaying: wr<uint8_t>(h.cfg, kCfgAutoPlay, h.autoPlay); how = "already playing; AutoPlay back"; h.rechecks = 2; break;
-        case Act::Pulse: how = play_initialized(h); wr<uint8_t>(h.cfg, kCfgAutoPlay, h.autoPlay); h.rechecks = 1; break;
+        case Act::Pulse: how = play_initialized(h); wr<uint8_t>(h.cfg, kCfgAutoPlay, h.autoPlay); h.rechecks = 1;
+            { bool a2 = false, p2 = false; player_view(h.cfg, &a2, &p2); if (p2) h.sawProgress = true; }   // WO-233 (w233_scene_once)
+            break;
         case Act::RestoreOnly: wr<uint8_t>(h.cfg, kCfgAutoPlay, h.autoPlay); how = "AutoPlay back (still initializing: the game plays it itself)"; break;
     }
     c_released.fetch_add(1);
@@ -392,7 +398,17 @@ void recheck(Held& h) {
     if (!wo137::visit_node(h.path.c_str(), &read_node, &r) || !r.holds) { h.rechecks = 2; return; }
     bool active = false, prog = false;
     player_view(h.cfg, &active, &prog);
-    if (!recheck_stuck(active, prog)) return;
+    if (prog) h.sawProgress = true;
+    const bool once = wo225::on(wo225::kBitW233SceneOnce);
+    if (!recheck_replays(active, prog, r.state, h.sawProgress, once)) {
+        if (recheck_stuck(active, prog)) {   // only the switch kept it: said, with what the old rule would have done
+            const uint32_t k = c_onceKept.fetch_add(1) + 1;
+            logf("WO194-HOLD re-check '%s': NOT played again %llu ms after the release (handler_state=%d, seen in progress since the release=%d): "
+                 "a scene that has played is not played a second time (w233_scene_once) [n=%u]", h.name.c_str(),
+                 static_cast<unsigned long long>(now_ms() - h.doneAtMs), r.state, h.sawProgress ? 1 : 0, k);
+        }
+        return;
+    }
     const std::string how = r.state == 2 ? play_initialized(h) : (wo189::play_active(h.cfg) == 1 ? (c_directs.fetch_add(1), std::string("C_CutscenePlayer::PlayCutscene")) : std::string("the player's call refused"));
     char det[160];
     std::snprintf(det, sizeof det, "still initialized %llu ms after the release (handler_state=%d)", static_cast<unsigned long long>(now_ms() - h.doneAtMs), r.state);
@@ -516,10 +532,10 @@ int status_text(char* out, int n) {
     size_t holds = 0, gates = 0, partner = 0;
     { std::lock_guard<std::mutex> lk(g_mx); holds = g_holds.size(); gates = g_gates.size(); partner = g_partner.size(); }
     return std::snprintf(out, n, "hook=%s role=%u hold=%d ff_stop=%d time_gate=%d hold_ms=%u own=%u mod=%u held=%u released=%u pulses=%u directs=%u starts=%u "
-                         "ff_stops=%u time_off=%u time_back=%u seq_sets=%u seq_stops=%u seq_speeds=%u speed_slots=%d open_holds=%zu time_gates=%zu partner_scenes=%zu graph_play_held=%u seq=%s",
+                         "ff_stops=%u time_off=%u time_back=%u seq_sets=%u seq_stops=%u seq_speeds=%u speed_slots=%d open_holds=%zu time_gates=%zu partner_scenes=%zu graph_play_held=%u once_kept=%u seq=%s",
                          g_why, g_role.load(), g_hold.load() ? 1 : 0, g_ffStop.load() ? 1 : 0, g_timeGate.load() ? 1 : 0, g_holdMs.load(), c_own.load(),
                          c_mod.load(), c_held.load(), c_released.load(), c_pulses.load(), c_directs.load(), c_starts.load(), c_ffStops.load(), c_timeOff.load(),
-                         c_timeBack.load(), c_seqSets.load(), c_seqStops.load(), c_seqSpeeds.load(), g_speedOk ? 1 : 0, holds, gates, partner, c_graphHeld.load(), g_movieWhy);
+                         c_timeBack.load(), c_seqSets.load(), c_seqStops.load(), c_seqSpeeds.load(), g_speedOk ? 1 : 0, holds, gates, partner, c_graphHeld.load(), c_onceKept.load(), g_movieWhy);
 }
 
 uint8_t handle(uint8_t op, const uint8_t* body, size_t len, uint8_t* out, size_t cap, size_t* outLen) {

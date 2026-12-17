@@ -296,14 +296,32 @@ public static class Wo204Rules
         return o;
     }
 
-    /// <summary>Each non-player role -> its soul: the one the file binds when the engine's conversation has it, the rest in the order the
-    /// engine logged the conversation's souls (the player's own role, HENRY, stays the starter's figure).</summary>
+    /// <summary>A soul's own name without its place prefix: "ttro_zajatec" -> "zajatec", "tkop_ptacek" -> "ptacek" (no prefix: the name).</summary>
+    public static string NameCore(string soul)
+    {
+        int u = soul.IndexOf('_');
+        return u > 0 && u < soul.Length - 1 ? soul[(u + 1)..] : soul;
+    }
+
+    /// <summary>Each non-player role -> its soul: the one the file binds when the engine's conversation has it, then (WO-233) a role
+    /// that carries exactly one soul's own name takes that soul, the rest in the order the engine logged the conversation's souls (the
+    /// player's own role, HENRY, stays the starter's figure).</summary>
     public static Dictionary<string, string> MapRoles(IReadOnlyList<(string Role, string? Soul)> roles, IReadOnlyList<string> others)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var left = others.ToList();
         foreach (var (role, soul) in roles)
             if (!Wo203ConvRules.IsPlayerRole(role) && soul is not null && left.Contains(soul)) { map[role] = soul; left.Remove(soul); }
+        // WO-233 Phase 4 D: a role the file binds to no soul takes the one person whose name it carries (the torture talk: the file
+        // names ZAJATEC_MUCIRNA_TROSKY, PTACEK, HENRY in that order and the engine logged tkop_ptacek, ttro_zajatec -- by order alone the
+        // prisoner's role went to Ptacek and Ptacek's to the prisoner, on the bench (p4-tl2) and in the 0.67.0 field alike)
+        foreach (var (role, _) in roles)
+        {
+            if (Wo203ConvRules.IsPlayerRole(role) || map.ContainsKey(role)) continue;
+            var hits = left.Where(s => NameCore(s) is { Length: >= 3 } c && role.Contains(c, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (hits.Count == 1 && roles.Count(r => !map.ContainsKey(r.Role) && NameCore(hits[0]) is { } c2 && r.Role.Contains(c2, StringComparison.OrdinalIgnoreCase)) == 1)
+            { map[role] = hits[0]; left.Remove(hits[0]); }
+        }
         foreach (var (role, _) in roles)
             if (!Wo203ConvRules.IsPlayerRole(role) && !map.ContainsKey(role) && left.Count > 0) { map[role] = left[0]; left.RemoveAt(0); }
         return map;

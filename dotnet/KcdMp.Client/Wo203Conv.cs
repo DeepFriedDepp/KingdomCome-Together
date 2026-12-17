@@ -20,6 +20,17 @@ public static class Wo203ConvRules
     public static bool IsPlayerRole(string who) => who is "HENRY" or "HRAC";
 
     private static readonly Regex AnimLine = new(@"^\[ID: (\d+)\] DialogCommand-Anim: dialogId=\d+, who=([A-Z0-9_]+), anim=(ADLG_[A-Za-z0-9_]+)", RegexOptions.Compiled);
+    private static readonly Regex MoodLine = new(@"^\[ID: (\d+)\] DialogCommand-Mood: dialogId=\d+, who=([A-Z0-9_]+), mood=([A-Za-z0-9_]{1,31})$", RegexOptions.Compiled);
+
+    /// <summary>WO-233 Phase 4 D: "[ID: 407] DialogCommand-Mood: dialogId=407, who=ZAJATEC_MUCIRNA_TROSKY, mood=tortureVictim" -> (407, the role,
+    /// the mood); null for any other line.</summary>
+    public static (int Cid, string Who, string Mood)? ParseMood(string line)
+    {
+        var m = MoodLine.Match(line.TrimEnd());
+        if (!m.Success || !int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int cid)) return null;
+        return (cid, m.Groups[2].Value, m.Groups[3].Value);
+    }
+
     private static readonly Regex Soul = new(@"^[A-Za-z0-9_]{1,64}$", RegexOptions.Compiled);
     private static readonly Regex Frag = new(@"^ADLG_[A-Za-z0-9_]{1,60}$", RegexOptions.Compiled);
 

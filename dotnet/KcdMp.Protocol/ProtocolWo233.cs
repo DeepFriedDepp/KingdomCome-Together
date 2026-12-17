@@ -73,7 +73,7 @@ public static class W233Switch
     public static readonly string[] Names = ["w233_clock_node", "w233_mark_odd", "w233_hide_calm", "w233_story_host",
         "w233_story_reward", "w233_story_memory", "w233_profile_fast", "w233_host_ff", "w233_scene_seat",
         "w233_duel_quiet", "w233_duel_lock", "w233_duel_ease", "w233_duel_ledger", "w233_seat_host", "w233_pose_smooth", "w233_talk_tail",
-        "w233_twin_anim", "w233_obj_either", "w233_join_first", "w233_scan_jump", "w233_join_live"];
+        "w233_twin_anim", "w233_obj_either", "w233_join_first", "w233_scan_jump", "w233_join_live", "w233_scene_once"];
 
     public static readonly HashSet<string> DefaultOff = [];
 
@@ -101,10 +101,12 @@ public static class W233Switch
     public const uint Native225SeatHost = 1u << 25;
     /// <summary>wo225.h kBitW233TalkTail.</summary>
     public const uint Native225TalkTail = 1u << 26;
+    /// <summary>wo225.h kBitW233SceneOnce: the cutscene hold's re-check never plays a scene that has played (bench p5-s1, p5-s2).</summary>
+    public const uint Native225SceneOnce = 1u << 27;
 
     /// <summary>The bits of WO-225's native word that are WO-233's (the agent ORs them into that word).</summary>
     public static uint Native225Bits(Func<string, bool> on) =>
-        (on("w233_seat_host") ? Native225SeatHost : 0) | (on("w233_talk_tail") ? Native225TalkTail : 0);
+        (on("w233_seat_host") ? Native225SeatHost : 0) | (on("w233_talk_tail") ? Native225TalkTail : 0) | (on("w233_scene_once") ? Native225SceneOnce : 0);
 
     /// <summary>The DLL's bits: they ride in WO-228's native word.</summary>
     public static uint NativeBits(Func<string, bool> on) =>

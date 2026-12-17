@@ -49,6 +49,14 @@ int wo194_tests(int* passed) {
     WCHECK(release_act(true, false, false, 1) == Act::RestoreOnly, "still queued: AutoPlay back only");
     WCHECK(release_act(true, true, false, 1) == Act::RestoreOnly, "active but not yet initialized: AutoPlay back only");
     WCHECK(recheck_stuck(true, false) && !recheck_stuck(true, true) && !recheck_stuck(false, false), "the re-check plays only an active, idle configuration");
+    // WO-233 (w233_scene_once), bench p5-s1 / p5-s2: the gate-open scene had played and ended (state 5) when the 4 s re-check came
+    WCHECK(!recheck_replays(true, false, 5, true, true) && !recheck_replays(true, false, 5, false, true) && !recheck_replays(true, false, 2, true, true),
+           "switch on: a scene that has played (seen in progress, or its handler past Play) is not played again");
+    WCHECK(recheck_replays(true, false, 2, false, true) && recheck_replays(true, false, 1, false, true),
+           "switch on: a copy still waiting for its Play (or still initializing) and never seen playing is played, as before");
+    WCHECK(!recheck_replays(true, false, 3, false, true), "switch on: a handler past its Play is not played again");
+    WCHECK(recheck_replays(true, false, 5, true, false), "switch off: as before (the twin)");
+    WCHECK(!recheck_replays(true, true, 2, false, true) && !recheck_replays(false, false, 2, false, false), "never a scene in progress or not active");
     WCHECK(kRecheckMs[0] == 1500 && kRecheckMs[1] == 4000, "re-checks at 1.5 s and 4 s");
     // D: the time gate
     WCHECK(time_gate_wanted(kRoleJoiner, true, true, true), "the joiner's scene with its own time: the host's clock gives it");

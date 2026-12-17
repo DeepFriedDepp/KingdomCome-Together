@@ -163,7 +163,7 @@ public class W233StoryHostTests
         Assert.Contains("w233_talk_tail", W233Switch.Names);
         Assert.True(W233Switch.Default("w233_talk_tail"));
         Assert.Equal(1u << 26, W233Switch.Native225Bits(n => n == "w233_talk_tail"));
-        Assert.Equal((1u << 25) | (1u << 26), W233Switch.Native225Bits(_ => true));
+        Assert.Equal((1u << 25) | (1u << 26) | (1u << 27), W233Switch.Native225Bits(_ => true));   // 27: w233_scene_once (Phase 5 A)
         Assert.Equal(0u, W233Switch.NativeBits(n => n == "w233_talk_tail"));
         Assert.Equal(0u, W225Switch.NativeBits(_ => true) & W233Switch.Native225Bits(_ => true));
     }

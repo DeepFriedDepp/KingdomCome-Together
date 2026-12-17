@@ -35,6 +35,38 @@ public class Wo203CamTests
     }
 
     [Fact]
+    public void TheAnnounceSaysWhereTheStarterStood()   // WO-233 (w233_join_first), bench p4-nh2 / p4-nx1
+    {
+        string a = Wo203CamRules.AnnounceText(503, "normal", true, "tkop_ptacek", ["tkop_ptacek", "ttro_bergov"], true, (2443.47f, 2627.01f, 222.61f));
+        Assert.Equal("v1|503|normal|1|forced|tkop_ptacek|tkop_ptacek;ttro_bergov|2443.5,2627.0,222.6|-", a);
+        Assert.True(Wo203CamRules.TryParseAnnounce(a, out int cid, out _, out bool j, out string anchor));   // the older reader still reads it
+        Assert.Equal((503, true, "tkop_ptacek"), (cid, j, anchor));
+        Assert.True(Wo203CamRules.AnnounceStartsByItself(a));
+        Assert.True(Wo203CamRules.TryParseAnnounceAt(a, out float x, out float y, out float z));
+        Assert.Equal((2443.5f, 2627.0f, 222.6f), (x, y, z));
+        string tagged = Wo209Rules.WithForcedTag(a, "Barbora.x.y", 12345);   // WO-209's tag keeps the place
+        Assert.True(Wo203CamRules.TryParseAnnounceAt(tagged, out float tx, out _, out _));
+        Assert.Equal(2443.5f, tx);
+        Assert.True(Wo209Rules.TryParseForcedTag(tagged, out string path, out long ms));
+        Assert.Equal(("Barbora.x.y", 12345L), (path, ms));
+    }
+
+    [Fact]
+    public void AnAnnounceWithoutAPlaceSaysNone()
+    {
+        Assert.False(Wo203CamRules.TryParseAnnounceAt(Wo203CamRules.AnnounceText(1, "normal", true, "a", ["a"]), out _, out _, out _));
+        Assert.False(Wo203CamRules.TryParseAnnounceAt(Wo203CamRules.AnnounceText(1, "normal", true, "a", ["a"], false, (0f, 0f, 0f)), out _, out _, out _));
+        Assert.Equal("0,0,0", Wo203CamRules.AtText((float.NaN, 1f, 2f)));
+        Assert.Equal("0,0,0", Wo203CamRules.AtText(null));
+        Assert.False(Wo203CamRules.TryParseAnnounceAt("v1|1|normal|1|-|a|a|1,2|-", out _, out _, out _));
+        Assert.False(Wo203CamRules.TryParseAnnounceAt("v1|1|normal|1|-|a|a|x,2,3|-", out _, out _, out _));
+        Assert.False(Wo203CamRules.TryParseAnnounceAt("v1|1|normal|1|-|a|a|1,NaN,3|-", out _, out _, out _));
+        Assert.False(Wo203CamRules.TryParseAnnounceAt("v1|1|normal|1|-|a|a|1,2,3", out _, out _, out _));
+        Assert.True(Wo203CamRules.TryParseAnnounceAt("v1|1|normal|1|-|a|a|-12.5,3,4|-", out float x, out _, out _));
+        Assert.Equal(-12.5f, x);
+    }
+
+    [Fact]
     public void SessionTextsRoundTrip()
     {
         string a = Wo203CamRules.AnnounceText(233, "normal", true, "ttkc_barbora", ["ttkc_barbora"]);

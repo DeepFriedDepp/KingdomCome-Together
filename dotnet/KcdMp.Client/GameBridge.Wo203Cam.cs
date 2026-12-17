@@ -76,7 +76,10 @@ public partial class GameBridge
             bool byItself = head is { } hd && Wo208Rules.StartsByItself(hd.Origin);
             if (byItself) { talk.ForcedPath = head!.Value.Path; talk.ForcedStartMs = Wo203CamRules.HostMs(QpcMs(), QpcMs(), UnixMs(), ClockOffsetMs); }
             Console.WriteLine($"WO203B-TALK this player's conversation {t.Cid} ({t.Kind}) with {string.Join(',', t.Others)} -- announced to {to.Count} partner(s){(byItself ? " (it started by itself: the partner near listens in)" : "")}");
-            string text = Wo203CamRules.AnnounceText(t.Cid, t.Kind, true, talk.Anchor, t.Others, byItself);
+            // WO-233 (w233_join_first): where this player stands now (the DLL's 10 Hz read of its own body: fresh under a fader, unlike the
+            // position stream the partner sees) -- a partner who reads this player's figure at an old place is not joined from afar
+            (float X, float Y, float Z)? at = W233On("w233_join_first") && _w179HavePos ? (_w179X, _w179Y, _w179Z) : null;
+            string text = Wo203CamRules.AnnounceText(t.Cid, t.Kind, true, talk.Anchor, t.Others, byItself, at);
             if (byItself) text = Wo209Rules.WithForcedTag(text, talk.ForcedPath, talk.ForcedStartMs);   // WO-209 D.2: which dialogue, and when
             _ = Task.Run(async () => { foreach (byte p in to) await Wo203SendConvAsync(p, Protocol.ConvAnnounce, text); });
             if (byItself) Wo209CheckForcedTwin(talk, null);   // WO-209 D.2: the partner runs the same forced talk already?
@@ -212,6 +215,8 @@ public partial class GameBridge
             case Protocol.ConvAnnounce:
                 if (!Wo203CamRules.TryParseAnnounce(m.Text, out int acid, out _, out bool joinable, out string anchor)) { Interlocked.Increment(ref _w3cBad); return; }
                 lock (_w3cLock) { if (joinable) _w3cOffers[src] = (acid, anchor); else _w3cOffers.Remove(src); }
+                if (joinable && Wo203CamRules.TryParseAnnounceAt(m.Text, out float apx, out float apy, out float apz)) _w233OfferAt[src] = (acid, apx, apy, apz);   // WO-233
+                else _w233OfferAt.TryRemove(src, out _);
                 if (Wo209Rules.TryParseForcedTag(m.Text, out string fpath, out long fstart))   // WO-209 D.2: the partner's forced talk
                 {
                     _w209PartnerForced[src] = (acid, fpath, fstart, anchor);
@@ -309,6 +314,7 @@ public partial class GameBridge
             {
                 bool autoJoin = f.Length == 3 && f[2] == "auto";   // WO-208 C.4: the mod listened in by itself
                 if (Wo228HoldsJoin(starter, cid, autoJoin)) break;   // WO-228: not while this player's own scene plays; asked again after it
+                if (autoJoin && Wo233HoldsFarJoin(starter, cid)) { _ = Wo228SceneTickAsync(); break; }   // WO-233 (w233_join_first): placed first
                 bool ok;
                 lock (_w3cLock)
                 {

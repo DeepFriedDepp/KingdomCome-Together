@@ -52,7 +52,10 @@ constexpr uint32_t kBitW233SeatHost = 1u << 25;
 // WO-233 (w233_talk_tail): a copy whose conversation here ended keeps its own schedule refused for talkhold::kTailS more (talk_hold.cpp):
 // WO-170 leaves a copy running until its dialogue's scene ends, and Klara's own schedule moved her copy 36 m in that time (bench p2-kj4)
 constexpr uint32_t kBitW233TalkTail = 1u << 26;
-constexpr uint32_t kBitsDefault = (kBitsAll & ~kBitDuel) | kBitW233SeatHost | kBitW233TalkTail;
+// WO-233 (w233_scene_once): the cutscene hold's re-check never plays a scene that has played (wo194.cpp recheck; wo194_rules.h
+// recheck_replays) -- the siege's gate-open scene played twice on the joiner and the game crashed (bench p5-s1, p5-s2)
+constexpr uint32_t kBitW233SceneOnce = 1u << 27;
+constexpr uint32_t kBitsDefault = (kBitsAll & ~kBitDuel) | kBitW233SeatHost | kBitW233TalkTail | kBitW233SceneOnce;
 
 uint8_t role();            // 0 none, 1 the host, 2 a joiner in the host's world
 bool on(uint32_t bit);     // the agent's word, less the bench twin's

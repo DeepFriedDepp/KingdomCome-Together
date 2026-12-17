@@ -26,6 +26,21 @@ public class W233TwinAnimTests
     }
 
     [Fact]
+    public void The_roles_mood_goes_with_the_play_as_its_tag()   // p4-tl2: the host's prisoner hangs in chains under "tortureVictim"
+    {
+        var rows = new[] { ("ttro_zajatec", "ADLG_Listen+tortureVictim"), ("tkop_ptacek", "ADLG_Listen") };
+        var s = Wo233TwinRules.Plan(Played(("ttro_zajatec", "ADLG_Listen")), rows, true, true);
+        Assert.Equal(S(("ttro_zajatec", "ADLG_Listen+tortureVictim"), ("tkop_ptacek", "ADLG_Listen")), s.ToArray());   // a new mood is a new play
+        Assert.Equal(("ADLG_Listen", "tortureVictim"), Wo233TwinRules.Split("ADLG_Listen+tortureVictim"));
+        Assert.Equal(("ADLG_Listen", ""), Wo233TwinRules.Split("ADLG_Listen"));
+        Assert.True(Wo233TwinRules.PlayOk("ADLG_Confusion+tortureVictim"));
+        Assert.False(Wo233TwinRules.PlayOk("ADLG_Listen+neutral"));
+        Assert.False(Wo233TwinRules.PlayOk("ADLG_Listen+a+b"));
+        Assert.False(Wo233TwinRules.PlayOk("MotionIdle+tortureVictim"));
+        Assert.False(Wo233TwinRules.PlayOk(null));
+    }
+
+    [Fact]
     public void A_speaker_whose_twin_stops_or_who_leaves_the_rows_is_let_go()
     {
         var played = Played(("tkop_ptacek", "ADLG_Listen"), ("ttro_zajatec", "ADLG_Confusion"));

@@ -82,6 +82,16 @@ inline Act release_act(bool nodeHoldsCfg, bool cfgActive, bool inProgress, int h
 /// The re-check after a restore: the active configuration that still does not play is played the game's own way.
 inline bool recheck_stuck(bool cfgActive, bool inProgress) { return cfgActive && !inProgress; }
 
+/// WO-233 (w233_scene_once): "active and not in progress" is also a scene that has played and ended and whose configuration the player
+/// has not cleared yet (the siege's gate-open scene on the joiner, bench p5-s1 and p5-s2: handler state 5 at the 4 s re-check, 3.7 s
+/// after its content began; the re-check played it a second time and the game crashed within a second, both runs). With the switch
+/// on, the re-check plays only a copy that was never seen in progress since the release and whose handler has not gone past its Play
+/// (state 2 or below: 2 = initialized and waiting, 3 = in progress, 5 = what the ended gate scene read); off, as before.
+inline bool recheck_replays(bool cfgActive, bool inProgress, int handlerState, bool sawProgress, bool once) {
+    if (!recheck_stuck(cfgActive, inProgress)) return false;
+    return !once || (!sawProgress && handlerState <= 2);
+}
+
 /// A: a copy's FastForward is stopped only on the joiner, with the switch on, never the local player's.
 inline bool ff_stop_allowed(uint8_t role, bool on, uint32_t eid, uint32_t playerEid) { return role == kRoleJoiner && on && eid != 0 && eid != playerEid; }
 

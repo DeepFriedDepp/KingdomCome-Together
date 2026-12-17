@@ -526,6 +526,6 @@ public partial class GameBridge
         $"led_picks={Interlocked.Read(ref _w233LedPicks)} led_host_held={Interlocked.Read(ref _w233LedHostHeld)} led_host_may={Interlocked.Read(ref _w233LedHostMays)} " +
         $"led_skips={Interlocked.Read(ref _w233LedSkips)} skips_ignored={Interlocked.Read(ref _w233SkipsIgnored)} skips_sent={Interlocked.Read(ref _w233SkipsSent)} " +
         $"led_changes={Interlocked.Read(ref _w233LedChanges)} brings_sent={Interlocked.Read(ref _w233BringsSent)} brings_in={Interlocked.Read(ref _w233BringsIn)} " +
-        $"brought={Interlocked.Read(ref _w233Brought)} bring_refused={Interlocked.Read(ref _w233BringRefused)} listen_placed_at_once={Interlocked.Read(ref _w233ListenAtOnce)} " +
+        $"brought={Interlocked.Read(ref _w233Brought)} bring_refused={Interlocked.Read(ref _w233BringRefused)} listen_placed_at_once={Interlocked.Read(ref _w233ListenAtOnce)} join_held_far={Interlocked.Read(ref _w233JoinHeldFar)} join_placed_near={Interlocked.Read(ref _w233JoinPlacedNear)} " +
         $"rewards_carried={Interlocked.Read(ref _w233RewardsCarried)} rewards_in={Interlocked.Read(ref _w233RewardsIn)} lines_carried={Interlocked.Read(ref _w233LinesCarried)} lines_in={Interlocked.Read(ref _w233LinesIn)} lines_unmapped={Interlocked.Read(ref _w233LinesUnmapped)} led_never_started={Interlocked.Read(ref _w233LedNeverStarted)} seats_waited={Interlocked.Read(ref _w233SeatsWaited)} seats_taken_after={Interlocked.Read(ref _w233SeatsTaken)} " + Wo233MemoryStats();
 }

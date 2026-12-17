@@ -669,7 +669,7 @@ public class Wo228Tests
         Assert.Equal(-1.073f, rows[1].Yaw, 3);
         Assert.Equal("if KCD2MP_W228Pose then KCD2MP_W228Pose(0, 193, \"" + two + "\") end", Wo228Rules.PoseLua(0, 193, rows));
         Assert.False(Wo228Rules.TryParsePose("v1|193|x\") os.exit() --,1,2,3,0", out _, out _));
-        Assert.False(Wo228Rules.TryParsePose("v3|193|" + two, out _, out _));
+        Assert.False(Wo228Rules.TryParsePose("v9|193|" + two, out _, out _));
         Assert.True(Wo228Rules.TryParsePose("v1|193|", out _, out var none) && none.Length == 0);
         // WO-233 Phase 4 D: the twin's whole-body fragment as a sixth field; the lane says v2 then; the script's call keeps five
         const string withFrag = "Dude,2248.91,2025.03,105.90,2.069,ADLG_Torturer_In;ttkc_drozd,2240.34,2020.37,105.06,-1.073";
@@ -684,6 +684,19 @@ public class Wo228Tests
         Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, "ttkc_drozd,1.00,2.00,3.00,0.000,a\"b")));      // plain fragment names only
         Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, "ttkc_drozd,1.00,2.00,3.00,0.000,")));          // no empty sixth field
         Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, "ttkc_drozd,1.00,2.00,3.00,0.000,A,B")));       // seven fields
+        // WO-233 Phase 4 D (p4-tl2): the role's mood as a seventh field (the host adds it); the lane says v3 then; the script's call keeps five
+        string withMood = Wo228Rules.WithMoods(withFrag, n => n == "Dude" ? "torturer" : n == "ttkc_drozd" ? "tortureVictim" : null);
+        Assert.Equal("Dude,2248.91,2025.03,105.90,2.069,ADLG_Torturer_In,torturer;ttkc_drozd,2240.34,2020.37,105.06,-1.073", withMood);   // no fragment: no mood
+        string t3 = Wo228Rules.PoseText(5, withMood);
+        Assert.Equal("v3|5|" + withMood, t3);
+        Assert.True(Wo228Rules.TryParsePose(t3, out _, out var r3));
+        Assert.Equal(("ADLG_Torturer_In", "torturer"), (r3[0].Frag, r3[0].Mood));
+        Assert.Equal(("", ""), (r3[1].Frag, r3[1].Mood));
+        Assert.Equal("if KCD2MP_W228Pose then KCD2MP_W228Pose(0, 5, \"" + two + "\") end", Wo228Rules.PoseLua(0, 5, r3));
+        Assert.False(Wo228Rules.TryParsePose("v2|5|" + withMood, out _, out _));                       // a mood is a v3 row
+        Assert.Equal(withFrag, Wo228Rules.WithMoods(withFrag, _ => "neutral"));                         // no tag: nothing carried
+        Assert.Equal(withFrag, Wo228Rules.WithMoods(withFrag, _ => "a\"b"));
+        Assert.Null(Wo228Rules.ParsePoses(Answer(1, 1, "ttkc_drozd,1.00,2.00,3.00,0.000,ADLG_Listen,tortureVictim")));   // the DLL's: six at most
     }
 
     [Fact]

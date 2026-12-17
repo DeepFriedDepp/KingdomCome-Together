@@ -53,8 +53,29 @@ public static class Wo203CamRules
 
     // ---------------------------------------------------------------- texts
 
-    public static string AnnounceText(int cid, string kind, bool joinable, string anchor, IEnumerable<string> others, bool startsByItself = false) =>
-        string.Create(Inv, $"v1|{cid}|{kind}|{(joinable ? 1 : 0)}|{(startsByItself ? ForcedMark : "-")}|{anchor}|{string.Join(';', others)}|0,0,0|-");
+    public static string AnnounceText(int cid, string kind, bool joinable, string anchor, IEnumerable<string> others, bool startsByItself = false,
+                                      (float X, float Y, float Z)? at = null) =>
+        string.Create(Inv, $"v1|{cid}|{kind}|{(joinable ? 1 : 0)}|{(startsByItself ? ForcedMark : "-")}|{anchor}|{string.Join(';', others)}|{AtText(at)}|-");
+
+    /// <summary>WO-233 (w233_join_first): the announce's eighth field (WO-203's unused "0,0,0") carries where the starter stood when the
+    /// conversation started. Bench p4-nh2 / p4-nx1: the report's fader moved the host 156-163 m; the host's position reached the joiner 7 s
+    /// later (none is sent under a fader), the offer first -- the joiner's script read the host's figure at its old place, joined from
+    /// 160 m and was never brought. "0,0,0" = not said (an older starter, or the switch off).</summary>
+    public static string AtText((float X, float Y, float Z)? at) =>
+        at is { } p && float.IsFinite(p.X) && float.IsFinite(p.Y) && float.IsFinite(p.Z) && !(p.X == 0 && p.Y == 0 && p.Z == 0)
+            ? string.Create(Inv, $"{p.X:F1},{p.Y:F1},{p.Z:F1}") : "0,0,0";
+
+    public static bool TryParseAnnounceAt(string text, out float x, out float y, out float z)
+    {
+        x = y = z = 0;
+        var f = text.Split('|');
+        if (f.Length != 9 || f[0] != "v1") return false;
+        var p = f[7].Split(',');
+        if (p.Length != 3 || !float.TryParse(p[0], NumberStyles.Float, Inv, out x) || !float.TryParse(p[1], NumberStyles.Float, Inv, out y)
+            || !float.TryParse(p[2], NumberStyles.Float, Inv, out z)) { x = y = z = 0; return false; }
+        if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z) || x == 0 && y == 0 && z == 0) { x = y = z = 0; return false; }
+        return true;
+    }
 
     /// <summary>WO-208 C.4: the announce's fifth field (WO-203's unused "-") says the conversation started by itself (a quest forced it,
     /// or an NPC opened it): the partner near the starter listens in by itself.</summary>

@@ -689,14 +689,16 @@ public partial class GameBridge
                     if (Wo228Rules.ParsePoses(x.Payload) is { } b)
                     {
                         long now = Environment.TickCount64;
-                        bool fresh = cid.Value != lastCid || b.Text != lastText || !to.AsSpan().SequenceEqual(lastTo);
+                        int c0 = cid.Value;   // WO-233 Phase 4 D: each speaker's row carries its role's mood (a mood change alone is a change)
+                        string rowsOut = W233On("w233_twin_anim") ? Wo228Rules.WithMoods(b.Text, name => Wo233MoodOf(c0, name)) : b.Text;
+                        bool fresh = cid.Value != lastCid || rowsOut != lastText || !to.AsSpan().SequenceEqual(lastTo);
                         if (fresh || now - sentAt >= 2000)
                         {
-                            string text = Wo228Rules.PoseText(cid.Value, b.Text);
+                            string text = Wo228Rules.PoseText(cid.Value, rowsOut);
                             foreach (byte p in to) _ = Wo203SendConvAsync(p, Protocol.ConvPose, text);
                             if (fresh && (b.Count > 0 || lastText.Length > 0) && Interlocked.Increment(ref _w228PoseOut) <= 10)
-                                Console.WriteLine($"W228-POSE conversation {cid}: this game's dialogue shows {b.Count} speaker(s) as twins, told to {to.Length} listener(s): {b.Text}");
-                            lastCid = cid.Value; lastText = b.Text; lastTo = to; sentAt = now;
+                                Console.WriteLine($"W228-POSE conversation {cid}: this game's dialogue shows {b.Count} speaker(s) as twins, told to {to.Length} listener(s): {rowsOut}");
+                            lastCid = cid.Value; lastText = rowsOut; lastTo = to; sentAt = now;
                         }
                     }
                     else if (Interlocked.Increment(ref _w228PoseBad) <= 3) Console.WriteLine($"W228-POSE the DLL's list refused ({x.Payload.Length} bytes)");
@@ -706,6 +708,16 @@ public partial class GameBridge
         }
         catch (Exception ex) { Console.WriteLine($"W228-POSE loop ended: {ex.GetType().Name}: {ex.Message}"); }
         finally { Volatile.Write(ref _w228PoseRun, 0); }
+    }
+
+    /// <summary>WO-233 Phase 4 D: the moods this player's own dialogue set, by (conversation, role); a speaker's role from the talk's map.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int Cid, string Role), string> _w233RoleMood = new();
+
+    private string? Wo233MoodOf(int cid, string soul)
+    {
+        if (!_w204Roles.TryGetValue(cid, out var map)) return null;
+        foreach (var kv in map) if (string.Equals(kv.Value, soul, StringComparison.Ordinal)) return _w233RoleMood.TryGetValue((cid, kv.Key), out var m) ? m : null;
+        return null;
     }
 
     /// <summary>The listener: the starter's rows, to the mod while this player listens to that conversation.</summary>
@@ -1010,11 +1022,58 @@ public partial class GameBridge
     /// listening range -- the script's own 30 m rule will refuse the join, so the placement comes first.</summary>
     private bool Wo228FarAfterStory(byte starter, long now)
     {
-        if (!W228On("w228_scene_follow") || !W137Joiner || starter != Wo228HostId() || !_ghostLastPos.TryGetValue(starter, out var hp)) return false;
+        if (!W228On("w228_scene_follow") || !W137Joiner || starter != Wo228HostId() || !Wo228HostPlaceFor(starter, out var hp)) return false;
         float mx = _w179HavePos ? _w179X : _lastX, my = _w179HavePos ? _w179Y : _lastY;
         bool moved = _w228Stretch || (_w228StretchEndMs > 0 && now - _w228StretchEndMs < Wo228Rules.StoryMovedWindowMs) ||
                      _w228Host.LastPlayed(now, _ => true, Wo228Rules.StoryMovedWindowMs) is not null;
         return moved && Wo179Rules.Dist2D(mx, my, hp.X, hp.Y) > Wo228Rules.ListenRangeM;
+    }
+
+    /// <summary>WO-233 (w233_join_first): where the host stood when the offered conversation started, from its announce (false: not
+    /// said, another conversation's, or the switch off). Bench p4-nh2 / p4-nx1: the host's figure here stood at its place before the fader for 7 s.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<byte, (int Cid, float X, float Y, float Z)> _w233OfferAt = new();
+    private long _w233JoinHeldFar, _w233JoinPlacedNear;
+
+    private bool Wo233OfferPlace(byte starter, out (float X, float Y, float Z) at)
+    {
+        at = default;
+        if (!W233On("w233_join_first") || !_w233OfferAt.TryGetValue(starter, out var p)) return false;
+        lock (_w3cLock) { if (!_w3cOffers.TryGetValue(starter, out var off) || off.Cid != p.Cid) return false; }
+        at = (p.X, p.Y, p.Z);
+        return true;
+    }
+
+    /// <summary>The host's place for the listen: the announce's when it says one, else the host's figure's last known.</summary>
+    private bool Wo228HostPlaceFor(byte starter, out (float X, float Y, float Z) hp)
+    {
+        if (Wo233OfferPlace(starter, out hp)) return true;
+        if (_ghostLastPos.TryGetValue(starter, out var g)) { hp = (g.X, g.Y, g.Z); return true; }
+        hp = default;
+        return false;
+    }
+
+    /// <summary>WO-233 (w233_join_first): this player stands within the join range of the host's announced place (the script's own 30 m rule
+    /// reads the host's figure, which a fader leaves at its old place for seconds).</summary>
+    private bool Wo233NearOfferPlace(byte starter)
+    {
+        if (!Wo233OfferPlace(starter, out var ap)) return false;
+        float mx = _w179HavePos ? _w179X : _lastX, my = _w179HavePos ? _w179Y : _lastY;
+        return Wo179Rules.Dist2D(mx, my, ap.X, ap.Y) <= Wo228Rules.ListenRangeM;
+    }
+
+    /// <summary>WO-233 (w233_join_first): the script's own join of the host's conversation that started where the story took the host, far
+    /// from this player, is held until this player is placed beside the host (the listen tick places, then asks). Bench p4-nh2: the script's
+    /// 30 m rule read the host's figure at its old place and joined at once from 156 m; a listener is not moved (WO-231): the listening ran from there.</summary>
+    private bool Wo233HoldsFarJoin(byte starter, int cid)
+    {
+        if (_w228Stretch || !W228On("w228_listen") || !Wo233OfferPlace(starter, out var ap)) return false;
+        if (!_w228AutoOffers.TryGetValue(starter, out var o) || o.Cid != cid || o.Placed) return false;
+        if (!Wo228FarAfterStory(starter, Environment.TickCount64)) return false;
+        long n = Interlocked.Increment(ref _w233JoinHeldFar);
+        float mx = _w179HavePos ? _w179X : _lastX, my = _w179HavePos ? _w179Y : _lastY;
+        if (n <= 20 || n % 50 == 0)
+            Console.WriteLine(FormattableString.Invariant($"W233-JOIN conversation {cid} of the host started {Wo179Rules.Dist2D(mx, my, ap.X, ap.Y):F0} m from this player, where the story took the host (the host's figure here may stand at its old place): the script's join is held -- placed beside the host first, then joined [n={n}]"));
+        return true;
     }
 
     private void Wo228OnOfferGone(byte src, int cid)
@@ -1066,7 +1125,7 @@ public partial class GameBridge
             lock (_w3cLock) { known = _w3cOffers.TryGetValue(kv.Key, out var off) && off.Cid == o.Cid; if (known) anchor = off.Anchor; }
             if (!known) { _w228AutoOffers.TryRemove(kv.Key, out _); continue; }
             if (Wo228HoldsJoin(kv.Key, o.Cid, true)) continue;
-            if (W228On("w228_scene_follow") && W137Joiner && kv.Key == Wo228HostId() && _ghostLastPos.TryGetValue(kv.Key, out var hp))
+            if (W228On("w228_scene_follow") && W137Joiner && kv.Key == Wo228HostId() && Wo228HostPlaceFor(kv.Key, out var hp))
             {
                 float mx = _w179HavePos ? _w179X : _lastX, my = _w179HavePos ? _w179Y : _lastY;
                 float d = Wo179Rules.Dist2D(mx, my, hp.X, hp.Y);
@@ -1081,14 +1140,19 @@ public partial class GameBridge
                     {
                         // placed first, then asked: the script's 30 m rule reads him where he now stands (the ask below)
                         Interlocked.Increment(ref _w233ListenAtOnce);
-                        await Wo228PlaceAtHostAsync("the host's conversation, started where the story took him", force: true, quick: true);
+                        await Wo228PlaceAtHostAsync("the host's conversation, started where the story took him", force: true, quick: true,
+                                                    at: Wo233OfferPlace(kv.Key, out var oat) ? ((float X, float Y, float Z)?)oat : null);
+                        for (int w = 0; w < 4 && Wo233OfferPlace(kv.Key, out _) && !Wo233NearOfferPlace(kv.Key); w++) await Task.Delay(100);   // the 10 Hz read of the new place
                     }
                     else _ = Wo228PlaceAtHostAsync("the host's conversation, started where the story took him", force: true);   // not awaited: the next ask is a second away
                 }
             }
             Interlocked.Increment(ref _w228ListenRetries);
             if (_w228AutoOffers.TryGetValue(kv.Key, out var cur) && cur.Cid == o.Cid) _w228AutoOffers[kv.Key] = cur with { AskedMs = now };   // one ask in flight
-            await ExecLuaAsync($"if KCD2MP_W228AutoJoin then KCD2MP_W228AutoJoin({kv.Key}, {o.Cid}, \"{EscapeLua(anchor)}\", {o.Rejoins}) end");
+            // WO-233 (w233_join_first): placed at the host's announced place -- the script's 30 m rule is answered here (the host's figure may stand old)
+            bool nearAnnounced = _w228AutoOffers.TryGetValue(kv.Key, out var po) && po.Cid == o.Cid && po.Placed && Wo233NearOfferPlace(kv.Key);
+            if (nearAnnounced) Interlocked.Increment(ref _w233JoinPlacedNear);
+            await ExecLuaAsync($"if KCD2MP_W228AutoJoin then KCD2MP_W228AutoJoin({kv.Key}, {o.Cid}, \"{EscapeLua(anchor)}\", {o.Rejoins}, {(nearAnnounced ? 1 : 0)}) end");
         }
     }
 
@@ -1201,7 +1265,8 @@ public partial class GameBridge
     /// <summary>Item 3: this player beside the host's Henry (within 5 m), his clock the host's; then what is true is logged.</summary>
     /// <param name="quick">WO-233 (w233_join_first): the listen's placement at the offer -- back as soon as he stands beside the host (the
     /// clock and the look 3 s later are the scene follow's; the join is asked right after this).</param>
-    private async Task Wo228PlaceAtHostAsync(string why, bool force = false, bool quick = false)
+    /// <param name="at">WO-233 (w233_join_first): the host's place as the conversation's announce says it (the host's figure here may stand old).</param>
+    private async Task Wo228PlaceAtHostAsync(string why, bool force = false, bool quick = false, (float X, float Y, float Z)? at = null)
     {
         if (Wo231KeepStill($"the scene follow ({why})")) return;   // WO-231 Phase 1 item 4
         if (Interlocked.CompareExchange(ref _w228Placing, 1, 0) != 0) return;
@@ -1209,7 +1274,10 @@ public partial class GameBridge
         {
             byte hid = Wo228HostId();
             for (int i = 0; i < 30 && (W179NotInWorld || _w228Mine.Content(Environment.TickCount64) is not null); i++) await Task.Delay(500);
-            if (!W137Joiner || !_ghostLastPos.TryGetValue(hid, out var hp)) { Console.WriteLine($"W228-FOLLOW not placed ({why}): the host's position is not known"); return; }
+            (float X, float Y, float Z) hp;
+            if (W137Joiner && at is { } a0) hp = a0;
+            else if (W137Joiner && _ghostLastPos.TryGetValue(hid, out var g0)) hp = (g0.X, g0.Y, g0.Z);
+            else { Console.WriteLine($"W228-FOLLOW not placed ({why}): the host's position is not known"); return; }
             float mx = _w179HavePos ? _w179X : _lastX, my = _w179HavePos ? _w179Y : _lastY, mz = _w179HavePos ? _w179Z : _lastZ;
             float d0 = (float)Math.Sqrt(Wo179Rules.Dist2D(mx, my, hp.X, hp.Y) * Wo179Rules.Dist2D(mx, my, hp.X, hp.Y) + (mz - hp.Z) * (mz - hp.Z));
             string placed = "already with the host";
@@ -1219,7 +1287,7 @@ public partial class GameBridge
                 foreach (int waitMs in new[] { 0, 1500, 3000, 4000 })
                 {
                     if (waitMs > 0) await Task.Delay(waitMs);
-                    if (!_ghostLastPos.TryGetValue(hid, out hp)) break;
+                    if (at is null) { if (!_ghostLastPos.TryGetValue(hid, out var g1)) break; hp = (g1.X, g1.Y, g1.Z); }
                     _w179OwnMoveMs = Environment.TickCount64;
                     Wo228NotePlaced();   // before the move too (WO-233, bench p2-rh2)
                     var pr = await W229PlaceAsync(hp.X, hp.Y, hp.Z, 1.5f, $"the scene follow ({why})");   // WO-229: where the body fits
@@ -1231,7 +1299,8 @@ public partial class GameBridge
             string clock = await Wo228ClockToHostAsync();
             Console.WriteLine(FormattableString.Invariant($"W228-FOLLOW {why}: this player was {d0:F1} m from the host -- {placed}; {clock}"));
             await Task.Delay(3000);
-            if (!_ghostLastPos.TryGetValue(hid, out hp)) return;
+            if (!_ghostLastPos.TryGetValue(hid, out var g2)) return;
+            hp = (g2.X, g2.Y, g2.Z);
             mx = _w179HavePos ? _w179X : _lastX; my = _w179HavePos ? _w179Y : _lastY; mz = _w179HavePos ? _w179Z : _lastZ;
             double d1 = Math.Sqrt(Math.Pow(Wo179Rules.Dist2D(mx, my, hp.X, hp.Y), 2) + (mz - hp.Z) * (mz - hp.Z));
             // a scene's own clock set may land a second after its end (the prison: the night passes): read again, set again if it must

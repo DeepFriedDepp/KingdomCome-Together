@@ -213,6 +213,22 @@ public class Wo204Tests
     }
 
     [Fact]
+    public void Trialog_RolesTheFileBindsToNoSoulGoByName()   // WO-233 Phase 4 D: the torture talk (p4-tl2, the 0.67.0 field)
+    {
+        var map = Wo204Rules.MapRoles(new (string, string?)[] { ("ZAJATEC_MUCIRNA_TROSKY", null), ("PTACEK", null), ("HENRY", null) }, ["tkop_ptacek", "ttro_zajatec"]);
+        Assert.Equal(("ttro_zajatec", "tkop_ptacek"), (map["ZAJATEC_MUCIRNA_TROSKY"], map["PTACEK"]));
+        var report = Wo204Rules.MapRoles(new (string, string?)[] { ("OTA_Z_BERGOVA", null), ("PTACEK", null), ("HENRY", null) }, ["tkop_ptacek", "ttro_bergov"]);
+        Assert.Equal(("ttro_bergov", "tkop_ptacek"), (report["OTA_Z_BERGOVA"], report["PTACEK"]));
+        var plain = Wo204Rules.MapRoles(new (string, string?)[] { ("MUZ", null), ("ZENA", null) }, ["ttro_man_5", "ttro_woman_2"]);   // no name: the order
+        Assert.Equal(("ttro_man_5", "ttro_woman_2"), (plain["MUZ"], plain["ZENA"]));
+        Assert.Equal("zajatec", Wo204Rules.NameCore("ttro_zajatec"));
+        Assert.Equal("Dude", Wo204Rules.NameCore("Dude"));
+        Assert.Equal((407, "ZAJATEC_MUCIRNA_TROSKY", "tortureVictim"),
+                     Wo203ConvRules.ParseMood("[ID: 407] DialogCommand-Mood: dialogId=407, who=ZAJATEC_MUCIRNA_TROSKY, mood=tortureVictim"));
+        Assert.Null(Wo203ConvRules.ParseMood("[ID: 407] DialogCommand-Anim: dialogId=407, who=PTACEK, anim=ADLG_Gesture"));
+    }
+
+    [Fact]
     public void Keys_TheListenersOptionsActionsLiveInTheGamesOwnSuperactions()
     {
         const string supers = "<keybinds>\r\n" +

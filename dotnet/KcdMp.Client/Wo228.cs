@@ -556,7 +556,21 @@ public static class Wo228Rules
 
     /// <summary>One speaker as the starter's dialogue shows him: the twin's place and heading under the speaker's own name ("Dude" =
     /// the starter's own player).</summary>
-    public readonly record struct PoseRow(string Name, float X, float Y, float Z, float Yaw, string Frag = "");
+    public readonly record struct PoseRow(string Name, float X, float Y, float Z, float Yaw, string Frag = "", string Mood = "");
+
+    /// <summary>WO-233 Phase 4 D: the mood the starter's dialogue set for the speaker's role ("tortureVictim": the game's own gesture variants
+    /// of a prisoner hanging in chains), a fragment tag; "neutral" and the like are no tag and are not carried.</summary>
+    public static bool MoodOk(string? s) => FragOk(s) && s!.Length <= 31 && s is not ("neutral" or "default" or "none");
+
+    /// <summary>The host: each row with a fragment gets the mood of its speaker's role, when the dialogue set one.</summary>
+    public static string WithMoods(string wire, Func<string, string?> moodOf)
+    {
+        if (!PoseRows(wire, out var rows) || rows.Length == 0) return wire;
+        bool any = false;
+        for (int i = 0; i < rows.Length; i++)
+            if (FragOk(rows[i].Frag) && moodOf(rows[i].Name) is { } m && MoodOk(m)) { rows[i] = rows[i] with { Mood = m }; any = true; }
+        return any ? PoseRowsWire(rows) : wire;
+    }
 
     /// <summary>WO-233 Phase 4 D (mp_w233_twin_anim): the twin's whole-body fragment as the game names it ("ADLG_Listen"): letters,
     /// digits and the underscore, 1..47 (the DLL's wo203cam::frag_ok).</summary>
@@ -581,11 +595,12 @@ public static class Wo228Rules
         foreach (string part in parts)
         {
             var f = part.Split(',');
-            if ((f.Length != 5 && f.Length != 6) || !HideNameOk(f[0])) return false;
-            if (f.Length == 6 && !FragOk(f[5])) return false;   // WO-233: the sixth field, the twin's fragment, a plain name or no field
+            if ((f.Length is < 5 or > 7) || !HideNameOk(f[0])) return false;
+            if (f.Length >= 6 && !FragOk(f[5])) return false;   // WO-233: the sixth field, the twin's fragment, a plain name or no field
+            if (f.Length == 7 && !MoodOk(f[6])) return false;   // WO-233 Phase 4 D: the seventh, its role's mood
             foreach (var r in list) if (r.Name == f[0]) return false;
             if (!PoseNumber(f[1], 1e6f, out float x) || !PoseNumber(f[2], 1e6f, out float y) || !PoseNumber(f[3], 1e5f, out float z) || !PoseNumber(f[4], 7f, out float yaw)) return false;
-            list.Add(new PoseRow(f[0], x, y, z, yaw, f.Length == 6 ? f[5] : ""));
+            list.Add(new PoseRow(f[0], x, y, z, yaw, f.Length >= 6 ? f[5] : "", f.Length == 7 ? f[6] : ""));
         }
         rows = [.. list];
         return true;
@@ -597,7 +612,7 @@ public static class Wo228Rules
     /// <summary>WO-233: the rows as the lane carries them -- a row with the twin's fragment read has it as its sixth field.</summary>
     public static string PoseRowsWire(PoseRow[] rows) =>
         string.Join(';', rows.Select(r => string.Create(CultureInfo.InvariantCulture,
-            $"{r.Name},{r.X:0.00},{r.Y:0.00},{r.Z:0.00},{r.Yaw:0.000}{(FragOk(r.Frag) ? "," + r.Frag : "")}")));
+            $"{r.Name},{r.X:0.00},{r.Y:0.00},{r.Z:0.00},{r.Yaw:0.000}{(FragOk(r.Frag) ? "," + r.Frag + (MoodOk(r.Mood) ? "," + r.Mood : "") : "")}")));
 
     /// <summary>The DLL's answer to op 94 cmd 12: [seq:u32][count:u8][len:u16][text "name,x,y,z,yaw;..."]; null = not such an answer.</summary>
     public static (uint Seq, int Count, string Text)? ParsePoses(byte[]? p)
@@ -606,21 +621,21 @@ public static class Wo228Rules
         int len = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(5, 2));
         if (p.Length != 7 + len) return null;
         string text = System.Text.Encoding.ASCII.GetString(p, 7, len);
-        if (!PoseRows(text, out var rows) || rows.Length != p[4]) return null;
+        if (!PoseRows(text, out var rows) || rows.Length != p[4] || rows.Any(r => r.Mood.Length > 0)) return null;   // the DLL's rows: six fields at most
         return (System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(0, 4)), rows.Length, PoseRowsWire(rows));
     }
 
     /// <summary>The conversation lane's text: "v1|cid|name,x,y,z,yaw;..." (no row = no twin stands in the starter's game); "v2|..." when a
     /// row carries the twin's fragment as a sixth field (WO-233 Phase 4 D).</summary>
     public static string PoseText(int cid, string rows) =>
-        string.Create(CultureInfo.InvariantCulture, $"{(rows.Split(';').Any(r => r.Count(c => c == ',') == 5) ? "v2" : "v1")}|{cid}|{rows}");
+        string.Create(CultureInfo.InvariantCulture, $"{(rows.Split(';').Any(r => r.Count(c => c == ',') == 6) ? "v3" : rows.Split(';').Any(r => r.Count(c => c == ',') == 5) ? "v2" : "v1")}|{cid}|{rows}");
 
     public static bool TryParsePose(string? text, out int cid, out PoseRow[] rows)
     {
         cid = 0; rows = [];
         var f = (text ?? "").Split('|');
-        return f.Length == 3 && f[0] is "v1" or "v2" && int.TryParse(f[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out cid) && cid >= 0 && PoseRows(f[2], out rows)
-               && (f[0] == "v2" || rows.All(r => r.Frag.Length == 0));
+        return f.Length == 3 && f[0] is "v1" or "v2" or "v3" && int.TryParse(f[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out cid) && cid >= 0 && PoseRows(f[2], out rows)
+               && (f[0] != "v1" || rows.All(r => r.Frag.Length == 0)) && (f[0] == "v3" || rows.All(r => r.Mood.Length == 0));
     }
 
     /// <summary>The listener's call: the rows, every name and number checked above, written out again by this agent.</summary>

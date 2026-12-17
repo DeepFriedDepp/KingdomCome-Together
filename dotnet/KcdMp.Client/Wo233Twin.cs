@@ -14,6 +14,23 @@ public static class Wo233TwinRules
     /// <summary>The conversation's own animations: only these are played on a listener's copy (the twin's idle between them is not).</summary>
     public const string DialogPrefix = "ADLG_";
 
+    /// <summary>A play's text: the twin's conversation fragment, and after a '+' its role's mood (WO-233 Phase 4 D) -- "ADLG_Listen" or
+    /// "ADLG_Listen+tortureVictim".</summary>
+    public static bool PlayOk(string? play)
+    {
+        if (play is null) return false;
+        int p = play.IndexOf('+');
+        string frag = p < 0 ? play : play[..p];
+        return frag.StartsWith(DialogPrefix, StringComparison.Ordinal) && Wo228Rules.FragOk(frag) && (p < 0 || Wo228Rules.MoodOk(play[(p + 1)..]));
+    }
+
+    /// <summary>A play's fragment and tags for the DLL's one-shot (the mood is a fragment tag of the game's gesture database).</summary>
+    public static (string Frag, string Tags) Split(string play)
+    {
+        int p = play.IndexOf('+');
+        return p < 0 ? (play, "") : (play[..p], play[(p + 1)..]);
+    }
+
     /// <summary>A play (Frag set) or a let-go (Frag empty) of one copy.</summary>
     public readonly record struct Step(string Name, string Frag);
 
@@ -29,7 +46,7 @@ public static class Wo233TwinRules
             foreach (var (name, frag) in rows)
             {
                 if (string.IsNullOrEmpty(name) || name == "Dude" || name.StartsWith("kcd2mp_", StringComparison.Ordinal) || want.ContainsKey(name)) continue;
-                want[name] = frag is not null && frag.StartsWith(DialogPrefix, StringComparison.Ordinal) && Wo228Rules.FragOk(frag) ? frag : "";
+                want[name] = PlayOk(frag) ? frag! : "";
             }
         foreach (var (name, frag) in want)
             if (frag.Length > 0 && (!played.TryGetValue(name, out var was) || was != frag)) steps.Add(new Step(name, frag));

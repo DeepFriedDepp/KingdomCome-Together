@@ -45,6 +45,11 @@ public partial class GameBridge
                 _ = ExecLuaAsync($"if KCD2MP_W208OwnTalkEnd then KCD2MP_W208OwnTalkEnd({end}, \"{(line.Contains(" Dialog interrupted", StringComparison.Ordinal) ? "interrupted" : "ending")}\") end");
             return;
         }
+        if (Wo203ConvRules.ParseMood(line) is { } md)   // WO-233 Phase 4 D: the mood this player's own dialogue sets for a role
+        {
+            if (_w203OwnTalks.ContainsKey(md.Cid)) { _w233RoleMood[(md.Cid, md.Who)] = md.Mood; if (_w233RoleMood.Count > 64) _w233RoleMood.Clear(); }
+            return;
+        }
         if (Wo203ConvRules.ParseAnim(line) is not { } a || !_w203OwnTalks.TryGetValue(a.Cid, out var others) || !W203Partnered) return;
         if ((Wo203ConvRules.Place(a.Who, others) ?? Wo204PlaceByRole(a.Cid, a.Who)) is not { } p) { Interlocked.Increment(ref _w203AnimUnplaced); return; }
         string text = Wo203ConvRules.AnimText(a.Cid, _myGhostId, p.Body, a.Fragment, p.Face);
@@ -70,6 +75,7 @@ public partial class GameBridge
         W203LoadGestures();
         if (_w203Male is null || _w203Female is null) { Interlocked.Increment(ref _w203AnimNoClip); return; }
         int n = _w203GestureN.AddOrUpdate($"{starter}:{cid}", 0, (_, v) => v + 1);
+        if (Wo233TwinOwns(body)) { Interlocked.Increment(ref _w233TwinRoleSkipped); return; }   // WO-233 Phase 4 D: the twin path plays this copy
         string? male = Wo203ConvRules.Pick(_w203Male, frag, n), female = Wo203ConvRules.Pick(_w203Female, frag, n);
         if (male is null && female is null) { Interlocked.Increment(ref _w203AnimNoClip); return; }
         string Ref(string b) => b == Wo203ConvRules.Starter ? $"#{starter}" : b;

@@ -33798,7 +33798,7 @@ end
     -- WO-228 (mp_w228_listen; the agent asks every second while the offer stands and this player is not in it): WO-208's try came
     -- once, at the offer -- a player 879 m away at that instant (pulled to the partner 0.3 s later) never heard the conversation.
     -- The same rule again, said in the log only when its answer changes.
-    function KCD2MP_W228AutoJoin(starter, cid, anchor, rejoins)
+    function KCD2MP_W228AutoJoin(starter, cid, anchor, rejoins, placedNear)
         starter = tostring(starter)
         local o = W3C.offers[starter]
         if not o and anchor ~= nil and (tonumber(rejoins) or 0) > 0 and not W3C.listening
@@ -33821,6 +33821,18 @@ end
             own = W3C.own_talk()   -- WO-228 (mp_w228_listen_bark): a conversation of his own, not a bark
             pcall(function() danger = player.soul:IsInCombatDanger() == true end)
             if own then why = "in a talk of his own" elseif danger then why = "in a fight" end
+        end
+        -- WO-233 (mp_w233_join_first): the agent placed this player where the host's conversation started (its announce says the place);
+        -- the host's figure here may still stand where it was before the story's fade (bench p4-nh2: 7 s) -- the agent's word answers the
+        -- 30 m rule; the other two gates are asked as above
+        if why == "the partner is farther than 30 m" and tonumber(placedNear) == 1 then
+            why = nil
+            local own2, danger2 = W3C.own_talk(), false
+            pcall(function() danger2 = player.soul:IsInCombatDanger() == true end)
+            if own2 then why = "in a talk of his own" elseif danger2 then why = "in a fight" end
+            if not why then
+                mp_log(string.format("W233-JOIN partner=%s cid=%s the agent placed this player where the conversation started: the 30 m rule is the agent's (the partner's figure here may stand at its old place)", starter, tostring(cid)))
+            end
         end
         o.retries = (o.retries or 0) + 1
         if why then
@@ -39113,6 +39125,7 @@ do
         w233_talk_tail = "people: a copy's own schedule stays blocked for 10 s after its conversation with you ends (Klara's copy walked off 36 m right after her talk)",
         w233_join_first = "conversations you listen to: when the story moves the host away, you are placed beside him and listening before its first line (no stale placement puts you back where he stood before the fade)",
         w233_join_live = "conversations you listen to: a line still being spoken when you join the conversation is voiced on your game, not only shown as a subtitle",
+        w233_scene_once = "scenes: a story scene that has played on your game is never played a second time by the mod's check after it (the siege's gate scene did, and the game closed)",
         w233_scan_jump = "people: when the host is moved far at once (a fade, a fast travel), the people around him are shown on your game at once, not up to 2 s later (Bergov stood 10 m off his place at the report's first line)",
         w233_seat_host = "people: a copy whose host NPC sits down is sent to that seat as soon as the host's NPC is on it, even from far off (Klara stood 36 m away at the start of her talk)",
         w233_obj_either = "the story: an objective you finish yourself (the herbs for Klara) counts for the host too: your game asks the host's world, which finishes it if it still stands where yours began",
