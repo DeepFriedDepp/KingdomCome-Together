@@ -143,6 +143,7 @@ public partial class GameBridge
                     Wo151CatchUpStart(_w137JoinerEverActive ? "runs again" : "starts");   // WO-151 3.1: nothing goes out until compared
                     await Wo137SendAsync(Protocol.QuestAskUp, Protocol.JoinTargetHost, Protocol.QuestAskResync, 0, _w137JoinerEverActive ? "resumed" : "joined");
                     Console.WriteLine($"MP-W137 joiner: the mirror runs{(_w137JoinerEverActive ? " again" : "")} -- asked the host for a checkpoint now");
+                    await Wo233ObjAfterLoadAsync();   // WO-233 Phase 4 A: the objectives this world completed while it loaded, asked now
                     _w137JoinerEverActive = true;
                 }
                 _w137JoinerWasActive = joinerActive;
@@ -472,6 +473,7 @@ public partial class GameBridge
         _w208QuestNextTry.Clear();
         _w137Asked.Clear();
         _w137JoinerWasActive = false;
+        _ = Wo233ObjKeepAsync();   // WO-233 Phase 4 A: the load may complete an objective by itself
         Console.WriteLine($"MP-W137 joiner: join 0x{joinId:x8} loads the host's world{(n > 0 ? $" -- {n} host change(s) queued before it dropped (already in that world)" : "")}; changes from now on are applied once it is up");
     }
 

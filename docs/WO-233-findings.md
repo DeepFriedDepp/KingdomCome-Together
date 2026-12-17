@@ -28,7 +28,8 @@ Hour 0 was 20:58 (2026-12-15, Pacific time). Times are the bench PC's clock.
 | 0 | 22:28 | the no-input-capture gate at hour 0 (PASS, 20:59); the saves backed up (1,204 files) and listed; the field bundles copied; the control run on `main`'s code 21:10–21:47 (scoreboard PASS, 12 steps); the marks typed again 21:56–22:09 |
 | 1 | 00:28 (12-16) | the guard written beside Phase 0; its bars run 21:58–22:03 |
 | 2 | 11:28 | the story rule (section 3): 37 runs on five builds, 22:54 (12-15) to 09:23; three fixes found by the last runs are measured in Phase 4 |
-| 3 | 16:58 | duels that hold (section 4): 15 runs on six builds (`p34`-`p39`), 09:48 to 20:47; item 4 (fists) cut by the order's cut order, its measure taken |
+| 3 | 16:58 | duels that hold (section 4): 15 runs on six builds (`p34`-`p39`), 09:48 to 20:47, and the third passing run on the pushed build 21:08-22:13; item 4 (fists) cut by the order's cut order, its measure taken |
+| 4 | 22:28 | started 22:20 (12-16), behind the duels' third run: the objectives (section 5) on three builds (`p40`-`p42`) 22:20 to 00:30 (12-17); items C and E cut by the order's cut order; B and D from 00:31 |
 
 ## 1. The bench's save folder (Phase 1)
 
@@ -401,6 +402,7 @@ the lines between a duel's start and end count). All real saves matched their li
 | `p3-l2` | the same; she walked off with the spot | 18 of 20 | 17 of 20 | 1 of 55: a swing with the innkeeper in front | 10/10 / 97/97 (129 ms) / - / - | fail: the village (4.2) |
 | `p3-l3` | in the village, a fixed spot | 18 of 20 | 18 of 20 | 1 of 78: the same | 9/10 / 34/34 (54 ms) / 20 of 2,733, all in duel 14 at the castle / 8/8 (297 ms) | fail: the village (4.2) |
 | `p3-l4` | a wall found by rays, nobody within 50 m | 20 of 20 | 20 of 20 | 0 of 87 | 10/10 (0 ms) / 76/76 (92 ms) / - / - | **pass** |
+| `p3-l5` (build `p40`, this push) | the same wall | 20 of 20 | 20 of 20 | 0 of 99 | 10/10 (0 ms) / 56/56 (146 ms) / - / - | **pass** |
 
 Every sword duel had a weapon in both hands (10/10, 9/9, 10/10, 10/10). The lock is judged in the sword duels: its return acts only
 while the player holds a weapon (4.1 item 3); in the fist duels the lock is the game's own, and the bench shows it apart: 120 of 120
@@ -414,9 +416,10 @@ target) was not reproduced on the bench with the switch on or off. The "nobody i
 duel of it stands still for 30 s); its unit tests cover it. A first twin
 (`p3-lt`) died before its first duel on a bench query too long for the console; it does not count.
 
-**The third run** is `p3-l5`, on the build of this push (it opens Phase 4's queue): two changes came after `p39` and were not on the
-bench before it -- the weapon read takes the game's own class-from-hands first (the same answer as `IsUnarmed` wherever both were
-read), and the guard request is withdrawn only when the lock's return had started a fight.
+**The third run** is `p3-l5`, on the build of the Phase 3 push (`p40`, the first run of Phase 4's queue): it carries two changes that
+came after `p39` -- the weapon read takes the game's own class-from-hands first (the same answer as `IsUnarmed` wherever both were
+read), and the guard request is withdrawn only when the lock's return had started a fight. It passed every bar: **three runs
+meet the bars** (`p3-l1`, `p3-l4`, `p3-l5`).
 
 ### 4.4 What is not done
 
@@ -433,3 +436,68 @@ read), and the guard request is withdrawn only when the lock's return had starte
 - **The castle duel's obstacle** (`p3-l3` duel 14): the game dropped the lock "due to obstacles" on every frame for 52 s; what stood
   between the two was not found.
 - **The native NPC stream's read of an NPC's drawn weapon** uses the same dead name (4.2); left for a later order.
+
+## 5. The 0.67.0 marks, and the story's next steps for either player (Phase 4)
+
+Items C (crime notices) and E (the camera) were cut by the order's cut order (section 0). This section is A, B and D.
+
+### 5.1 An objective finished by either player counts for both (item A) [code]
+
+Two ways a joiner's own world finishes a journal objective, and both are now asked of the host (switch `w233_obj_either`, on):
+
+1. **Live, during play.** An objective that the joiner's world completes by a world action (the herb objective "Finding Sage": the
+   quest's item trigger over the local player's inventory, `>= 4` sage -> `SetCompleted`, State 1 -> 2). Before, WO-201's
+   receive-only rule kept such a step on the joiner's game ("this game's own quest logic decided it") and the host's objective stayed
+   open. Now the joiner asks the host with the ordinary quest request. The host applies it with its own pulse **only while its own
+   value is still 1** (the check is made on the engine's thread with the pulse); a host already at 2 answers "already", any other
+   value "refused" (and the joiner's copy goes back to the host's value, as for every refused step).
+2. **While the joiner's world loads -- the field's case.** The bench's first run found what the field saw: the joiner joined holding 7
+   sage (his own Henry), and **his game completed the objective while it loaded into the join**. At that moment the mod's change
+   detector is off (a world loading), so no record was made, nothing was asked, and the host stayed at 1 for the rest of the run.
+   The field's joiner log shows the same gap: no record of the objective after the 20:22 rejoin. The fix is at the root: the DLL's
+   change hook still runs while detection is off, and now keeps every journal-objective completion made then (type
+   `ProgressFailableAbortable`, 1 -> 2, not the mod's own apply; at most 64, one entry per objective). The joiner turns that keeping
+   on as a join's load starts, and takes the list (DLL op 10) the moment its quest mirror runs again after the load; it reads each
+   objective again and asks the host for every one that still stands -- the same request and the same host check as in 1. The
+   keeping runs on the same thread and with the same reads as the detector itself; no new engine call. A first version asked at the
+   end of the catch-up with the host, which waits up to 10 s for a host checkpoint: the two journals then differed 10.6 s and 11.2 s
+   (`p4-jj1`, `p4-jj2`, build `p41`), over the order's 5 s. The host's own check already decides each ask, so it does not wait for
+   the checkpoint any more: 0.29 s and 0.31 s (`p4-jk1`, `p4-jk2`, build `p42`).
+
+Twins: the same switch off. The live twin keeps the completion on the joiner's game (`WO201-RECV kept`) and the host stays at 1; the
+join twin asks nothing and the host stays at 1.
+
+### 5.2 The bars [bench]
+
+The order's bar: an objective finished by either player, three runs each way, the quest log the same on both games within 5 s.
+Each run: a fresh pair from save410 (the herb objective started, Klara waiting), the finisher's game given the sage it lacks, both
+games' State read every 2 s through the agent.
+
+| run (build) | finisher | how | host | joiner | ask -> host applied | bar |
+|---|---|---|---|---|---|---|
+| `p4-oh1` (p40) | host | gathers 4 sage | 2 after 2.4 s | 2 (already: the join) | - | pass |
+| `p4-oh2` (p40) | host | both lose their sage, the host gathers 4 | 2 after 2.3 s | 2 after 4.6 s (the host's change mirrored) | - | pass |
+| `p4-oh3` (p40) | host | the same | 2 after 2.3 s | 2 after 4.5 s | - | pass |
+| `p4-oj3` (p40) | joiner | both lose their sage, the joiner gathers 4 | 2 | 2 | 0.15 s (23:00:08.678 -> .828) | pass |
+| `p4-otw` (p40, twin) | joiner | the same, switch off | **1** | 2 | none (`WO201-RECV kept`) | fails, as it must |
+| `p4-oj1`, `p4-oj2` (p40) | joiner | joined holding 7 sage | **1** | 2 (completed by the load) | none: no record | fail -> the cause of 5.1 (2) |
+| `p4-jj1`, `p4-jj2` (p41) | joiner | joined holding 7 sage; asked at the catch-up's end | 2 | 2 | 10.6 s and 11.2 s from the load's end | fail (over 5 s): the ask moved |
+| `p4-jk1` (p42) | joiner | joined holding 7 sage | 2 | 2 (*) | 0.29 s from the load's end | pass |
+| `p4-jk2` (p42) | joiner | the same | 2 | 2 | 0.31 s | pass |
+| `p4-jk3` (p42) | joiner | the same | 2 | 2 | 0.35 s | pass |
+| `p4-jkt` (p42, twin) | joiner | the same, switch off | **1**, and a minute later | 2 | nothing asked | fails, as it must |
+| `p4-lk1` (p42) | joiner | both lose their sage, the joiner gathers 4 | 2 already (from the join) | 2 | - | no test of the live ask |
+
+(The poll reads the host first and then the joiner, about 2 s a read; the agent clocks give the ask-to-apply time. In the join runs
+"from the load's end" is from the joiner's quest sync coming back on to the host's apply line. Every join run also read both games
+again a minute later: unchanged.) (*) In `p4-jk1` the bench's first read of the joiner's value came back empty; the joiner's own agent
+read 2 when it asked (an ask is made only for a value read 2), the host's apply line gives its value 2, and both read 2 a minute
+later.
+
+So: **the host's way 3 of 3** (`p4-oh1`-`oh3`), **the joiner's way 3 of 3** through the join -- the field's case (`p4-jk1`-`jk3`,
+under 0.4 s each), and the live ask once (`p4-oj3`, 0.15 s; its code is the same in `p42`). Each twin fails. Once the join had
+completed the host's objective, the live runs on `p42` started with it complete and test nothing new (`p4-lk1`; the third was not run).
+
+One thing seen on the way, not changed: when the joiner's sage was taken from him after the objective was complete, his game set
+the objective back to started (the quest's own "lost the herbs" edge) while the host's stayed complete. The host's world decides, as
+everywhere: the joiner's journal shows it open until he holds the herbs again.

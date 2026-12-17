@@ -2108,6 +2108,15 @@ public sealed partial class CombatPipe : IAsyncDisposable
 
     public readonly record struct QuestObjectiveRead(string Name, int Type, int Log, int Order, long Last);
 
+    /// <summary>WO-233 Phase 4 A, op 10: the journal objectives this game's world completed while detection was off. cmd 1 = keep them from
+    /// now on, 0 = stop and forget, 2 = take what fits one reply (and keep on). Null = no answer or a malformed reply.</summary>
+    public async Task<List<W233ObjectiveRules.Offline>?> Wo137OfflineAsync(byte cmd, CancellationToken ct = default)
+    {
+        var r = await Wo137Async(10, [cmd], ct);
+        if (r is not { Ok: true } v) return null;
+        return W233ObjectiveRules.ParseOffline(v.Payload);
+    }
+
     /// <summary>op 4: a quest's objectives through the exported C_Quest / C_Objective getters (null = no answer).</summary>
     public async Task<(bool Found, int Level, List<QuestObjectiveRead> Objectives)?> Wo137ReadQuestAsync(string path, CancellationToken ct = default)
     {

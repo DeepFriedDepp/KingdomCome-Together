@@ -494,11 +494,49 @@ void record(void* self, const void* oldV, const void* newV, bool notify, bool ca
     g_queue.push_back(r);
 }
 
+// WO-233 Phase 4 A: while detection is off (a world loading), this world may still finish a journal objective by itself -- the join's
+// load re-evaluates an item trigger over the player's inventory (the herb objective: >= 4 sage -> SetCompleted 1 -> 2; bench p4-oj1
+// 22:24, no record, the host stayed at 1). Only such completions are kept (ProgressFailableAbortable 1 -> 2, not a mirror); the
+// agent takes them as its mirror runs again and asks the host, which applies one only while its own value is still 1. Same thread and same
+// reads as record() (the setter's own thread; the variant getters and the node path, fault-guarded): no new engine call.
+std::atomic<bool> g_offlineArm{false};
+std::vector<Rec> g_offline;   // under g_qm
+constexpr size_t kMaxOffline = 64;
+std::atomic<uint32_t> c_offline{0}, c_offlineDropped{0};
+
+void record_offline(void* self, const void* oldV, const void* newV, bool notify) {
+    Val o{}, nv{};
+    decode(newV, &nv);
+    if (!nv.ok || nv.i != 2 || std::strcmp(nv.type, "ProgressFailableAbortable") != 0) return;
+    decode(oldV, &o);
+    if (!o.ok || o.i != 1) return;
+    Rec r{};
+    char full[kMaxPath + 64];
+    size_t questEnd = 0;
+    if (!node_path(self, full, sizeof full, &questEnd)) return;
+    const char* p = canonical(full);
+    if (std::strncmp(p, "Barbora.", 8) != 0) return;
+    const size_t cut = static_cast<size_t>(p - full);
+    if (questEnd <= cut) return;
+    r.questLen = static_cast<uint16_t>(questEnd - cut);
+    strncpy_s(r.path, p, _TRUNCATE);
+    strncpy_s(r.type, nv.type, _TRUNCATE);
+    r.oldI = 1; r.newI = 2;
+    r.tid = GetCurrentThreadId();
+    r.flags = static_cast<uint8_t>((notify ? kFNotify : 0) | kFOldOk | kFNewOk);
+    c_offline.fetch_add(1);
+    std::lock_guard<std::mutex> lk(g_qm);
+    for (const auto& k : g_offline) if (std::strcmp(k.path, r.path) == 0) return;   // one entry per objective
+    if (g_offline.size() >= kMaxOffline) { c_offlineDropped.fetch_add(1); return; }
+    g_offline.push_back(r);
+}
+
 void hooked_changed(void* self, const void* oldV, const void* newV, bool notify) {
     // Recorded BEFORE the original runs: the notifications below may change
     // further States (a cascade), which then land after this one -- the
     // engine's own order. WO-154: on any thread (t_changeDepth is per thread).
     if (g_detect.load(std::memory_order_relaxed)) record(self, oldV, newV, notify, t_changeDepth > 0);
+    else if (g_offlineArm.load(std::memory_order_relaxed) && t_applyDepth == 0) record_offline(self, oldV, newV, notify);   // WO-233 P4 A
     ++t_changeDepth;
     g_origChanged(self, oldV, newV, notify);
     --t_changeDepth;
@@ -1367,6 +1405,40 @@ uint8_t handle(const uint8_t* req, size_t n, uint8_t* out, size_t cap, size_t* o
         out[o++] = a.ok; std::memcpy(out + o, &a.i, 4); o += 4;
         const size_t tl = std::strlen(a.type[0] ? a.type : b.type);
         out[o++] = static_cast<uint8_t>(tl); std::memcpy(out + o, a.type[0] ? a.type : b.type, tl); o += tl;
+        *outN = o;
+        return kROk;
+    }
+    case kOpOffline: {   // WO-233 Phase 4 A: [cmd] 1 keep / 0 stop and forget / 2 take what fits (and keep on)
+        if (n < 2 || req[1] > 2) return kRBadRequest;
+        const uint8_t cmd = req[1];
+        if (cap < 1) return kRFailed;
+        size_t o = 1;
+        uint8_t count = 0;
+        size_t left = 0;
+        {
+            std::lock_guard<std::mutex> lk(g_qm);
+            if (cmd == 0) g_offline.clear();
+            size_t taken = 0;
+            if (cmd == 2) {
+                for (const auto& r : g_offline) {
+                    const size_t tl = std::strlen(r.type), pl = std::strlen(r.path);
+                    if (o + 4 + 4 + 2 + 1 + 1 + tl + 2 + pl > cap || count == 255) break;
+                    std::memcpy(out + o, &r.oldI, 4); o += 4;
+                    std::memcpy(out + o, &r.newI, 4); o += 4;
+                    put_u16(out + o, r.questLen); o += 2;
+                    out[o++] = r.flags;
+                    out[o++] = static_cast<uint8_t>(tl); std::memcpy(out + o, r.type, tl); o += tl;
+                    put_u16(out + o, static_cast<uint16_t>(pl)); o += 2; std::memcpy(out + o, r.path, pl); o += pl;
+                    ++count; ++taken;
+                }
+                g_offline.erase(g_offline.begin(), g_offline.begin() + static_cast<std::ptrdiff_t>(taken));
+            }
+            left = g_offline.size();
+        }
+        g_offlineArm.store(cmd != 0);
+        out[0] = count;
+        logf("WO233-OBJ offline %s: %u taken, %zu left (kept %u, dropped %u)", cmd == 0 ? "off" : cmd == 1 ? "kept from now on" : "taken",
+             count, left, c_offline.load(), c_offlineDropped.load());
         *outN = o;
         return kROk;
     }

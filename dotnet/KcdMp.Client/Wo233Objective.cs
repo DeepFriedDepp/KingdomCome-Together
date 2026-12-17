@@ -1,6 +1,9 @@
 // Copyright (C) 2026 the Kingdom Come: Together contributors (AUTHORS). SPDX-License-Identifier: GPL-3.0-only
 // GPLv3 section 7 additional terms: NOTICE. This project's own code only; Kingdom Come: Deliverance II and its
 // content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
+using System.Buffers.Binary;
+using System.Text;
+
 namespace KcdMp.Client;
 
 /// <summary>
@@ -50,6 +53,52 @@ public static class W233ObjectiveRules
     /// <summary>Host: the request is an objective completion (port and values alone: the request text carries no type), so its pulse is made only
     /// while the State still has the joiner's old value (the DLL checks it on the engine thread with the pulse: wo137.h kApplyIfFrom).</summary>
     public static bool HostIfFrom(string port, int old, int nw) => port == CompletePort && old == Started && nw == Completed;
+
+    // ---- the completions this world made while the world loaded (DLL op 10) ----
+
+    /// <summary>One completion the DLL kept while detection was off (a world loading: the join's load re-evaluates an item trigger over the
+    /// player's inventory -- bench p4-oj1 22:24, the 0.67.0 field's 20:22 rejoin: no record, the host stayed at 1).</summary>
+    public readonly record struct Offline(int Old, int New, int QuestLen, byte Flags, string Type, string Path);
+
+    /// <summary>op 10's reply: [n]([old:4][new:4][questLen:2][flags][typeLen][type][pathLen:2][path])*. Null = a malformed reply.</summary>
+    public static List<Offline>? ParseOffline(byte[] b)
+    {
+        if (b.Length < 1) return null;
+        int n = b[0], o = 1;
+        var list = new List<Offline>(n);
+        for (int k = 0; k < n; k++)
+        {
+            if (o + 12 > b.Length) return null;
+            int old = BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(o)); o += 4;
+            int nw = BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(o)); o += 4;
+            int ql = BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(o)); o += 2;
+            byte fl = b[o++];
+            int tl = b[o++];
+            if (o + tl + 2 > b.Length) return null;
+            string type = Encoding.ASCII.GetString(b, o, tl); o += tl;
+            int pl = BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(o)); o += 2;
+            if (pl == 0 || o + pl > b.Length) return null;
+            list.Add(new Offline(old, nw, ql, fl, type, Encoding.ASCII.GetString(b, o, pl))); o += pl;
+        }
+        return o == b.Length ? list : null;
+    }
+
+    /// <summary>Joiner, as its mirror runs again after a load: is a completion its world made while the world loaded asked of the host? null = yes. It must be
+    /// an objective's own 1 -> 2, and still stand now (the catch-up or the host's mirror may have put this copy elsewhere since).</summary>
+    public static string? OfflineAsksVeto(Offline e, int? nowVal)
+    {
+        if (!ObjectiveTypes.Contains(e.Type)) return "not-an-objective";
+        if (e.Old != Started || e.New != Completed) return "not-started-to-completed";
+        if (nowVal is not { } v) return "unread now";
+        if (v != Completed) return FormattableString.Invariant($"no longer stands here (value {v})");
+        return null;
+    }
+
+    public static string OfflineAskedLine(string path) =>
+        FormattableString.Invariant($"W233-OBJ joiner asked: {path} {CompletePort} {Started}->{Completed} -- this player's own world finished the objective while the world loaded (nothing is recorded then); the host's world decides (applied only while it is still {Started})");
+
+    public static string OfflineKeptLine(string path, string why) =>
+        FormattableString.Invariant($"W233-OBJ joiner kept: {path} {CompletePort} {Started}->{Completed} made while the world loaded, not asked ({why})");
 
     // ---- the log lines (both sides, tag W233-OBJ) ----
 

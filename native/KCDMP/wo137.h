@@ -76,6 +76,10 @@ constexpr uint8_t kOpHold      = 7;
 constexpr uint8_t kOpReadStateTyped = 8;
 // WO-164 T6: the direct write of an int / bool quest State: [tag:4][pathLen:2][path][value:4] -> op 2's reply shape
 constexpr uint8_t kOpSetValue = 9;
+// WO-233 Phase 4 A: the journal objectives this game's own world completed while detection was off (a world loading: the join's load
+// re-evaluates an item trigger over the player's inventory -- bench p4-oj1, the 0.67.0 field's 20:22 rejoin). [cmd]: 1 = keep them from
+// now on, 0 = stop and forget, 2 = take what fits (and keep on) -> [n]([old:4][new:4][questLen:2][flags][typeLen][type][pathLen:2][path])*
+constexpr uint8_t kOpOffline = 10;
 
 constexpr uint8_t kROk         = 0;
 constexpr uint8_t kRBadRequest = 1;
