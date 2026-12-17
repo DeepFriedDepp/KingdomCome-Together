@@ -29,7 +29,7 @@ Hour 0 was 20:58 (2026-12-15, Pacific time). Times are the bench PC's clock.
 | 1 | 00:28 (12-16) | the guard written beside Phase 0; its bars run 21:58–22:03 |
 | 2 | 11:28 | the story rule (section 3): 37 runs on five builds, 22:54 (12-15) to 09:23; three fixes found by the last runs are measured in Phase 4 |
 | 3 | 16:58 | duels that hold (section 4): 15 runs on six builds (`p34`-`p39`), 09:48 to 20:47, and the third passing run on the pushed build 21:08-22:13; item 4 (fists) cut by the order's cut order, its measure taken |
-| 4 | 22:28 | started 22:20 (12-16), behind the duels' third run: the objectives (section 5) on three builds (`p40`-`p42`) 22:20 to 00:30 (12-17); items C and E cut by the order's cut order; B and D from 00:31 |
+| 4 | 22:28 | started 22:20 (12-16), behind the duels' third run: the objectives (section 5) on three builds (`p40`-`p42`) 22:20 to 00:30 (12-17); items C and E cut by the order's cut order; B (seven runs) 00:37 to 02:58, D (two runs) 02:58 to 03:28 on `p42`; the fixes D and B found go into the closing's build |
 
 ## 1. The bench's save folder (Phase 1)
 
@@ -260,6 +260,16 @@ The earlier chains, once each on `p2e`:
 | `p2-wed` | WO-229/231's wedding chain and the rescue (save363) | the wedding scenario passed: both released 1.1 m apart, the game clocks 4 game-seconds apart; pass |
 | `p2-neb` | the Nebakov gate talk led by the joiner (save404) | not reached: Ptacek offered the branch where Henry did not ride with him (`ptacek_je_nasran_pote_co_dojel_sam_na_nebakov`), not the field's (`jp__nasrany_dialog_a_odjezd_na_nebakov`); none of the maintainer's whole saves stands between the race and the arrival, the same as in WO-231. The try ends (the 30-minute rule). The same shape -- a forced talk right after a fast travel that the joiner's talk started -- passed in `p2-pf2` |
 
+**Correction (found in Phase 4): these three runs, and Phase 0's control, broke the order's staging rule.** The order stages only from
+save409, save410 and save417-428; `p2-rm1` loaded a copy of save388, `p2-wed` of save363, `p2-neb` of save404, and Phase 0's
+scoreboard control `c0-on-1` of save440 (the scoreboard's own default). Each loaded its copy in the bench's throwaway slot, the real
+saves were only read, and the save check matched after each run; but their results are outside the order and count toward none of
+its bars. The closing's scoreboard is therefore compared with a new control on 0.67.0's code from the same listed save, not with
+`c0-on-1`. Every other WO-233 run was staged from a listed save (20 from save422, 17 from save410, 16 from save428, 13 from save419,
+1 from save424, counted from the host's own load command in each run's log). Each bench copy is also seeded with the
+rig's default start saves (the host's of its own playline, the joiner's an older autosave); they only fill the bench folder: the
+host loads the staged save and the joiner loads the host's world.
+
 The twins (the switch off; each must fail):
 
 | run | switch(es) off | what failed, as it must |
@@ -452,7 +462,7 @@ Two ways a joiner's own world finishes a journal objective, and both are now ask
    value is still 1** (the check is made on the engine's thread with the pulse); a host already at 2 answers "already", any other
    value "refused" (and the joiner's copy goes back to the host's value, as for every refused step).
 2. **While the joiner's world loads -- the field's case.** The bench's first run found what the field saw: the joiner joined holding 7
-   sage (his own Henry), and **his game completed the objective while it loaded into the join**. At that moment the mod's change
+   sage (the joiner's own Henry), and **the joiner's game completed the objective while it loaded into the join**. At that moment the mod's change
    detector is off (a world loading), so no record was made, nothing was asked, and the host stayed at 1 for the rest of the run.
    The field's joiner log shows the same gap: no record of the objective after the 20:22 rejoin. The fix is at the root: the DLL's
    change hook still runs while detection is off, and now keeps every journal-objective completion made then (type
@@ -498,6 +508,77 @@ So: **the host's way 3 of 3** (`p4-oh1`-`oh3`), **the joiner's way 3 of 3** thro
 under 0.4 s each), and the live ask once (`p4-oj3`, 0.15 s; its code is the same in `p42`). Each twin fails. Once the join had
 completed the host's objective, the live runs on `p42` started with it complete and test nothing new (`p4-lk1`; the third was not run).
 
-One thing seen on the way, not changed: when the joiner's sage was taken from him after the objective was complete, his game set
+One thing seen on the way, not changed: when the joiner's sage was taken away after the objective was complete, the joiner's game set
 the objective back to started (the quest's own "lost the herbs" edge) while the host's stayed complete. The host's world decides, as
-everywhere: the joiner's journal shows it open until he holds the herbs again.
+everywhere: the joiner's journal shows it open until the joiner holds the herbs again.
+
+### 5.3 Necessary Evil started by either player (item B) [bench]
+
+The field: the host's own talk with Ptacek on the way to the torture hall offered only its first row and ended, because the report's
+three stance answers (which the talk's stance row `dec8`, and with it Necessary Evil's next step, needs) lived in the dialogue memory of
+the game that played the report -- in 0.67.0 the joiner's. Phase 2 moved the report into the host's world (`mp_w233_story_host`) and
+carries the starter's answers into the other game's memory (`mp_w233_story_memory`, 3.1). Each run: a fresh pair from save422 (12-15
+20:13, before the report), the report led by one player and played by the host's world, then one player's talk with Ptacek; both games
+read. The order's bar: Necessary Evil started by each player, three runs each.
+
+| run | report led by | talks to Ptacek | rows offered on the talker's game | step on host / joiner | Bergov at the report's first line (listener's game) | listener after the report | bar |
+|---|---|---|---|---|---|---|---|
+| `p4-nj1` | joiner | joiner | 5 (`dec1`, `dec8` x2, `dec4` x2) | 2 / 2 | 0.00 m | 1.6 m from the host | pass |
+| `p4-nj2` | joiner | joiner | 5 | 2 / 2 | 0.00 m | 1.6 m | pass |
+| `p4-nx1` | host | joiner (the joiner's game never played the report) | 5 | 2 / 2 | 28.6 m, in place 1.8 s later | **169 m** | pass (the step) |
+| `p4-nh1` | host | host | 5 | 2 / 2 | 0.00 m | 1.6 m | pass |
+| `p4-nh2` | host | host | 5 | 2 / 2 | 0.00 m | **162 m** | pass (the step) |
+| `p4-nh3` | host | host | 5 | 2 / 2 | 0.00 m | 1.6 m | pass |
+| `p4-nht` (twin: `mp_w233_scan_jump`, `mp_w233_join_live` off) | host | host | 5 | 2 / 2 | 0.00 m | 1.6 m | did NOT fail |
+
+Necessary Evil started by each player three times: met (joiner `p4-nj1`, `p4-nj2`, `p4-nx1`; host `p4-nh1`, `p4-nh2`, `p4-nh3`); in
+`p4-nx1` the joiner's game had never played the report and offered the stance from the host's answers (`W233-MEMORY joiner: the host's
+world (player 0) used seq113 ... this game remembers it too`, 02:09:28). The memory's own twin is Phase 2's (3.1). Every listener heard
+the report voiced: 51 to 53 of 53-54 lines in every run.
+
+What Phase 2 left to be measured here (3.4):
+- **`mp_w233_scan_jump`** fired in every host-led report (`W233-SCAN the host moved 156-174 m since the last NPC scan`, twice a run),
+  and Bergov stood in place on the listener's game at the first line in five of six runs. Its twin did not fail: with the switch off
+  Bergov was in place too (the 2 s scan happened to come in time). So the bench has not shown that it helps; it stays on (it only runs
+  the scan earlier) and the release notes claim nothing for it. In `p4-nx1` Bergov's copy on the listener was bound 0.15 s before the
+  first line and reached its place 1.8 s after it (Phase 2's `p2-rx1`: 2.4 s).
+- **`mp_w233_join_live`**: 52, 53, 53, 53, 52 and 53 lines voiced with it on, 51 of 53 with it off (`p4-nht`). Not a clear difference.
+
+**Found here: in two of the four host-led reports the listener was never brought beside the host** (`p4-nh2`, `p4-nx1`) [bench]. The
+listening itself was whole (every line, the speakers in place: frame `t100-joiner` of `p4-nh2`), but the joiner's body stayed where it
+stood, 156-163 m away, through the report and after it. The cause, read in the agent logs: the report's fader moved the host, and the host's
+new position reached the joiner's game seven seconds later (none is sent under a fader: WO-232's own note); the conversation's offer
+came first (`p4-nh2`: offer 01:44:12.272, the script's own join 01:44:12.384). The script's 30 m rule read the host's figure at its old
+place and joined at once; the agent's placement at the offer (Phase 2's `mp_w233_join_first`) read the same old place and saw nothing
+far; the scene follow came at 01:44:13.803 and was refused because a listener is not moved (WO-231). In `p4-nh1` and `p4-nh3` the
+position came first and the joiner was placed before the first line. The fix (the host says where its conversation started) is in the closing's build and was measured there (5.5).
+
+### 5.4 The joiner's two marks in the host's torture conversation (item D) [bench]
+
+The field: the joiner marked "an NPC in an incorrect position" (20:31:06) and "strange and jittering" (20:32:47) while listening to the
+host's torture conversation (2743). The bench played it from save424 (12-15 20:30:36, nine seconds before the field's conversation
+began): the host's quest haste opens the conversation, the joiner listens, frames of both windows every 5 s (`p4-tl2`, all switches on;
+`p4-tlt`, `mp_w233_twin_anim` and `mp_w233_pose_smooth` off). `p4-tl1` played only Ptacek's door greeting and counts for nothing.
+
+- **Mark 1 is reproduced, and its cause found** (`p4-tl2`, frames at the first line, 13 s, 33 s and 54 s): on the host's screen the
+  prisoner hangs in chains, arms up, his face bloody; on the joiner's he stands, arms down, his face clean. The conversation sets a
+  mood for each role (the host's log: `DialogCommand-Mood: who=ZAJATEC_MUCIRNA_TROSKY, mood=tortureVictim` 42 times, `who=HENRY,
+  mood=torturer` 38 times), and the game's own gesture database plays the prisoner's gestures in that mood as the hanging ones
+  (`dlg_male_tortured_listen`, `..._yes_02`, `..._no_01` ...: 77 clips under the torture moods). The listener's copies play what the
+  host's twins play (`mp_w233_twin_anim`: 182 plays in `p4-tl2`) but without the mood, so the game picks the plain standing ones.
+- **Found with it: the conversation's roles were matched to the wrong people.** The dialogue's own file names its three roles
+  (ZAJATEC_MUCIRNA_TROSKY, PTACEK, HENRY) without the people; the mod took the people in the file's order and gave the prisoner's role
+  to Ptacek and Ptacek's to the prisoner (`WO204-CONV roles of conversation 407: ZAJATEC_MUCIRNA_TROSKY=tkop_ptacek,
+  PTACEK=ttro_zajatec`, `p4-tl2` 03:03:21; the field host's log has the same line for 2743 at 20:30:45). The role path of WO-204 sends
+  every gesture the host's dialogue plays by role to the listener's copy of that role: the prisoner's (agree, disagree, confusion,
+  the pliers threat) went to Ptacek's copy and Ptacek's (a posture change, a threat) to the prisoner's, each one turning the copy
+  toward the host's figure -- while the twin path played the right gestures on the same copies by name. Two different gestures on one
+  body within a second is our reading of mark 2 [inferred: the field joiner's log names no gesture it played].
+- The twin run (`p4-tlt`) shows the standing prisoner as well: the mood is missing on both paths, switch or no switch.
+- The blood on the prisoner's face is the quest's own `AddBlood` on the host's prisoner (the torture's quest calls it twice); the
+  listener's copy has none. Not changed.
+
+The fixes are in the closing's build (5.5): the host adds each speaker's mood to the rows it sends (a seventh field, only a fragment tag
+of the game's own: "neutral" is none), the listener's copy plays the twin's gesture with that tag; a role the file binds to nobody goes
+to the one person whose name it carries (the order only when no name fits); and the role path no longer plays a copy the twin path
+plays (`mp_w233_twin_anim`, already on, is their switch).
