@@ -527,9 +527,17 @@ bool soul_set_state(void* soul, const char* state, float value);
 /// "IsStarving"). False when the property does not exist.
 bool soul_bool(void* soul, const char* prop, bool* out);
 
-/// A reflected bool property on the soul's CombatSoul ("HasWeaponInHand",
-/// "IsUnarmed", "HasMeleeWeapon").
+/// A reflected bool property on the soul's CombatSoul ("IsUnarmed",
+/// "HasMeleeWeapon", "HasMissileWeapon"). NOT "HasWeaponInHand": that is a
+/// method taking a WeaponClass, so a property read of it always fails.
 bool combat_bool(void* soul, const char* prop, bool* out);
+
+/// WO-233: a weapon in this soul's hand = CombatSoul.IsUnarmed is false. The debug
+/// API's member list (2026-12-16): IsUnarmed / HasMeleeWeapon / HasMissileWeapon are
+/// read-only bool properties, HasWeaponInHand( WeaponClass const & ) a method; read
+/// live on the bench host, IsUnarmed went false with the sword drawn and true again
+/// once it was put away. False when the read fails (*out untouched).
+bool weapon_in_hand(void* soul, bool* out);
 
 /// victim.CombatSoul.HasCombatHistoryWithSoul(attacker, seconds): did
 /// `attacker` hit `victim` within the last `seconds` (the victim records its

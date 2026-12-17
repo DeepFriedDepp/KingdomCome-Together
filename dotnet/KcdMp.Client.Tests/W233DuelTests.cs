@@ -10,6 +10,20 @@ namespace KcdMp.Client.Tests;
 public class W233DuelTests
 {
     [Fact]
+    public void The_fighting_word_goes_both_ways_and_an_old_verb_list_is_unchanged()
+    {
+        // p3-d1 g02/g03: the joiner's game ended the duel "quiet" while the host fought -- each game now tells the other it fights
+        Assert.Contains(Wo226DuelWire.Act, Wo226DuelWire.Verbs);
+        string t = Wo226DuelWire.Text(Wo226DuelWire.Act, 5589181);
+        Assert.Equal("v1|act|5589181||", t);
+        Assert.True(Wo226DuelWire.TryParse(t, out var m));
+        Assert.Equal(Wo226DuelWire.Act, m.Verb);
+        Assert.Equal(5589181u, m.Id);
+        Assert.False(Wo226DuelWire.TryParse("v1|acting|1||", out _));
+        foreach (string v in new[] { "ask", "ans", "go", "down", "yield", "stop", "end", "cfg", "sw", "vd", "cno" }) Assert.Contains(v, Wo226DuelWire.Verbs);
+    }
+
+    [Fact]
     public void The_duel_switches_ship_on_and_ride_the_native_word()
     {
         foreach (var n in new[] { "w233_duel_quiet", "w233_duel_lock", "w233_duel_ease", "w233_duel_ledger" })

@@ -188,10 +188,11 @@ void eval_detour(void* node) {
 bool arm(const char** why) {
     if (g_hooked) return true;
     if (!g_eval || !g_setResult) { *why = g_why; return false; }
-    void* orig = nullptr;
-    if (!inlinehook::install_detour(g_eval, hookpro::kDistEvaluate, sizeof hookpro::kDistEvaluate, reinterpret_cast<void*>(&eval_detour), &orig, why))
+    // WO-233: the original is published through the global before the patch goes in (install_impl writes it first): a call on another
+    // thread between the patch and a later copy found a null pointer (bench p3-h1: the host crashed calling 0x0 at the dialogue hook's arming)
+    if (!inlinehook::install_detour(g_eval, hookpro::kDistEvaluate, sizeof hookpro::kDistEvaluate, reinterpret_cast<void*>(&eval_detour),
+                                    reinterpret_cast<void**>(&g_evalOrig), why))
         return false;
-    g_evalOrig = reinterpret_cast<EvalFn>(orig);
     g_hooked = true;
     logf("WO204-NEAR armed: C_DistanceTrigger's Evaluate detoured (origin +0x%llX, target +0x%llX, kind +0x%llX, threshold +0x%llX, position slot +0x%zX) -- the node is read, never written",
          static_cast<long long>(g_offO), static_cast<long long>(g_offT), static_cast<long long>(g_offKind), static_cast<long long>(g_offThr), g_posSlot);

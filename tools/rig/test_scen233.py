@@ -42,8 +42,37 @@ class Swings(unittest.TestCase):
         self.assertEqual((t['total'], t['not_hostile_here']), (2, 1))
         self.assertEqual(S.swing_tally(ls, 'joiner')['by_reason'], {'out-of-reach': 1})
 
+    def test_tally_stops_at_the_end(self):
+        # p3-d1 g03: the duel ended 10:07:31.487; the fighter's swings 1.1 and 2.4 s later were not the duel's
+        ls = ['[10:07:30.775] t1 L W222-SWING by=host n=3 touched=none front=kcd2mp_1@0.6m/2deg reason=duel-figure-no-touch',
+              '[10:07:31.395] t1 L W222-SWING by=host n=4 touched=none reason=duel-figure-no-touch',
+              '[10:07:32.601] t1 L W222-SWING by=host n=5 touched=none my_opponent=- reason=not-hostile-here',
+              '[10:07:33.932] t1 L W222-SWING by=host n=6 touched=none my_opponent=- reason=not-hostile-here']
+        end = S.hms_s('10:07:31.487 m=973704 off=-+0 W226-PDUEL end id=5589181 role=host')
+        t = S.swing_tally(ls, 'host', end)
+        self.assertEqual((t['total'], t['not_hostile_here'], t['after_end']), (2, 0, 2))
+        self.assertEqual(S.swing_tally(ls, 'host')['not_hostile_here'], 2)   # no end known: all counted, as before
+        self.assertIsNone(S.hms_s('W222-SWING by=host'))
+
 
 class Lock(unittest.TestCase):
+    def test_down_break_counts_from_the_get_up(self):
+        # p3-d1 g04 (host): knocked down 10:10:22.5, up 26.1, the lock set again 27.7 -- 1.6 s after the get-up, not 5.1 s after the loss
+        L = lambda rest: S.parse_lock_line('W226-PDUEL opponent id=5 lock on ' + rest)
+        ev = [(100.0, L('had=1 set=1 my_opponent=kcd2mp_1 combat_mode=1 state=2 in_hand=1 restore=0 down=0')),
+              (100.6, L('had=0 set=0 my_opponent=- combat_mode=0 state=1 in_hand=1 restore=3 down=1')),
+              (103.6, L('had=0 set=0 my_opponent=- combat_mode=0 state=1 in_hand=1 restore=3 down=0')),
+              (104.0, L('had=0 set=1 my_opponent=kcd2mp_1 combat_mode=1 state=4 in_hand=1 restore=1 down=0'))]
+        br = S.unexplained_breaks(ev, [], 'host')
+        self.assertEqual([b['kind'] for b in br], ['down'])
+        back = S.lock_back(br, {'host': ev})
+        self.assertEqual(back[0]['back_ms'], 400)
+        self.assertIn('after the get-up', back[0]['how'])
+        old = [(t, dict(e, down=None)) for t, e in ev]   # a DLL before 0.67.2: no down field -> lock-lost from the loss
+        b2 = S.unexplained_breaks(old, [], 'host')
+        self.assertEqual(b2[0]['kind'], 'lock-lost')
+        self.assertEqual(S.lock_back(b2, {'host': old})[0]['back_ms'], 3400)
+
     def test_parse(self):
         e = S.parse_lock_line(lock_line())
         self.assertTrue(S.is_locked(e)); self.assertEqual((e['had'], e['set']), (0, 1))
@@ -88,6 +117,85 @@ class Lock(unittest.TestCase):
     def test_game_lines(self):
         self.assertTrue(S.NO_WEAPON_RE.search('Combat ended: no weapon or no enemy'))
         self.assertTrue(S.OBSTACLE_RE.search('Unlocking from opponent due to obstacles'))
+
+
+class GameLines(unittest.TestCase):
+    def test_only_lines_inside_the_duel_timed_by_the_game_clock(self):
+        # p3-g1: the end of combat after the duel was a 'break never back', and clockless lines took the poll time
+        k = ['[KCD2-MP] W226-PDUEL run id=7 partner=0 t=100.000',
+             'Player: Combat player controller requested end of combat due no weapon or no enemy.',
+             '[KCD2-MP-DATA] v2 5 101.500 1 2 3 0 0 100.00 140.00',
+             'Player: Combat player controller requested end of combat due no weapon or no enemy.',
+             'Unlocking from opponent due to obstacles',
+             '[KCD2-MP] W226-PDUEL over id=7 reason=knockout outcome=won t=130.000',
+             'Player: Combat player controller requested end of combat due no weapon or no enemy.']
+        b = S.game_breaks_klog(k, 7, 'joiner', 5000.0)
+        self.assertEqual([x['kind'] for x in b], ['no-weapon-no-enemy', 'no-weapon-no-enemy', 'obstacles'])
+        self.assertAlmostEqual(b[0]['t'], 5000.0)
+        self.assertAlmostEqual(b[1]['t'], 5001.5)
+        self.assertEqual(S.game_breaks_klog(k, 8, 'joiner', 5000.0), [])            # another duel's lines are not this one's
+        self.assertEqual(S.game_breaks_klog(k, 7, 'joiner', None), [])              # no start line: nothing timed, nothing counted
+
+
+def _re_digits_kw(q):
+    import re
+    return re.findall(r'\d(?:then|do|and|or|end)\b', q)
+
+
+class Wall(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(S.parse_wall('2400.10 2100.20 120.5 1.5708 1.83'), (2400.1, 2100.2, 1.5708, 1.83))
+        self.assertIsNone(S.parse_wall('none')); self.assertIsNone(S.parse_wall(None)); self.assertIsNone(S.parse_wall('1 2'))
+
+    def test_query_fits_the_console(self):
+        import urllib.parse   # rig.console refuses past 1,900 encoded (p3-lt: the first form was 2,049)
+        full = '#System.LogAlways("[%s]"); %s' % ('w233xx-1234567890', S.WALL_Q)
+        self.assertLess(len(urllib.parse.quote(full, safe='')), 1800); self.assertEqual(S.WALL_Q.count('('), S.WALL_Q.count(')'))
+        self.assertEqual(_re_digits_kw(S.WALL_Q), [])   # Lua reads "1then" as a bad number
+        import re as _re
+        self.assertEqual(len(_re.findall(r'\b(?:if|for|function)\b', S.WALL_Q)), len(_re.findall(r'\bend\b', S.WALL_Q)))
+
+
+class FistLock(unittest.TestCase):
+    def test_fist_breaks_shown_not_judged(self):
+        sw = {'weapon': 'sword', 'lock': {'breaks': [{'kind': 'late-draw', 'side': 'host', 't': 1.0, 'back_ms': 0}] * 5}}
+        fi = {'weapon': 'fist', 'lock': {'breaks': [{'kind': 'down', 'side': 'host', 't': 2.0, 'back_ms': 4375}]}}
+        v = S.bars233([sw, fi], 2)
+        self.assertTrue(v['bars']['lock_back_1s']); self.assertEqual(v['fist_lock_kinds']['down']['breaks'], 1)
+        self.assertIn('not judged', S.bars_text(v))
+
+
+class FistRate(unittest.TestCase):
+    def test_the_driven_side_counts(self):
+        a = {'weapon': 'fist', 'fist_counts': {'swings': 0, 'clinches': 0, 'ran_s': 30.0}, 'fighters': {'host': {'clicks': 0}, 'joiner': {'clicks': 9}},
+             'swings': {'host': {'total': 0, 'after_end': 0}, 'joiner': {'total': 5, 'after_end': 1}}}   # total already leaves out the one after the end
+        b = {'weapon': 'fist', 'fist_counts': {'swings': 4, 'clinches': 0, 'ran_s': 30.0}, 'fighters': {'host': {'clicks': 8}, 'joiner': {'clicks': 0}},
+             'swings': {'host': {'total': 4, 'after_end': 0}, 'joiner': {'total': 0}}}
+        self.assertEqual(S.fist_rates([a, b])['swings'], 9.0)   # (5 + 4) swings in one minute
+
+
+class Restore(unittest.TestCase):
+    def test_a_restore_with_the_target_still_set_is_back(self):
+        on = lambda had, rs: {'kind': 'on', 'my_opponent': 'kcd2mp_0', 'had': had, 'set': 1, 'restore': rs, 'refused': False}
+        ev = {'joiner': [(100.0, on(1, 1)), (110.07, on(1, 1)), (110.6, on(1, 0))]}
+        b = S.lock_back([{'kind': 'obstacles', 'side': 'joiner', 't': 110.0}], ev)[0]
+        self.assertEqual(b['back_ms'], 70)
+        ev2 = {'joiner': [(100.0, on(1, 1)), (110.6, on(1, 0))]}   # the twin: no restore after the break
+        self.assertIsNone(S.lock_back([{'kind': 'obstacles', 'side': 'joiner', 't': 110.0}], ev2)[0]['back_ms'])
+
+    def test_the_restore_field_is_read(self):
+        e = S.parse_lock_line('W226-PDUEL opponent id=5 lock on had=1 set=1 my_opponent=kcd2mp_0 combat_mode=1 in_hand=1 restore=1 down=0')
+        self.assertEqual(e['restore'], 1)
+
+
+class Armed(unittest.TestCase):
+    def test_a_sword_duel_with_bare_hands_fails_the_bar(self):
+        end = {'host': {'reason': 'knockout', 'loser': '0'}, 'joiner': {'reason': 'knockout', 'loser': '0'}}
+        a = {'weapon': 'sword', 'end': end, 'hands': {'host': 'hand=Sword kept=x', 'joiner': 'hand=Sword kept=y'}}
+        b = {'weapon': 'sword', 'end': end, 'hands': {'host': 'hand=- kept=x', 'joiner': 'hand=Sword kept=y'}}
+        self.assertTrue(S.bars233([a], 1)['bars']['sword_duels_both_armed'])
+        v = S.bars233([a, b], 2)
+        self.assertFalse(v['bars']['sword_duels_both_armed']); self.assertEqual((v['sword_duels'], v['sword_both_armed']), (2, 1))
 
 
 class State(unittest.TestCase):

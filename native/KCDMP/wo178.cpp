@@ -847,13 +847,14 @@ void install() {
     install_clinch();
     if (!resolve_hook()) { logf("WO178-HOOK not armed: %s -- the opponent picker keeps the game's own hostility (no lock on copies)", g_why); return; }
     const char* why = nullptr;
-    void* orig = nullptr;
-    if (!inlinehook::install_detour(g_test, hookpro::kHostileTest, sizeof hookpro::kHostileTest, reinterpret_cast<void*>(&hostile_detour), &orig, &why)) {
+    // WO-233: the original is published through the global before the patch goes in (install_impl writes it first): a call on another
+    // thread between the patch and a later copy found a null pointer (bench p3-h1: the host crashed calling 0x0 at the dialogue hook's arming)
+    if (!inlinehook::install_detour(g_test, hookpro::kHostileTest, sizeof hookpro::kHostileTest, reinterpret_cast<void*>(&hostile_detour),
+                                    reinterpret_cast<void**>(&g_orig), &why)) {
         g_why = "the patch was refused";
         logf("WO178-HOOK not armed: %s (%s)", g_why, why ? why : "?");
         return;
     }
-    g_orig = reinterpret_cast<HostileFn>(orig);
     g_armed.store(true);
     g_why = "armed";
     char a[64];

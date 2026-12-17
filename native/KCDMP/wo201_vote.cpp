@@ -102,10 +102,11 @@ void set_detour(void* self, uint64_t isOnRight) {
 bool arm(const char** why) {
     if (g_hooked) return true;
     if (!g_fn) { *why = g_why; return false; }
-    void* orig = nullptr;
-    if (!inlinehook::install_detour(g_fn, hookpro::kSetDialogSequences, sizeof hookpro::kSetDialogSequences, reinterpret_cast<void*>(&set_detour), &orig, why))
+    // WO-233: the original is published through the global before the patch goes in (install_impl writes it first): a call on another
+    // thread between the patch and a later copy found a null pointer (bench p3-h1: the host crashed calling 0x0 at the dialogue hook's arming)
+    if (!inlinehook::install_detour(g_fn, hookpro::kSetDialogSequences, sizeof hookpro::kSetDialogSequences, reinterpret_cast<void*>(&set_detour),
+                                    reinterpret_cast<void**>(&g_orig), why))
         return false;
-    g_orig = reinterpret_cast<SetFn>(orig);
     g_hooked = true;
     logf("WO201-VOTE armed: the dialogue HUD's SetDialogSequences detoured (the talker's options are read, never changed)");
     return true;

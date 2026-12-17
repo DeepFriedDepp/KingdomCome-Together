@@ -429,13 +429,14 @@ void install() {
         return;
     }
     const char* why = nullptr;
-    void* orig = nullptr;
-    if (!inlinehook::install_detour(g_enqueue, hookpro::kEnqueueCutscene, sizeof hookpro::kEnqueueCutscene, reinterpret_cast<void*>(&enqueue_detour), &orig, &why)) {
+    // WO-233: the original is published through the global before the patch goes in (install_impl writes it first): a call on another
+    // thread between the patch and a later copy found a null pointer (bench p3-h1: the host crashed calling 0x0 at the dialogue hook's arming)
+    if (!inlinehook::install_detour(g_enqueue, hookpro::kEnqueueCutscene, sizeof hookpro::kEnqueueCutscene, reinterpret_cast<void*>(&enqueue_detour),
+                                    reinterpret_cast<void**>(&g_origEnqueue), &why)) {
         g_why = "the patch was refused";
         logf("WO194-HOOK not armed: %s (%s)", g_why, why ? why : "?");
         return;
     }
-    g_origEnqueue = reinterpret_cast<EnqueueFn>(orig);
     g_why = "armed";
     g_armed.store(true);
     char a[64];

@@ -226,6 +226,9 @@ public partial class GameBridge
             case Wo226DuelWire.Swing: case Wo226DuelWire.Verdict:
                 Wo226DuelOnBlowFrame(src, d);
                 return;
+            case Wo226DuelWire.Act:   // WO-233 (w233_duel_quiet)
+                Wo233DuelActIn(src, d.Id);
+                return;
             case Wo226DuelWire.ClinchNo:
                 lock (_w226dLock) { if (_w226dPhase != W226DuelPhase.Running || _w226dId != d.Id || _w226dPartner != src) return; }
                 _ = Wo226DuelClinchRefusedInAsync(src, d.Id);
@@ -322,12 +325,15 @@ public partial class GameBridge
                 if (ce is { Ok: true, Payload.Length: >= 1 } cx && cx.Payload[0] > 0) Wo226DuelLog($"clinch id={id} still held at the duel's end: ended here (bodies={cx.Payload[0]})");
             }
             bool ease = W233On("w233_duel_ease");
-            if (ease) await Wo233DuelEaseAsync(id, name, "at the end");
+            // w233_duel_lock's own clean-up (bit 0x20): the guard request its restore set is withdrawn, so the game ends the player's combat
+            // mode by its own rules (bench p3-e1/p3-f1: left set, both stayed in combat and every later challenge was refused)
+            byte endBits = (byte)((ease ? 0x10 : 0) | (W233On("w233_duel_lock") ? 0x20 : 0));
+            if (endBits != 0) await Wo233DuelEaseAsync(id, name, "at the end", endBits);
             await Task.Delay(3000);
             body[1] = 0;
             var e = await _combat.Wo163Async(Protocol.Wo226OpDuel, body);
             Wo226DuelLog($"opponent id={id} 3 s after the end: {(e is { Ok: true } er ? Encoding.ASCII.GetString(er.Payload) : "no answer from the DLL")}");
-            if (ease) await Wo233DuelEaseAsync(id, name, "3 s after the end");
+            if (ease) await Wo233DuelEaseAsync(id, name, "3 s after the end", 0x10);
         }
         catch (Exception ex) { Wo226DuelLog($"opponent id={id} failed: {ex.GetType().Name}: {ex.Message}"); }
     }

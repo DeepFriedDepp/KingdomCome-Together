@@ -84,7 +84,9 @@ std::atomic<uint64_t> g_duelFigUntilMs{0};
 std::atomic<uint32_t> g_duelFigEid{0};
 std::atomic<uint64_t> g_duelFigEidUntilMs{0};
 std::atomic<uint32_t> c_w233Starts{0}, c_w233StartOk{0}, c_w233StartFail{0}, c_w233Skips{0}, c_w233Withdrawn{0}, c_w233Eases{0};
+std::atomic<uint32_t> c_w233GuardOff{0}, c_w233GuardOffFail{0};
 double g_w233StartAt = 0;   // main thread (op 251 is dispatched there)
+bool g_w233GuardSet = false;   // main thread: the restore set the player's guard request in the running duel (withdrawn at its end, bit 0x20)
 constexpr double kPerfectS = 0.60, kPerfectCleanS = 0.50;
 double g_blockUpAt = -1e9, g_blockDownAt = -1e9;   // main thread: the local player's block went up / came down then
 bool g_blockWas = false, g_blockClean = false;
@@ -197,6 +199,19 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
                 if (e) if (void* oe = engine::entity_by_id(e)) x = engine::entity_name(oe);
                 std::snprintf(o, n, "%s", !e ? "-" : x ? x : "?");
             };
+            // WO-233 (w233_duel_lock): bit 0x20 = the duel is over -- the guard request the restore set is withdrawn (1 withdrawn, 0 the call
+            // failed, 2 the restore set none in this duel)
+            int guardOff = -1;
+            if (body[2] & 0x20) {
+                guardOff = 2;
+                if (g_w233GuardSet) {
+                    g_w233GuardSet = false;
+                    const bool g = motion::player_guard_release();
+                    guardOff = g ? 1 : 0;
+                    (g ? c_w233GuardOff : c_w233GuardOffFail).fetch_add(1);
+                }
+                if (!(body[2] & 0x10)) { k = std::snprintf(t, sizeof t, "guard_released=%d", guardOff); break; }
+            }
             if (body[2] & 0x10) {   // WO-233 (w233_duel_ease): the duel is over here -- the picker's yes goes now; both bodies' combat state read
                 const bool wd = wo178::withdraw_duel(feid);
                 if (wd) c_w233Withdrawn.fetch_add(1);
@@ -210,10 +225,10 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
                 name_of_eid(pr ? pm.opponentEid : 0, po, sizeof po);
                 name_of_eid(fr ? fm.opponentEid : 0, fo, sizeof fo);
                 bool fd = false, fdr = false;
-                if (void* fs = feid ? hits::soul_of_eid(feid) : nullptr) fdr = rttr::combat_bool(fs, "HasWeaponInHand", &fd);
-                k = std::snprintf(t, sizeof t, "ease withdrawn=%d me cm=%d opp=%s state=%d | figure=%s cm=%d opp=%s state=%d in_hand=%d", wd ? 1 : 0,
+                if (void* fs = feid ? hits::soul_of_eid(feid) : nullptr) fdr = rttr::weapon_in_hand(fs, &fd);
+                k = std::snprintf(t, sizeof t, "ease withdrawn=%d me cm=%d opp=%s state=%d | figure=%s cm=%d opp=%s state=%d in_hand=%d guard_released=%d", wd ? 1 : 0,
                                   pr ? pm.combatMode : -1, po, pr ? pm.state : -1, fig ? nm : "absent", fr ? fm.combatMode : -1, fo, fr ? fm.state : -1,
-                                  fdr ? (fd ? 1 : 0) : -1);
+                                  fdr ? (fd ? 1 : 0) : -1, guardOff);
                 break;
             }
             const bool w233Lock = wo228::on(wo228::kBitW233DuelLock);
@@ -255,7 +270,13 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
                 // hand (the game's "no weapon or no enemy", "due to obstacles", an unlock after a hit or a draw): the combat mode is started the engine's
                 // own way, then the figure locked -- at most every 0.25 s.
                 bool hand = false;
-                if (void* ps = hits::soul_of_eid(peid)) { if (rttr::combat_bool(ps, "HasWeaponInHand", &hand)) inHand = hand ? 1 : 0; }
+                // (WO-233 p3-d1: the property read of "HasWeaponInHand" failed on every call -- in_hand=-1 in all 88 lock lines, so the
+                // restore below never ran; the weapon in hand is CombatSoul.IsUnarmed == false, rttr::weapon_in_hand)
+                // (the hands read the engine's own way first: the same answer as IsUnarmed on the bench, p3-l*, where both are read)
+                int handsR = -1;
+                if (w233Lock && wo224::player_hands_class(&handsR)) {
+                    inHand = (handsR >= 0 && handsR != 12) ? 1 : 0;
+                } else if (void* ps = hits::soul_of_eid(peid)) { if (rttr::weapon_in_hand(ps, &hand)) inHand = hand ? 1 : 0; }
                 motion::ModelRead m0{};
                 const bool m0r = motion::read_model(peid, &m0) && (m0.valid & motion::kMvCombatMode);
                 const bool skip = w233Lock && m0r && m0.combatMode == 0 && inHand != 1;
@@ -271,6 +292,7 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
                         g_w233StartAt = now;
                         const uint32_t n = c_w233Starts.fetch_add(1) + 1;
                         const bool st = motion::player_combat_start();
+                        if (st) g_w233GuardSet = true;
                         bool h2 = false;
                         const bool ok2 = st && wo187::ensure_target(ca, model, fig, &h2);
                         restore = !st ? 3 : ok2 ? 1 : 2;
@@ -285,12 +307,14 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
             const bool mr = peid && motion::read_model(peid, &m);
             const char* on2 = "-";
             if (mr && m.opponentEid) { void* oe = engine::entity_by_id(m.opponentEid); const char* x = oe ? engine::entity_name(oe) : nullptr; on2 = x ? x : "?"; }
-            k = std::snprintf(t, sizeof t, "lock %s had=%d set=%d my_opponent=%s combat_mode=%d state=%d answer=%d fig_target=%d in_hand=%d restore=%d", body[2] ? "on" : "read", had,
-                              set, on2, mr ? m.combatMode : -1, mr ? m.state : -1, offered, figT, inHand, restore);
+            // WO-233: down=1 while this player lies knocked down (no lock can hold then: the agent measures a break from the get-up)
+            const int downNow = motion::local_down_now() ? 1 : 0;
+            k = std::snprintf(t, sizeof t, "lock %s had=%d set=%d my_opponent=%s combat_mode=%d state=%d answer=%d fig_target=%d in_hand=%d restore=%d down=%d", body[2] ? "on" : "read", had,
+                              set, on2, mr ? m.combatMode : -1, mr ? m.state : -1, offered, figT, inHand, restore, downNow);
             {   // one line a change, not one a call
                 static char s_last[96] = "";
                 char key[96];
-                std::snprintf(key, sizeof key, "%d/%d/%d/%s/%d/%d/%d/%d", body[2], had, set, on2, mr ? m.combatMode : -1, figT, inHand, restore);
+                std::snprintf(key, sizeof key, "%d/%d/%d/%s/%d/%d/%d/%d/%d", body[2], had, set, on2, mr ? m.combatMode : -1, figT, inHand, restore, downNow);
                 if (std::strcmp(key, s_last) != 0) { std::snprintf(s_last, sizeof s_last, "%s", key); logf("W226-PDUEL op 7 -> %s", t); }
             }
             if (static_cast<size_t>(k) > cap) k = static_cast<int>(cap);
@@ -436,9 +460,9 @@ int status(char* out, int n) {
         k += std::snprintf(out + k, static_cast<size_t>(n - k), " | watchers walks=%u marked=%u unmarked=%u gone=%u held_now=%zu", c_calmWalks.load(),
                            c_calmSet.load(), c_calmOff.load(), c_calmGone.load(), g_calmed.size());
     if (k > 0 && k < n - 1)
-        k += std::snprintf(out + k, static_cast<size_t>(n - k), " | w233_duel_lock=%d combat_starts=%u locked_after=%u not_locked_after=%u read_only=%u | w233_duel_ease=%d eases=%u offers_withdrawn=%u",
+        k += std::snprintf(out + k, static_cast<size_t>(n - k), " | w233_duel_lock=%d combat_starts=%u locked_after=%u not_locked_after=%u read_only=%u guard_released=%u/%u | w233_duel_ease=%d eases=%u offers_withdrawn=%u",
                            wo228::on(wo228::kBitW233DuelLock) ? 1 : 0, c_w233Starts.load(), c_w233StartOk.load(), c_w233StartFail.load(), c_w233Skips.load(),
-                           wo228::on(wo228::kBitW233DuelEase) ? 1 : 0, c_w233Eases.load(), c_w233Withdrawn.load());
+                           c_w233GuardOff.load(), c_w233GuardOffFail.load(), wo228::on(wo228::kBitW233DuelEase) ? 1 : 0, c_w233Eases.load(), c_w233Withdrawn.load());
     return k;
 }
 

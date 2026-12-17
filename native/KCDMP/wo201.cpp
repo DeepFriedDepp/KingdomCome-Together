@@ -188,10 +188,11 @@ uint64_t save_soul_detour(void* ctx, void* chunk, void* a3, void* a4) {
 bool arm_save_gate(const char** why) {
     if (g_saveGateArmed) return true;
     if (!g_saveSoulFn) { *why = "the per-soul save step is not resolved"; return false; }
-    void* orig = nullptr;
-    if (!inlinehook::install_detour(g_saveSoulFn, hookpro::kSaveSoul, sizeof hookpro::kSaveSoul, reinterpret_cast<void*>(&save_soul_detour), &orig, why))
+    // WO-233: the original is published through the global before the patch goes in (install_impl writes it first): a call on another
+    // thread between the patch and a later copy found a null pointer (bench p3-h1: the host crashed calling 0x0 at the dialogue hook's arming)
+    if (!inlinehook::install_detour(g_saveSoulFn, hookpro::kSaveSoul, sizeof hookpro::kSaveSoul, reinterpret_cast<void*>(&save_soul_detour),
+                                    reinterpret_cast<void**>(&g_saveSoulOrig), why))
         return false;
-    g_saveSoulOrig = reinterpret_cast<SaveSoulFn>(orig);
     g_saveGateArmed = true;
     logf("WO201-DUDE2 save gate ARMED: the per-soul save step writes Dude2 with IsPlayer 0 (set again right after it)");
     return true;

@@ -420,10 +420,10 @@ void hook_uef() {
     for (size_t l = 14; l <= 32 && !len; ++l)
         if (x64::check_patch(live, sizeof live, l).verdict == x64::Boundary::Ok) len = l;
     if (!len) { g_uefWhy = "its prologue has no clean 14-32 byte patch length"; return; }
-    void* orig = nullptr;
     const char* why = "";
-    if (!inlinehook::install_detour(target, live, len, reinterpret_cast<void*>(&uef_detour), &orig, &why)) { g_uefWhy = why; return; }
-    g_uefOrig = reinterpret_cast<UefFn>(orig);
+    // WO-233: the original is published through the global before the patch goes in (install_impl writes it first): a call on another
+    // thread between the patch and a later copy found a null pointer (bench p3-h1: the host crashed calling 0x0 at the dialogue hook's arming)
+    if (!inlinehook::install_detour(target, live, len, reinterpret_cast<void*>(&uef_detour), reinterpret_cast<void**>(&g_uefOrig), &why)) { g_uefWhy = why; return; }
     g_uefHooked = true;
     g_uefWhy = "ok";
 }

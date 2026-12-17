@@ -61,6 +61,9 @@ public partial class GameBridge
             case "w233_skip":
                 Wo233OnSkipKey(arg);
                 return;
+            case "w233_duel_act":
+                Wo233DuelActOut(arg);
+                return;
         }
     }
 

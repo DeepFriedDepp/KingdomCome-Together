@@ -2095,6 +2095,15 @@ bool player_combat_start() {
     return true;
 }
 
+bool player_guard_release() {
+    if (!g_combat) return false;
+    void* actor = player_actor();
+    void* ca = actor ? combat_actor_of(actor, true) : nullptr;
+    void* model = nullptr;
+    if (!ca || !rd(ca, kCaModel, &model) || !model) return false;
+    return call_setflag(A.fnSetFlag, static_cast<char*>(model) + kModelFlags, kGuardRequestScope, 0);
+}
+
 bool player_block(bool on) {
     void* pca = g_playerCa.load();
     if (!g_combat || !pca || !A.fnSetBlock) return false;

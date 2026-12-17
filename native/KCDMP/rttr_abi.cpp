@@ -2749,6 +2749,13 @@ bool combat_bool(void* soul, const char* prop, bool* out) {
     return bool_property(KCDMP_SITE_CALL("rttr::combat_bool/CombatSoul.<bool>"), *api, "wh::rpgmodule::CombatSoul", combat, prop, out);
 }
 
+bool weapon_in_hand(void* soul, bool* out) {
+    bool unarmed = false;
+    if (!out || !combat_bool(soul, "IsUnarmed", &unarmed)) return false;
+    *out = !unarmed;
+    return true;
+}
+
 bool combat_history(void* victim, void* attacker, float seconds, bool* out) {
     const Api* api = cached_api();
     if (!api || !plausible_pointer(victim) || !plausible_pointer(attacker) || !out) return false;

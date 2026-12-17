@@ -31,8 +31,10 @@ public static class Wo226DuelWire
 {
     public const string Ask = "ask", Answer = "ans", Go = "go", Down = "down", Yield = "yield", Stop = "stop", End = "end", Cfg = "cfg",
                         Swing = "sw", Verdict = "vd",
-                        ClinchNo = "cno";   // this game's engine would not start the clinch the partner's game started: his game ends its own
-    public static readonly string[] Verbs = [Ask, Answer, Go, Down, Yield, Stop, End, Cfg, Swing, Verdict, ClinchNo];
+                        ClinchNo = "cno",   // this game's engine would not start the clinch the partner's game started: his game ends its own
+                        Act = "act";        // WO-233 (w233_duel_quiet): this player is fighting (in combat), at most every 3 s -- the partner's
+                                            // "nobody is fighting" clock starts again (bench p3-d1: the joiner's game ended two duels the host fought)
+    public static readonly string[] Verbs = [Ask, Answer, Go, Down, Yield, Stop, End, Cfg, Swing, Verdict, ClinchNo, Act];
 
     /// <summary>Why a duel ended. The first two have a loser; the rest cancel it with none.</summary>
     public const string Knockout = "knockout", Yielded = "yield", Apart = "apart", Fight = "fight", Scene = "scene", Talk = "talk",

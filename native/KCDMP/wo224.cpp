@@ -1328,6 +1328,15 @@ int weapon_refresh(uint32_t eid, const char* why, int* beforeRight, int* afterRi
     return 1;
 }
 
+bool player_hands_class(int* handsRight) {
+    *handsRight = -1;
+    const uint32_t me = player_eid();
+    void* ca = nullptr; void* model = nullptr; void* set = nullptr;
+    if (!me || !resolve_weapons() || !motion::combat_parts(me, false, &ca, &model) || !ca || !rd(ca, 0x4D8, &set) || !set) return false;
+    *handsRight = g_fromHands(set, 0);   // the engine's own class-from-hands (reads only, as weapon_refresh)
+    return true;
+}
+
 // The pipe's swing handler asks first (main thread): `spec` is the host NPC's row ("FragmentName, tags"). When the copy is in the
 // engine's clinch with the local player and the row is a paired one, it is not played as one body's animation:
 //   * a move or a sync attack the copy leads -> the copy's own attack request (the engine builds the paired action and starts the

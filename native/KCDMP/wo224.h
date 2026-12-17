@@ -114,6 +114,9 @@ int end_clinch(uint32_t eid, bool withPartner, const char* who, unsigned minAgeM
 constexpr unsigned kEndMinAgeMs = 400;
 // A (main thread): a body's combat weapon classes against its hands, refreshed the engine's way when they differ (wo224.cpp).
 int weapon_refresh(uint32_t eid, const char* why, int* beforeRight, int* afterRight);
+// WO-233 (w233_duel_lock, main thread): the LOCAL player's right hand read the engine's own way from his hands (*handsRight: 12 = bare
+// hands, -1 an item that is no weapon). Reads only. False = not resolved here (nothing read).
+bool player_hands_class(int* handsRight);
 // A.1 (the joiner, main thread): a host NPC's row for its copy while the copy is in the engine's clinch with the local player.
 // 1 handled (the engine's paired move, or a half the engine's clinch already runs), 0 not such a row, -1 the engine refused the move.
 int clinch_row(uint32_t copy, const char* spec);

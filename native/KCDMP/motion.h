@@ -170,6 +170,10 @@ bool player_automation(bool on);
 // WO-233 (w233_duel_lock, main thread): the player's combat mode started the engine's own way (TryStartCombatMode, then the guard-request
 // flag, as a copy's combat start does) -- no automation. False = no combat actor or the call faulted.
 bool player_combat_start();
+// WO-233 (w233_duel_lock, main thread): the guard-request flag player_combat_start set is withdrawn -- the game's own rules end the player's
+// combat mode again (bench p3-e1/p3-f1: left set, both players stayed in combat with the partner's figure after every duel's end, and every
+// later challenge was refused "in a fight"; in p3-d1 on p34, where the restore never ran, both were out of combat 3 s after each end).
+bool player_guard_release();
 size_t npc_engaged_count();
 
 // WO-132 (host, main thread): one NPC's combat state, read from its combat model.

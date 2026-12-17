@@ -7,7 +7,8 @@
 //                      obstacles"), the weapon coming into the player's hand during the duel (a late draw), or the lock read gone. The DLL
 //                      (op 251 cmd 7) puts the player back in combat and locked when his weapon is in hand. Log: W233-LOCK.
 //   w233_duel_ease  -- at the end the picker's yes for the figure is withdrawn and both bodies' combat state read, then again 3 s later. Log: W233-EASE.
-//   w233_duel_quiet -- the Lua rule (kdcmp.lua KCD2MP_W226DuelFrame); this file tells it when a blow went out or came in.
+//   w233_duel_quiet -- the Lua rule (kdcmp.lua KCD2MP_W226DuelFrame); this file tells it when a blow went out or came in, and when the
+//                      partner's game said its player is fighting (the duel word "act": nobody is fighting = neither player).
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -22,7 +23,7 @@ public sealed partial class GameBridge
     private bool _w233LockWas;
     private int _w233InHandWas = -1;
     private SemaphoreSlim _w233LockWake = new(0, 1);
-    private long _w233LockBreaksN, _w233LockBacksN, _w233LockBackSlowN, _w233LockNotBackN, _w233EasesN;
+    private long _w233LockBreaksN, _w233LockBacksN, _w233LockBackSlowN, _w233LockNotBackN, _w233EasesN, _w233ActOutN, _w233ActInN;
     private static readonly Regex Wo233InHandRe = new(@" in_hand=(-?\d+)", RegexOptions.CultureInvariant);
 
     /// <summary>Thresholds of the lock watch: fast reads while a break is open (but not for ever: a player who keeps his weapon away is not
@@ -42,6 +43,9 @@ public sealed partial class GameBridge
                       s.Contains(" combat_mode=1 ", StringComparison.Ordinal);
         var m = Wo233InHandRe.Match(s);
         int inHand = m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int ih) ? ih : -1;
+        // the DLL's down=1: this player lies knocked down -- no lock holds then; a break is measured from the get-up (bench p3-d1 g04:
+        // the host's 3.6 s on the ground counted as a lock 5.1 s late)
+        bool down = s.Contains(" down=1", StringComparison.Ordinal);
         long now = Environment.TickCount64;
         var backs = new List<(string Kind, long Ms)>();
         bool fast;
@@ -49,7 +53,12 @@ public sealed partial class GameBridge
         {
             if (inHand == 1 && _w233InHandWas == 0) Wo233StampLocked("late-draw", now);   // the weapon came into his hand during the duel
             if (inHand >= 0) _w233InHandWas = inHand;
-            if (!locked && _w233LockWas) Wo233StampLocked("lock-lost", now);
+            if (!locked && _w233LockWas) Wo233StampLocked(down ? "down" : "lock-lost", now);
+            if (down)
+            {
+                if (_w233LockBreaks.Remove("lock-lost")) Wo233StampLocked("down", now);
+                foreach (string k in _w233LockBreaks.Keys.ToList()) _w233LockBreaks[k] = now;
+            }
             if (locked && _w233LockBreaks.Count > 0)
             {
                 foreach (var kv in _w233LockBreaks) backs.Add((kv.Key, now - kv.Value));
@@ -103,15 +112,41 @@ public sealed partial class GameBridge
         try { if (_w233LockWake.CurrentCount == 0) _w233LockWake.Release(); } catch (SemaphoreFullException) { } catch (ObjectDisposedException) { }
     }
 
-    /// <summary>op 251 cmd 7 with bit 0x10: the picker's yes for the figure withdrawn, and both bodies' combat state read.</summary>
-    private async Task Wo233DuelEaseAsync(uint id, byte[] figureName, string when)
+    /// <summary>op 251 cmd 7 with bit 0x10: the picker's yes for the figure withdrawn, and both bodies' combat state read; bit 0x20: the
+    /// guard request the lock's restore set in this duel is withdrawn.</summary>
+    private async Task Wo233DuelEaseAsync(uint id, byte[] figureName, string when, byte bits)
     {
         var b = new byte[2 + figureName.Length];
-        b[0] = Protocol.Wo226DuelLock; b[1] = 0x10;
+        b[0] = Protocol.Wo226DuelLock; b[1] = bits;
         figureName.CopyTo(b, 2);
         var r = await _combat.Wo163Async(Protocol.Wo226OpDuel, b);
         Interlocked.Increment(ref _w233EasesN);
         Wo226DuelLog($"W233-EASE id={id} {when}: {(r is { Ok: true } rr ? Encoding.ASCII.GetString(rr.Payload) : "no answer from the DLL")}");
+    }
+
+    /// <summary>The Lua's w233_duel_act: this player is in combat in the running duel <paramref name="arg"/> -- the partner's game is told,
+    /// so its "nobody is fighting" clock starts again (bench p3-d1, duels g02/g03: the joiner stood out of combat while the host fought,
+    /// and the joiner's game ended the duel "quiet" 30 s after its start).</summary>
+    private void Wo233DuelActOut(string? arg)
+    {
+        if (!W233On("w233_duel_quiet")) return;
+        uint id; byte partner;
+        lock (_w226dLock)
+        {
+            if (_w226dPhase != W226DuelPhase.Running) return;
+            id = _w226dId; partner = _w226dPartner;
+        }
+        if (uint.TryParse(arg, NumberStyles.None, CultureInfo.InvariantCulture, out uint said) && said != id) return;
+        if (Interlocked.Increment(ref _w233ActOutN) <= 5) Wo226DuelLog($"W233-ACT id={id} this player is fighting: the partner's game is told");
+        _ = Wo226DuelSendAsync(partner, Wo226DuelWire.Act, id);
+    }
+
+    /// <summary>The partner's game said its player is fighting in this duel: this game's "nobody is fighting" clock starts again.</summary>
+    private void Wo233DuelActIn(byte src, uint id)
+    {
+        lock (_w226dLock) { if (_w226dPhase != W226DuelPhase.Running || _w226dId != id || _w226dPartner != src) return; }
+        if (Interlocked.Increment(ref _w233ActInN) <= 5) Wo226DuelLog($"W233-ACT id={id} the partner is fighting: the quiet clock starts again");
+        Wo233DuelFought();
     }
 
     /// <summary>A duel blow went out or came in: the Lua's "nobody is fighting" clock starts again.</summary>
@@ -121,5 +156,5 @@ public sealed partial class GameBridge
     }
 
     private string Wo233DuelStats() =>
-        $" | duel_lock breaks={Interlocked.Read(ref _w233LockBreaksN)} backs={Interlocked.Read(ref _w233LockBacksN)} backs_over_1s={Interlocked.Read(ref _w233LockBackSlowN)} not_back={Interlocked.Read(ref _w233LockNotBackN)} eases={Interlocked.Read(ref _w233EasesN)}";
+        $" | duel_lock breaks={Interlocked.Read(ref _w233LockBreaksN)} backs={Interlocked.Read(ref _w233LockBacksN)} backs_over_1s={Interlocked.Read(ref _w233LockBackSlowN)} not_back={Interlocked.Read(ref _w233LockNotBackN)} eases={Interlocked.Read(ref _w233EasesN)} acts_out={Interlocked.Read(ref _w233ActOutN)} acts_in={Interlocked.Read(ref _w233ActInN)}";
 }

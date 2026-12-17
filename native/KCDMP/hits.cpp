@@ -1030,7 +1030,7 @@ void tick() {
             bool armed = true;
             if (void* ps = rttr::read_player_soul()) {
                 bool inHand = true;
-                if (rttr::combat_bool(ps, "HasWeaponInHand", &inHand)) armed = inHand;
+                if (rttr::weapon_in_hand(ps, &inHand)) armed = inHand;   // WO-233: IsUnarmed (the old "HasWeaponInHand" property read always failed)
             }
             if (!armed) h.flags |= 0x01;
             if (g_ff.load()) { fn(h.victimEid, h.st, h.hp, h.flags, h.material); c_ffQueued.fetch_add(1); }

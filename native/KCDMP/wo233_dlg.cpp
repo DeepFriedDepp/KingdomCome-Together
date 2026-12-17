@@ -282,12 +282,12 @@ void install() {
     }
     g_push = reinterpret_cast<PushFn>(const_cast<uint8_t*>(push));
     const char* why = nullptr;
-    void* orig = nullptr;
+    // WO-233: the original is published through the global before the patch goes in (install_impl writes it first): a call on another
+    // thread between the patch and a later copy found a null pointer (bench p3-h1: the host crashed calling 0x0 at the dialogue hook's arming)
     if (!inlinehook::install_detour(const_cast<uint8_t*>(upd), hookpro::kDlgUpdate, sizeof hookpro::kDlgUpdate, reinterpret_cast<void*>(&update_detour),
-                                    &orig, &why)) {
+                                    reinterpret_cast<void**>(&g_orig), &why)) {
         g_why = "the patch was refused"; logf("W233-DLG not armed: %s (%s)", g_why, why ? why : "?"); return;
     }
-    g_orig = reinterpret_cast<UpdateFn>(orig);
     g_armed.store(true);
     g_why = "armed";
     char a[64], b[64], c[64];

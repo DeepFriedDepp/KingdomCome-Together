@@ -107,10 +107,11 @@ void speak_detour(void* self, void* params) {
 bool arm(const char** why) {
     if (g_hooked) return true;
     if (!g_speak) { *why = g_why; return false; }
-    void* orig = nullptr;
-    if (!inlinehook::install_detour(g_speak, hookpro::kActorSpeak, sizeof hookpro::kActorSpeak, reinterpret_cast<void*>(&speak_detour), &orig, why))
+    // WO-233: the original is published through the global before the patch goes in (install_impl writes it first): a call on another
+    // thread between the patch and a later copy found a null pointer (bench p3-h1: the host crashed calling 0x0 at the dialogue hook's arming)
+    if (!inlinehook::install_detour(g_speak, hookpro::kActorSpeak, sizeof hookpro::kActorSpeak, reinterpret_cast<void*>(&speak_detour),
+                                    reinterpret_cast<void**>(&g_speakOrig), why))
         return false;
-    g_speakOrig = reinterpret_cast<SpeakFn>(orig);
     g_hooked = true;
     logf("WO201-SPEECH armed: C_ActorSpeakMan::Speak detoured (the lines the engine voices are shared with a partner near them)");
     return true;

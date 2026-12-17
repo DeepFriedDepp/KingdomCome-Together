@@ -16,7 +16,8 @@ a save in the bench's throwaway slot; the real saves were only read.
 Every WO-233 mechanism is **on** by default, each with a console switch; `mp_w233_status` lists them: `mp_w233_clock_node`,
 `mp_w233_mark_odd`, `mp_w233_hide_calm`, `mp_w233_story_host`, `mp_w233_story_reward`, `mp_w233_story_memory`,
 `mp_w233_profile_fast`, `mp_w233_host_ff`, `mp_w233_scene_seat`, `mp_w233_seat_host`, `mp_w233_talk_tail`, `mp_w233_join_first`,
-`mp_w233_scan_jump`, `mp_w233_join_live`, `mp_w233_pose_smooth`.
+`mp_w233_scan_jump`, `mp_w233_join_live`, `mp_w233_pose_smooth`, `mp_w233_duel_quiet`, `mp_w233_duel_lock`, `mp_w233_duel_ease`,
+`mp_w233_duel_ledger`, `mp_w233_twin_anim`, `mp_w233_obj_either`.
 
 ## 0. The schedule as it went
 
@@ -27,6 +28,7 @@ Hour 0 was 20:58 (2026-12-15, Pacific time). Times are the bench PC's clock.
 | 0 | 22:28 | the no-input-capture gate at hour 0 (PASS, 20:59); the saves backed up (1,204 files) and listed; the field bundles copied; the control run on `main`'s code 21:10–21:47 (scoreboard PASS, 12 steps); the marks typed again 21:56–22:09 |
 | 1 | 00:28 (12-16) | the guard written beside Phase 0; its bars run 21:58–22:03 |
 | 2 | 11:28 | the story rule (section 3): 37 runs on five builds, 22:54 (12-15) to 09:23; three fixes found by the last runs are measured in Phase 4 |
+| 3 | 16:58 | duels that hold (section 4): 15 runs on six builds (`p34`-`p39`), 09:48 to 20:47; item 4 (fists) cut by the order's cut order, its measure taken |
 
 ## 1. The bench's save folder (Phase 1)
 
@@ -289,3 +291,145 @@ gap 1,000-1,218 ms). Item 6: the joiner's game sent no quest request during any 
   player, and are read for them (section 5).
 - **One line of Ptacek's was not voiced in `p2-rmt`**: the joiner's voice call had no answer from the game in time (08:51:53.8). Once
   in the 13 runs of the `p2f` build.
+
+## 4. Duels that hold (Phase 3)
+
+`mp_w233_duel_quiet`, `mp_w233_duel_lock`, `mp_w233_duel_ease` and `mp_w233_duel_ledger` carry it.
+
+### 4.1 What a duel does now [code]
+
+1. **"Apart" is apart for 5 s in a row.** A duel ends "apart" only when the partner's figure stays more than 30 m away (or is not
+   found within 70 m) for 5 s in a row; a jump, a fast travel or a figure late to stream is not apart.
+2. **A duel nobody fights ends by itself.** When neither player is in combat and no blow lands either way for 30 s, the duel ends
+   "quiet", with a warning 10 s before ("The duel ends in 10 s: nobody is fighting. Draw and fight to carry on."). Each game tells
+   the other when its player is fighting (at most every 3 s), so "nobody" means both players.
+3. **The lock comes back by itself.** While a duel runs and the player holds his weapon, his game starts its combat mode again and
+   locks the partner's figure whenever the game dropped it ("no weapon or no enemy", "due to obstacles", a lock lost after a hit or a
+   draw), at most every 0.25 s. With nothing in hand nothing is forced (the game would drop it again at once). In a menu or the pause
+   the player's lock is left alone. A player knocked down cannot hold a lock; his break is counted from the moment he is up. At the
+   duel's end the guard request this start sets is withdrawn, so the game ends the player's combat by its own rules.
+4. **At the end both are at ease.** The picker's "this figure may be attacked" is withdrawn at the end and both bodies' combat state is
+   read then and 3 s later.
+5. **The ledger.** A swing at the partner's figure in a duel that does not touch it is logged as `duel-figure-no-touch`, never as
+   `not-hostile-here`.
+
+### 4.2 What the bench found on the way, and the roots
+
+- **The game has no "weapon in hand" property; the mod read one for months** [bench][code]. The duel lock's restore (4.1 item 3)
+  acts only when the player holds his weapon, and the mod read that as the combat soul's property `HasWeaponInHand`. The game's
+  debug interface lists `HasWeaponInHand` as a *method* that takes a weapon class; the properties are `IsUnarmed`,
+  `HasMeleeWeapon` and `HasMissileWeapon`. Every read failed: `in_hand=-1` in all 88 lock reads of the first duel run on both games,
+  so the restore never ran. Read live on the bench host through one sword duel, `IsUnarmed` was false exactly while the sword was
+  drawn. The same dead read made every friendly-fire blow claim "armed" (36 of 36, fist duels included), so WO-121's rule "a
+  partner's fist floors you, it does not kill you" never applied. Fixed: the weapon in hand is `IsUnarmed == false`, in the lock, the
+  end reading and the blow's claim. Not changed in this order: the native NPC stream reads the same dead name for an NPC's drawn
+  weapon (its fight rate is never used); changing it moves the joiner's NPC traffic and is left to a later order.
+- **A started combat that never ended** [bench]. With the weapon read fixed and both players armed, the lock's restore ran, and after
+  the first knockout both players stayed in combat with each other's figure (3 s after the end: `me cm=1` on both games); every later
+  challenge was refused "You cannot duel while you are in a fight" (runs p3-e1, p3-f1). The restore starts the combat the way a
+  copy's start does, with the guard-request flag on the player's combat model, and nothing withdrew it. In the run before (the restore
+  never ran) both were out of combat 3 s after every end (`me cm=0`). The game's own StopFight at the end changed nothing (p3-f1).
+  Fixed: the end withdraws the flag the restore set.
+- **"Nobody is fighting" counted one player** [bench]. Two duels of the first run ended "quiet" 30 s after their start while the
+  host was fighting: each was ended by the joiner's game, whose rule read only its own player's combat mode (he had not swung yet).
+  Fixed: each game tells the other when its player fights (4.1 item 2).
+- **A knocked-down player's lock** [bench]. Of the host's 10 breaks in one sword duel, the first lasted 5.1 s: he lay on the ground
+  for 3.6 s of it. Such a break is now counted from the get-up (kind `down`).
+- **The bench's own faults, fixed in the bench** [bench]: its script draw ("draw the last weapon") gave the host his sword before the
+  first duel and never after the first holster, so most "sword" duels of two runs were his fists against a sword (the mod's own "holds
+  a weapon" line: once on the host); the bench now draws the sword item it saw in each hand and reads both hands in every sword duel; it
+  counted the game's own end of combat that the ease writes after the duel as
+  a break that never came back, and timed the game's lines (which carry no clock) by when it read them -- now only the lines between the
+  duel's start and end count, timed by the game's clock; the joiner's usual first-join Henry carries no weapon ("holds no weapon" in
+  every run of this order until then; every "sword" duel was a sword against fists) -- the duel runs pin the armed Henry WO-232's
+  duel runs used; the bench re-faced the pair after the duel's start (11 of the 25 s before the first key); it waited 10 s for a lock
+  that cannot be on with nothing in hand before a late draw (now 3 s); it counted swings logged after the duel's end (the two
+  "not-hostile-here" of the first run came 1.1 and 2.4 s after it).
+- **The host's game closed 3 s after the mod started** [bench][code] (`p3-h1`, one of the bench's launches): an access violation
+  executing address 0 on the game's main thread, returning into the mod's dialogue hook (`W233-DLG armed` logged the same
+  millisecond). Eight of the mod's hooks published their way back to the game's own code only after the patch was live; a game thread
+  that entered the hooked function in that moment jumped to nothing. Any player could have met it at the mod's start (once in the
+  bench's launches of this order). Fixed: each hook publishes its way back before the patch goes in; the run after armed every hook
+  on both games without a fault.
+- **The bench left the swords drawn after a duel** [bench]: for the minute of readings after duel 0 of `p3-g1` the host's sword
+  was out in the village; the bailiff's son told him three times to put it away, the game's drawn-weapon crime made him wanted, and
+  an arrest began between later duels and escalated to an attack (one duel's 60 s reading found the host away from his partner, and
+  one challenge was refused for want of a partner in front). The game's own rule (`docs/KNOWN-ISSUES.md`: after a duel in a town,
+  put your weapons away); the bench now puts both away after the 3 s reading.
+- **The game's own unlock "due to obstacles" leaves the target set** [bench]. It ends the player's combat ("requested end of
+  combat due unlocking") but not his target, so the restore's lock line reads `had=1`; the bench first took that for a lock that
+  never came back. In `p3-l1` the restore started the joiner's combat again 71 ms after the unlock, his figure still the target.
+  The bench now counts a restore (`restore=1`) as the lock back, and re-judged the finished runs from their agent logs.
+- **A duel at the town spot drew the owner's complaints** [bench]: at the bench's "wall" spot an NPC told the players four times to go
+  away while their swords were out, and in one duel a guard then took the host as his opponent and the duel ended "a real fight
+  began" -- the game's own rule for that place, which the duel's calm does not cover.
+- **The bench's wall spot walked** [bench] (`p3-l2`). The spot was taken beside the innkeeper of the village, and she walks: the spot
+  moved about 30 m over the run. In duel 0 she walked into the fight and took a sword blow; the game's assault rule followed (the
+  witnesses ran to the guard, a villager took the host as his opponent) and the duel ended "a real fight began", on both games. In
+  duel 8 the host's game refused the challenge, "no partner within 4 m in front", right after the bench's teleport to the moved spot.
+  The bench then used one fixed spot by a wall in the village and faces the pair again for one more try when no challenge reached
+  the partner.
+- **Any spot in the village draws people into the blows** [bench] (`p3-l3`). At the fixed spot the innkeeper came to look at the
+  noise (the game's reaction to a sound), took a sword blow, and the game's assault rule followed: the duel ended "a real fight
+  began" (duel 8); a guard's arrest of the host went unanswered and became a fight with six villagers and guards, which the mod's
+  amnesty stopped; both challenges of duel 13 were refused ("you are in a fight"); and duel 14 was fought where the host was after
+  that fight, at the castle, where the game unlocked "due to obstacles" on every frame of both games for the duel's 52 s (the mod
+  locked again 20 times within a second; something stood between the two, not identified). Every miss of the run's bars but two
+  single breaks comes from that chain. The bench now finds its wall by rays at a place with nobody within 50 m (from the twin on).
+- **A blow just after the end is a blow on a person** [bench] (`p3-l2` duel 13, fists, in the village). The bench's fighter swung
+  twice more after the knockout; one punch landed on the joiner's figure on the host's game 1.06 s after the end (the mod's friendly-fire
+  line). Two villagers then took the figure as their target, the figure went down on the host's screen, the mod's amnesty stopped them
+  62 s after the end, and at the minute's reading the figure had left the host's game (its soul disconnected; the next duel, 3 min
+  later, found it again). A village brawl event was running at the same place, so which of the two set the villagers on
+  the figure is not settled [reasoned]. Not changed in this order; written in the known issues ("put your weapons away when it ends").
+- **The fist measure counted the host's swings only** [bench]. In the duels the joiner fought the bench drives the joiner and the host
+  stands, and the host's game counted 0 swings in each of them: the duels' rate came out at half. It now counts the swings of the
+  side the bench drives (the ones after the end left out). The game's own fist fight with an NPC (the control) ran 75 s and swung
+  8.8 times a minute in `p3-l1` and 23.9 in `p3-l2`: it is now run 180 s.
+
+### 4.3 The bars [bench]
+
+Build `p39` (every switch on; the code of this push but the read-only hands read and the bench's fixes, which came after it). Each run:
+20 duels, 10 with swords and 10 with fists, each player challenging half, swords drawn late on purpose in half the sword duels, a
+quarter by a wall, both moving; the readings 3 s and a minute after each end on both games; the lock read from both agents' logs and
+both games' own lines. The table is re-judged from the agents' logs by the bench's final rules (`restore=1` is a lock back; only
+the lines between a duel's start and end count). All real saves matched their list after every run (1,204 files, nothing changed).
+
+| run | the wall | knockouts, the same loser on both | at ease 3 s and a minute after | not-hostile-here (swings in duels) | lock back within 1 s, sword duels: late draw / "no weapon or no enemy" / "obstacles" / lost after a hit | result |
+|---|---|---|---|---|---|---|
+| `p3-l1` | in the village, beside the innkeeper | 20 of 20 | 20 of 20 | 0 of 89 | 10/10 (0 ms) / 49/49 (worst 97 ms) / 1/1 (71 ms) / - | **pass** |
+| `p3-l2` | the same; she walked off with the spot | 18 of 20 | 17 of 20 | 1 of 55: a swing with the innkeeper in front | 10/10 / 97/97 (129 ms) / - / - | fail: the village (4.2) |
+| `p3-l3` | in the village, a fixed spot | 18 of 20 | 18 of 20 | 1 of 78: the same | 9/10 / 34/34 (54 ms) / 20 of 2,733, all in duel 14 at the castle / 8/8 (297 ms) | fail: the village (4.2) |
+| `p3-l4` | a wall found by rays, nobody within 50 m | 20 of 20 | 20 of 20 | 0 of 87 | 10/10 (0 ms) / 76/76 (92 ms) / - / - | **pass** |
+
+Every sword duel had a weapon in both hands (10/10, 9/9, 10/10, 10/10). The lock is judged in the sword duels: its return acts only
+while the player holds a weapon (4.1 item 3); in the fist duels the lock is the game's own, and the bench shows it apart: 120 of 120
+drops back within 1 s in `p3-l2`, 42 of 43 in `p3-l3` (and one lost lock back after 3.9 s), and in `p3-l4` the host's three breaks
+in one fist duel back 4.4 s after he got up from a knockdown (4.4). No duel ended "apart" (none of the bench's duels walks
+apart; the rule is in 4.1 item 1). The twin (`p3-lt2`, the four `w233_duel_*` switches off, 8 duels, at the same wall as `p3-l4`): it fails, as it must, on
+not-hostile-here (46 of 51 swings, 22 the host's and 24 the joiner's: the ledger off) and on the lock (late draws 1 of 4 back, worst
+36 s: the return off). It does **not** fail at ease (8 of 8): without the lock's return no fight is started that the end must
+withdraw, so the end's switch has nothing to do in the twin; the field's "always aggro" (the figure keeping the player as its
+target) was not reproduced on the bench with the switch on or off. The "nobody is fighting" end is not staged by the bench (no
+duel of it stands still for 30 s); its unit tests cover it. A first twin
+(`p3-lt`) died before its first duel on a bench query too long for the console; it does not count.
+
+**The third run** is `p3-l5`, on the build of this push (it opens Phase 4's queue): two changes came after `p39` and were not on the
+bench before it -- the weapon read takes the game's own class-from-hands first (the same answer as `IsUnarmed` wherever both were
+read), and the guard request is withdrawn only when the lock's return had started a fight.
+
+### 4.4 What is not done
+
+- **Fists as a boxing match (item 4) was cut** by the order's cut order, after the duel runs had overrun Phase 3's time. The measure
+  WO-232 never took is taken: the game's own fist fight with an NPC (the host punching, the same clicks a second) swings 20.2 times
+  a minute over three takes of 75-180 s, with 2 clinches in 330 s; the fist duels' driven fighter swings 17.7 times a minute over
+  4.7 minutes of three runs (0.88 of it; 10.4 to 24.8 between runs), with no clinch at all. The grab at arm's length was not brought
+  to the game's rate.
+- **A blow just after the end, and a duel among people** (4.2): the game's own assault rules; written in the known issues.
+- **The lock in a fist duel is the game's own**: after a knockdown it came back 4.4 s after the get-up (`p3-l4` duel 9), once 3.9 s
+  after a lost lock (`p3-l3` duel 5). The mod's return acts with a weapon in hand only; written in the known issues.
+- **The game's "obstacles" unlock was met once** in the bench's duels outside the castle (back in 71 ms, `p3-l1`): the order's 5 of 5
+  for that break is not reached; the bench does not stage an obstacle between the two.
+- **The castle duel's obstacle** (`p3-l3` duel 14): the game dropped the lock "due to obstacles" on every frame for 52 s; what stood
+  between the two was not found.
+- **The native NPC stream's read of an NPC's drawn weapon** uses the same dead name (4.2); left for a later order.

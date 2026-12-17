@@ -40203,7 +40203,7 @@ do
         d_prompt_hide()
         D.phase, D.id, D.partner, D.waiting = "running", tonumber(id) or 0, tonumber(partner) or -1, nil
         D.runAt, D.checkAt, D.dangerSince, D.lastStop, D.loggedState = os.clock(), 0, nil, nil, nil
-        D.apartSince, D.lastActiveAt, D.quietWarned = nil, D.runAt, false   -- WO-233 (w233_duel_quiet)
+        D.apartSince, D.lastActiveAt, D.quietWarned, D.actSentAt = nil, D.runAt, false, nil   -- WO-233 (w233_duel_quiet)
         D.stats.runs = D.stats.runs + 1
         d_lock(true)
         mp_log(string.format("W226-PDUEL run id=%.0f partner=%d", D.id, D.partner))
@@ -40303,7 +40303,12 @@ do
             -- said 10 s before, so a player who sheathed to talk can draw and carry on
             local cm = false
             pcall(function() cm = player.soul:IsInCombatMode() == true end)
-            if cm or danger then D.lastActiveAt, D.quietWarned = now, false end
+            if cm or danger then
+                D.lastActiveAt, D.quietWarned = now, false
+                -- the partner's game is told too (at most every 3 s): "nobody is fighting" is both players, not this one alone (bench
+                -- p3-d1: the joiner stood out of combat while the host fought, and the joiner's game ended the duel)
+                if (now - (D.actSentAt or -10)) >= 3 then D.actSentAt = now; KCD2MP_EmitEvent("w233_duel_act", string.format("%.0f", D.id)) end
+            end
             local idle = now - (D.lastActiveAt or D.runAt)
             if idle >= 30 then
                 mp_log(string.format("W233-DUEL quiet id=%.0f: no blow and no combat for %.0f s", D.id, idle))
