@@ -52,6 +52,21 @@ public class Wo203CamTests
     }
 
     [Fact]
+    public void TheStartersPlaceIsReadAgainAfterAJumpOfItsOwnScene()
+    {
+        // bench cl-rh2: the conversation began 52 ms before the game moved the host to its spot -- the announce waits for the move
+        Assert.True(Wo203CamRules.SettleWanted(true, true, false, -1));          // a scene of its own in the last 3 s, no jump seen
+        Assert.True(Wo203CamRules.SettleWanted(true, false, true, 5000));        // faded; the last jump long ago
+        Assert.False(Wo203CamRules.SettleWanted(true, true, true, 168));         // cl-rh1: moved 168 ms before -- the place is fresh
+        Assert.False(Wo203CamRules.SettleWanted(true, false, false, -1));        // no scene, not faded: at once, as before
+        Assert.False(Wo203CamRules.SettleWanted(false, true, true, -1));         // the switch off (or no place read): as before
+        Assert.False(Wo203CamRules.SettleDone(0f, 25));
+        Assert.True(Wo203CamRules.SettleDone(175f, 75));                          // the jump: at once
+        Assert.True(Wo203CamRules.SettleDone(0f, 600));                           // a scene that did not move the starter: 600 ms at most
+        Assert.False(Wo203CamRules.SettleDone(4f, 300));
+    }
+
+    [Fact]
     public void AnAnnounceWithoutAPlaceSaysNone()
     {
         Assert.False(Wo203CamRules.TryParseAnnounceAt(Wo203CamRules.AnnounceText(1, "normal", true, "a", ["a"]), out _, out _, out _));

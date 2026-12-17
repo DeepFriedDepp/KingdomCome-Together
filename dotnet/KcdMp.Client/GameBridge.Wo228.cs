@@ -1032,7 +1032,7 @@ public partial class GameBridge
     /// <summary>WO-233 (w233_join_first): where the host stood when the offered conversation started, from its announce (false: not
     /// said, another conversation's, or the switch off). Bench p4-nh2 / p4-nx1: the host's figure here stood at its place before the fader for 7 s.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<byte, (int Cid, float X, float Y, float Z)> _w233OfferAt = new();
-    private long _w233JoinHeldFar, _w233JoinPlacedNear;
+    private long _w233JoinHeldFar, _w233JoinPlacedNear, _w233OwnJumpMs, _w233AnnounceSettled, _w233AnnounceSettledMoved;
 
     private bool Wo233OfferPlace(byte starter, out (float X, float Y, float Z) at)
     {

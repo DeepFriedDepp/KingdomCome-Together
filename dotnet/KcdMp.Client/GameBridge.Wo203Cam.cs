@@ -77,11 +77,36 @@ public partial class GameBridge
             if (byItself) { talk.ForcedPath = head!.Value.Path; talk.ForcedStartMs = Wo203CamRules.HostMs(QpcMs(), QpcMs(), UnixMs(), ClockOffsetMs); }
             Console.WriteLine($"WO203B-TALK this player's conversation {t.Cid} ({t.Kind}) with {string.Join(',', t.Others)} -- announced to {to.Count} partner(s){(byItself ? " (it started by itself: the partner near listens in)" : "")}");
             // WO-233 (w233_join_first): where this player stands now (the DLL's 10 Hz read of its own body: fresh under a fader, unlike the
-            // position stream the partner sees) -- a partner who reads this player's figure at an old place is not joined from afar
-            (float X, float Y, float Z)? at = W233On("w233_join_first") && _w179HavePos ? (_w179X, _w179Y, _w179Z) : null;
-            string text = Wo203CamRules.AnnounceText(t.Cid, t.Kind, true, talk.Anchor, t.Others, byItself, at);
-            if (byItself) text = Wo209Rules.WithForcedTag(text, talk.ForcedPath, talk.ForcedStartMs);   // WO-209 D.2: which dialogue, and when
-            _ = Task.Run(async () => { foreach (byte p in to) await Wo203SendConvAsync(p, Protocol.ConvAnnounce, text); });
+            // position stream the partner sees) -- a partner who reads this player's figure at an old place is not joined from afar.
+            // A conversation a scene of this player's own just led into is announced once the game has put this player at its spot
+            // (bench cl-rh2: the jump came 52 ms after the conversation's start): read again until moved or 600 ms (Wo203CamRules.Settle*).
+            bool joinFirst = W233On("w233_join_first");
+            long n0 = Environment.TickCount64, jumpAt = Volatile.Read(ref _w233OwnJumpMs);
+            bool settle = Wo203CamRules.SettleWanted(joinFirst && _w179HavePos, _w228Mine.LastPlayed(n0, _ => true, Wo203CamRules.SettleSceneMs) is not null,
+                                                     _w179Faded, jumpAt > 0 ? n0 - jumpAt : -1);
+            string forcedPath = talk.ForcedPath; long forcedStart = talk.ForcedStartMs; int tcid = t.Cid;
+            _ = Task.Run(async () =>
+            {
+                (float X, float Y, float Z)? at = joinFirst && _w179HavePos ? (_w179X, _w179Y, _w179Z) : null;
+                if (settle && at is { } a0)
+                {
+                    float moved = 0; long waited = 0;
+                    while (!Wo203CamRules.SettleDone(moved, waited))
+                    {
+                        await Task.Delay(25);
+                        waited = Environment.TickCount64 - n0;
+                        if (_w179HavePos) moved = Wo179Rules.Dist2D(a0.X, a0.Y, _w179X, _w179Y);
+                    }
+                    if (_w179HavePos) at = (_w179X, _w179Y, _w179Z);
+                    Interlocked.Increment(ref _w233AnnounceSettled);
+                    if (moved > Wo203CamRules.SettleMovedM) Interlocked.Increment(ref _w233AnnounceSettledMoved);
+                    Console.WriteLine(FormattableString.Invariant(
+                        $"W233-JOIN conversation {tcid}: announced after {waited} ms, this player's place read again after a scene of its own -- moved {moved:F0} m (w233_join_first)"));
+                }
+                string text = Wo203CamRules.AnnounceText(tcid, t.Kind, true, talk.Anchor, t.Others, byItself, at);
+                if (byItself) text = Wo209Rules.WithForcedTag(text, forcedPath, forcedStart);   // WO-209 D.2: which dialogue, and when
+                foreach (byte p in to) await Wo203SendConvAsync(p, Protocol.ConvAnnounce, text);
+            });
             if (byItself) Wo209CheckForcedTwin(talk, null);   // WO-209 D.2: the partner runs the same forced talk already?
             return;
         }

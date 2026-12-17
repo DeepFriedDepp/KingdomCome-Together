@@ -171,7 +171,12 @@ public partial class GameBridge
         var p = x.Payload;
         uint last = BitConverter.ToUInt32(p, 0);
         _w179Faded = p[4] != 0;
-        if (p[5] != 0) { _w179X = BitConverter.ToSingle(p, 6); _w179Y = BitConverter.ToSingle(p, 10); _w179Z = BitConverter.ToSingle(p, 14); _w179HavePos = true; Volatile.Write(ref _w230PollPosMs, Environment.TickCount64); }
+        if (p[5] != 0)
+        {
+            float nx = BitConverter.ToSingle(p, 6), ny = BitConverter.ToSingle(p, 10);
+            if (_w179HavePos && Wo179Rules.Dist2D(_w179X, _w179Y, nx, ny) > Wo203CamRules.SettleJumpM) Volatile.Write(ref _w233OwnJumpMs, Environment.TickCount64);   // WO-233
+            _w179X = nx; _w179Y = ny; _w179Z = BitConverter.ToSingle(p, 14); _w179HavePos = true; Volatile.Write(ref _w230PollPosMs, Environment.TickCount64);
+        }
         else _w179HavePos = false;
         int n = p[18], at = 19;
         if (last < _w179NatSeq) _w179NatSeq = 0;   // a new DLL: its sequence started again

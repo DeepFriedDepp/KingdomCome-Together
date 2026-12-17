@@ -65,6 +65,19 @@ public static class Wo203CamRules
         at is { } p && float.IsFinite(p.X) && float.IsFinite(p.Y) && float.IsFinite(p.Z) && !(p.X == 0 && p.Y == 0 && p.Z == 0)
             ? string.Create(Inv, $"{p.X:F1},{p.Y:F1},{p.Z:F1}") : "0,0,0";
 
+    /// <summary>WO-233 closing (w233_join_first): the starter's place is read again before the announce goes out when a scene of its own
+    /// played in the last 3 s or its screen is faded, unless it was already moved far in the last 2 s. Bench cl-rh2: the report's
+    /// conversation began 52 ms before the game moved the host's Henry to its spot (05:43:08.236 announce, 05:43:08.288 the jump), the
+    /// announce said the old place and the joiner listened from 163 m; cl-rh1: the jump came 168 ms before the announce (placed, 1.6 m).</summary>
+    public const long SettleSceneMs = 3000, SettleJumpMs = 2000, SettleMaxMs = 600;
+    public const float SettleMovedM = 5f, SettleJumpM = 20f;
+
+    public static bool SettleWanted(bool on, bool ownSceneWithin3s, bool faded, long sinceJumpMs) =>
+        on && (ownSceneWithin3s || faded) && !(sinceJumpMs >= 0 && sinceJumpMs < SettleJumpMs);
+
+    /// <summary>The wait ends when the starter moved more than 5 m from where it stood at the conversation's start, or after 600 ms.</summary>
+    public static bool SettleDone(float movedM, long waitedMs) => movedM > SettleMovedM || waitedMs >= SettleMaxMs;
+
     public static bool TryParseAnnounceAt(string text, out float x, out float y, out float z)
     {
         x = y = z = 0;
