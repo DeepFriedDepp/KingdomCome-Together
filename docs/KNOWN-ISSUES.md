@@ -363,6 +363,9 @@ leader's pick). After 30 seconds without the leader's answer the host may answer
 - **Let go a little late in a crowded place:** the listener gets his HUD and controls back within a second of the starter's
   end — except where both games run slowly: in the castle's crowd at the wedding's end it took 1.2 s on our bench (the end's
   word arrives late, and the mod's next look comes a frame later).
+- **Listening to the host's torture conversation, the prisoner stands** on the joiner's screen, arms down and without blood, while
+  he hangs in chains on the host's (the 0.67.0 session's mark; three of three runs on our bench in 0.67.2). Since 0.67.2 his gestures
+  are his own and carry the conversation's mood, and Ptacek's are Ptacek's; the hanging itself is not carried yet.
 - **Listening in, the voices:** your partner's Henry and the people he talks to are played as a conversation's voices since
   0.66.3. We could check that on the bench only by the sound setting, not by ear: if a voice still sounds far away or
   muffled, press `.` and say "voice".
@@ -375,14 +378,21 @@ leader's pick). After 30 seconds without the leader's answer the host may answer
 New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Bergov to the burning of Semin, with what to do
 (it corrects the 0.67.0 page: the burning comes at the end of the stay at Semin).
 
-- **The joiner's game can close at the start of the battle at Nebakov.** Some of the battle's soldiers get no fighting body
-  from the joiner's game (none on the host's), and a fighter's copy that takes one of them as its opponent closed the game. 0.67.0
-  lets such a fighter go on without that opponent (`mp_w232_null_target`, on), but a second place of the same kind (the aim of an
-  archer's copy) can still close the joiner's game: on our bench his game lived through the battle's start once in two runs
-  (without the fix, none of three). **The host's game** closed once of four at the same moment, in the game's own script. Save
-  before the battle. If the joiner's game closes, he starts it again and joins; the battle goes on in the host's world.
-- **If the host is wanted at Trosky** (our save's host was), a guard comes to arrest him right after the talk with Ptacek and
-  holds him while the joiner's talks go on; the mod's "forget" does not stop it. Settle it first: pay the fine or serve the sentence.
+- **The battle at Nebakov on the joiner's game.** Some of the battle's soldiers get no fighting body from the joiner's game (none
+  on the host's); since 0.67.0 a fighter's copy that takes one of them as its opponent goes on without it (`mp_w232_null_target`,
+  on). In 0.67.2's bench runs the joiner's game lived through the battle's start every time (five of five), and the gate's scene no
+  longer closes it (0.67.2, `mp_w233_scene_once`; it closed the joiner's game in both earlier runs that reached the gate).
+  **The battle's last scene can wait on the joiner's game:** as the battle ends, another quest's scene (the prisoners' convoy at
+  Trosky, the host's next quest) can start on the joiner's game first, and the battle's last scene then waits behind it. On our
+  bench that happened in both runs that reached the battle's end: the host's game played the last scene at once; the joiner's
+  started it only after the convoy and had not ended it when the run stopped (one run), or had not started it (the other).
+  **The joiner can be up to a minute behind the host in the battle** (53 and 57 s in two of five runs; 4 to 6 s in the
+  others). **The host's game** closed once in four of 0.67.0's runs as the battle started, in the game's own script. Save
+  before the battle. If the joiner's game closes or stays in the battle's last scene, the joiner starts it again and joins; the
+  battle goes on in the host's world.
+- **If the host is wanted at Trosky** (our save's host was), a guard comes to arrest the host right after the talk with Ptacek
+  and holds the host while the joiner's talks go on; the mod's "forget" does not stop it. Settle it first: pay the fine or serve
+  the sentence.
 - **Ptacek can be hidden on the joiner's screen** from the escort's start to the end of the raid (4 of 7 bench runs). The host's
   Ptacek is there. Follow the host.
 - **The card "preparing for the tour"** shows on the screen of the one who talked to Ptacek only.
@@ -396,11 +406,12 @@ New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Be
 
 ## Crashes
 
-- **The joiner's game takes much more memory than the game alone near a big fight.** On our bench, ten minutes beside a crowd and
-  fights in Trosky: the joiner's game grew from 7 to 19 GB and then stayed there (0.66.9's code under the same test: 8 to 13 GB;
-  the game without the mod: 8.5 GB the whole time). The host's game did not grow. Not found yet; on a PC with 16 GB the joiner's
-  game may slow or close after such a fight. Close other programs; if the joiner's game slows down after a fight, save, restart
-  it and join again, and send the report.
+- **The joiner's game can take much more memory than the game alone near a big fight.** On 0.67.0's bench, ten minutes beside a
+  crowd and fights in Trosky from one save: the joiner's game grew from 7 to 19 GB and then stayed there (0.66.9's code under the
+  same test: 8 to 13 GB; the game without the mod: 8.5 GB the whole time). On 0.67.2's bench the same test from another save stayed
+  at 8 GB (two runs); the first save could not be used again, so the cause is not found. On a PC with 16 GB the joiner's game may
+  slow or close after such a fight. Close other programs; if the joiner's game slows down after a fight, save, restart it and join
+  again, and send the report.
 - **The host's game closing as he walks into a story place** (the 0.66.5 session, twice at the same door) is a fault of the
   game's own that co-op makes likely: two quest steps finishing in the same stride. 0.66.6 keeps the second step back for
   the instant the first needs (`mp_w230_step_thread`, on): the host walked in five times, the scene played on both screens
@@ -450,6 +461,13 @@ New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Be
 - **A short stall when something loads** (a trade screen, a conversation's scene): the joiner's game itself stops for a second or
   two, and what the host does in that moment arrives just after.
 - **The host's memory climbs while the host waits alone:** join within a couple of minutes of the host loading.
+- **When the host loads a save, the joiner's game is about 20 seconds behind** while it loads the host's world (the 0.67.0 session's
+  22 s, twice): nothing the host does in that time reaches the joiner until the joiner's load ends; it catches up by itself.
+- **The host's frame rate with a joined partner is well under the game's own** in 0.67.2's soak on our bench (a crowd at Trosky,
+  fights from the third minute, both games on one PC): 57.5 frames a second in the first two minutes and 46.9 in the last two with
+  the mod, 89.2 and 91.8 without it. 0.67.0's soak measured 25 % under; this one is 36 % and 49 % under, from another save, and it was
+  not compared with 0.67.0's code on the same save, so whether 0.67.2 is slower is not known. That is why 0.67.2 is a release
+  candidate. If your frame rate drops much in a fight, press `.` and say "fps".
 
 ## The game's own systems
 
@@ -466,6 +484,24 @@ New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Be
   Ctrl+Shift with a number-pad key forces fighters into attacks, blocks or zones. Only the debug **text** is turned off
   (`mp_w229_no_debug_draw`). Do not press them in co-op.
 
+## Fixed in 0.67.2
+
+- **A story conversation the joiner started played on the joiner's game only** (or the host's world played its own copy as well),
+  and the host never learned the joiner's answers: it is played by the host's world now, and its starter leads it.
+- **The duel lock that dropped and did not come back** (0.67.0's last checks, 2 of 3 town duels): the mod read the weapon in hand from a
+  name the game does not have, so its restore never ran; and once it ran, both players stayed in combat after the end.
+- **A fist blow between the two of you was claimed as an armed blow** (the same dead read): WO-121's "a partner's fist floors you, it
+  does not kill you" applies again.
+- **An objective the joiner finished stayed open in the host's journal**, also when the joiner's game finished it while loading in.
+- **Necessary Evil's talk with Ptacek offered only its first row** to the player whose game had not played the report to Bergov.
+- **The joiner heard the host's report to Bergov from about 160 m away**: the report's fade moved the host, and the joiner was not
+  brought along before the first line.
+- **In the host's torture conversation, Ptacek's copy could make the prisoner's gestures** on the joiner's screen (the roles read in
+  the wrong order), and a copy could be moved by two of the mod's paths at once.
+- **The joiner's game closing at the siege's gate scene**: the mod's check after a held scene played the ended scene a second time.
+- **The game could close a few seconds after the mod started** (an access violation in the mod's dialogue hook; once in the bench's
+  launches of this order): eight hooks published their way back to the game only after the patch was live.
+
 ## Fixed in 0.67.0
 
 - **A duel blow that cost only stamina was never judged**, the verdict came about a second late, close blows were thrown away or
@@ -476,8 +512,8 @@ New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Be
 - **The joiner could not play the game's dice** (the table did not open) — it opens, at a seated player's talk and at a town table.
 - **On the road from Trosky to Semin**: a quest step made twice on the joiner's game (one step ahead), story talks held back by
   the tail of a scene, the joiner left behind after a fade, the HUD's parts gone after a card.
-- **The joiner's clock 9 game minutes behind after the night at Nebakov**, and **the enemy army's scene missing** on his screen
-  when his own nightmare had started first.
+- **The joiner's clock 9 game minutes behind after the night at Nebakov**, and **the enemy army's scene missing** on the joiner's
+  screen when the joiner's own nightmare had started first.
 - **The joiner's game closing at the siege's start** where a fighter chose an opponent with no fighting body (one place of two;
   see above).
 - **The host brought into a talk he had already had** after the joiner's replay of a step the host refused.

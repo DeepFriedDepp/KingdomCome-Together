@@ -1,3 +1,6 @@
+**This build is a release candidate: the fair soak did not pass (section 8.3), so the installer was built by the release-candidate
+path and says so itself.**
+
 # WO-233 — the bench's save folder, story conversations led by their starter, duels that hold
 
 **The save table disagrees with the order's section B on one point: no bench run wrote into the real save folder.** autosave411,
@@ -32,6 +35,7 @@ Hour 0 was 20:58 (2026-12-15, Pacific time). Times are the bench PC's clock.
 | 4 | 22:28 | started 22:20 (12-16), behind the duels' third run: the objectives (section 5) on three builds (`p40`-`p42`) 22:20 to 00:30 (12-17); items C and E cut by the order's cut order; B (seven runs) 00:37 to 02:58, D (two runs) 02:58 to 03:28 on `p42`; the fixes D and B found go into the closing's build |
 | 5 | 05:28 (12-17) | 03:40 to 05:02 on `p42` (section 6): the siege twice (both found the joiner's crash at the gate's scene: cause found, fixed, measured in the closing), the memory twice (no growth from an allowed save), the lag read in the field logs; the siege's own cause (the soldiers' refused combat actors) cut by the order's cut order |
 | 6 | 09:58 | the runs cut by the order's cut order (section 7); the page written |
+| closing | 15:58 | 06:20 to 14:06 on one build (section 8): the re-checks, the siege, the duel set, the scoreboards, the soak; then the installer, the gates and the push |
 
 ## 1. The bench's save folder (Phase 1)
 
@@ -585,6 +589,42 @@ of the game's own: "neutral" is none), the listener's copy plays the twin's gest
 to the one person whose name it carries (the order only when no name fits); and the role path no longer plays a copy the twin path
 plays (`mp_w233_twin_anim`, already on, is their switch).
 
+### 5.5 The fixes Phase 4 found, measured in the closing [bench]
+
+**The listener brought beside the host before the first line** (`mp_w233_join_first`; the host-led report from save422, the joiner
+standing beside the host when the report's fade takes the host 164 m away).
+
+- The first fix (the host's offer says where its conversation started; a joiner far from that place is placed there before joining)
+  was measured on `p44`: placed in `c44-rh1` and `c44-rh3` (1.6 m from the host), **not in `c44-rh2` (163.5 m)**. The cause, read in
+  the host's two logs: the report's conversation began 52 ms before the game moved the host's Henry to its spot (the offer
+  05:43:08.236, the move 05:43:08.288), so the offer said the old place, the joiner stood within 30 m of it, and nothing was held or
+  placed. In the two runs that placed, the move came 168 ms and 229 ms before the offer.
+- **The second fix:** after a scene of the host's own (in the last 3 s, or its screen faded), the offer waits until the host has
+  been moved (more than 5 m) and says the new place, 600 ms at most; when the host was already moved in the last 2 s it goes at once.
+- **On `p45`, three of three:** `cl-rh1`, `cl-rh2` and `cl-rh3` placed the listener 1.6 m from the host before the first line (`W228-LISTEN
+  ... placed at the host at the offer`), every line voiced (53 of 53 in `cl-rh1`). In `cl-rh3` the race came again (the offer 64 ms
+  after the move, before the host's own read of it): `W233-JOIN conversation 477: announced after 31 ms, ... moved 164 m` and the
+  listener was placed. The twin is `c44-rh2`: the same code without the wait, and it failed.
+- **The report led by the joiner** (`cl-rj1`, a re-check): played by the host's world, both decisions the joiner's, the pair 1.6 m
+  apart, and the talk with Ptacek after it reached Necessary Evil's next step on both games.
+- What the bench did not get: the joiner's own read of the speakers' places at the first line came back empty in these runs (the
+  bench's console read timed out), so the first-line gap is measured on the host's side only.
+
+**The host's torture conversation on the joiner's screen** (item D; `cl-tl1`, `cl-tl2` all on, `cl-tlt` with `mp_w233_twin_anim` off).
+
+- **The roles are right now:** `WO204-CONV roles of conversation 495: ZAJATEC_MUCIRNA_TROSKY=ttro_zajatec, PTACEK=tkop_ptacek`
+  (`cl-tl1`; `cl-tl2` the same): the role the file binds to nobody goes to the one person whose name it carries. The role path
+  left alone the copies the pose path plays (`role_path_skipped=75` in each run), so a copy makes one person's gestures, not two.
+  That removes the cause we read for mark 2; the bench cannot see "jittering" itself, so it is for the testers to say.
+- **The mood is carried, and it does not make the prisoner hang.** The prisoner's rows carry `tortureVictim` (`ADLG_Listen`,
+  `ADLG_Speak`, `ADLG_Confusion`, `ADLG_Disagree` with it), the listener's copy played them (184 and 185 plays, none refused), and
+  in both runs' frames (the first line, 13 s and 34 s; 53 s in `cl-tl1`) the host's prisoner hangs in chains, arms up, while the joiner's stands,
+  arms down. **Mark 1 is not fixed:** the hanging is not made by the gestures' mood (or the copy's one-shot does not use the tag:
+  the bench does not tell which). It is in the known issues.
+- The twin (`cl-tlt`, `mp_w233_twin_anim` off): no pose-path play, the role path plays every copy again, and the prisoner stands as
+  in the shipped runs; the frames of the two look alike. The role match by name has no switch of its own: it corrects the order rule
+  that swapped the roles (Phase 4's `p4-tl2`); in the twin the roles are right as well.
+
 ## 6. The siege, the joiner's memory and the joiner behind (Phase 5)
 
 ### 6.1 The siege of Nebakov (item A) [bench]
@@ -650,3 +690,193 @@ The runs were cut (the order's cut order: "P6 beyond the start of Necessary Evil
 that start). `docs/ROAD-AHEAD-0.67.2.md` is written from the quest data and Phase 4's runs: the debrief at Bergov, the wait at Trosky,
 the ride to Semin and Semin's burning, each with who leads it and what the other player sees, and "bench: not yet played" where
 nobody has played it with two players. It corrects 0.67.0's page: the burning of Semin comes at the end of the stay there.
+
+## 8. The closing
+
+Every closing run is on one build, `p45` (`ba72289-2612171419`, the pushed code's last commit; the relay and the agent of each run
+from it), in two queues one after the other, 06:20 to 10:49 and 10:49 to 14:06. The first closing queue on `p44` (`39aa4bc`) was stopped at 06:00 when its second
+report run showed the race of 5.5; its three report runs are kept as `c44-rh1`..`c44-rh3` (one of them is that fix's twin).
+
+### 8.1 The re-checks [bench]
+
+| re-check | run(s) | result |
+|---|---|---|
+| the report to Bergov led by the host, the listener brought beside the host | `cl-rh1`, `cl-rh2`, `cl-rh3` | placed 1.6 m from the host before the first line in each; every line voiced (5.5) |
+| the report led by the joiner | `cl-rj1` | played by the host's world, both decisions the joiner's (`W233-LEAD the leader (player 1) answers row 1 of decision 1/2`), the rewards sent to the joiner's game, the pair 1.6 m apart |
+| Necessary Evil after the report, either player | `cl-rh3` (the host), `cl-rj1` (the joiner) | the talk with Ptacek on the way reached the quest's next step on both games (step 2 of 2) |
+| the host's torture conversation | `cl-tl1`, `cl-tl2`, twin `cl-tlt` | roles right; gestures each person's own; the prisoner stands on the joiner's screen (5.5) |
+| the siege | `cl-f1`, `cl-s1`, `cl-st` | 8.2 |
+| joining, talking and trading as each player, dropping items for each other | `cl-p02` (save410, WO-217's set) | **PASS**, 5 of 5 steps: the join (the host's world paused 64.5 s for it), the clock (10.2 and 10.32 game hours), the joiner's talk and trade, the host's, the drops (5 taken, 1 not seen by the bench) |
+| the Trosky chain led by the host | `cl-trh2` | **as 0.67.0's**: the host's departure talk, the quest's travel, the forced talk and the report with Bergov's scene on the host; the joiner put beside the host after the travel (moved 1,536 m), heard the forced talk (6 of 6 lines voiced, its decision shown) and the report (19 of 19 voiced, 2 decisions shown), placed at the host at the report's offer (88 m away before it) |
+| the Trosky chain led by the joiner | `cl-trj2` | the joiner's departure talk and the quest's travel on both; the forced talk after the travel **played by the host's world with the joiner leading** (`W233-LEAD ... the joiner leads it`), the joiner brought 1,523 m beside the host before its first line; then the chain stood at its first decision: the bench's script answers only options on the talker's own game, and under 0.67.2's rule they show on the host's (after 30 s the host's game let the host answer, as designed; the bench's host does not answer). **Not met on the bench.** A run with the bench answering as the leader (the leader's keys on the options the host's game shows, as in `cl-rj1`) was written and cut for time; the leader's answer through the host's world is what `cl-rj1` measured. |
+| the game's dice against an NPC, as the joiner | `cl-dij` | **PASS** as 0.67.0's: the dice talk (three decisions, the joiner's), the game's own fader, the joiner's dice table open for the rest of the run (80 s) |
+| a duel set (WO-226's: eight duels, sword and fist, each player challenging half, two late draws, two by a wall) | `p3-cld1` (save428) | every bar the duels can show held: **the same loser on both screens 8 of 8** (all knockouts), **both at ease 3 s and 60 s after every end** (8 of 8), both armed in the sword duels (4 of 4), no swing logged as a blow on someone not hostile (0 of 41), **the lock back within a second after every break**: 4 of 4 late draws (worst 0 ms), 15 of 15 of the game's "no weapon or no enemy" (worst 128 ms). The reader's own verdict is "not met" only because it wants five late draws and an eight-duel set has four. The fist duels' rate, measured only (item 4 cut): 20.8 swings a minute against 13.9 in the bench's fist fight with an NPC |
+| the scoreboard against 0.67.0's code, both from save410 | `cl-sc1` (this build) vs `cl-sc0` (0.67.0's build, the new control) | **PASS 12 of 12, as the control's 12 of 12**: the smith's scene, no danger to either player (0 of 94 and 0 of 95 samples; the control 0 of 95 each); the village, one walker, one follow, no danger (0 of 201, 0 of 202; the control 0 of 202, 0 of 203); the tavern, 11 guests at the start (the control 9), the same wait (32 s), no danger. Phase 0's control `c0-on-1` was staged from a save outside the order's list (section 3.3), so the control was run again from save410 |
+| the wedding's chain and the rescue | not run | no allowed save stands before them (the order allows save409, save410, save417-428; the chain's saves are older) |
+| WO-230's walk-in | not run | the same: its saves are older than save409 |
+
+Two runs are void, the bench's own fault: `cl-trj` and `cl-trh` were started without the test setting the Trosky chain's staging
+needs (`staging on the host: None`: Ptacek never went to the stables and the talk was never offered; WO-232's first queue made the
+same mistake). The queue was stopped after them and went on with the setting (`cl-trj2`, `cl-trh2`), on the same build.
+
+### 8.2 The siege on the closing's build [bench]
+
+Three runs from save424 (the haste stages the battle): `cl-f1` (900 s, to the end), `cl-s1` (600 s), `cl-st` (600 s, the twin of
+`mp_w233_scene_once`). The second run to the end (`f2`) was cut for time.
+
+- **The battle's start: five of five lived** in this order's runs (`p5-s1`, `p5-s2` on `p42`; `cl-f1`, `cl-s1`, `cl-st` on `p45`),
+  with `mp_w232_null_target` on (`W232-NT` installed in each) and the joiner's "Combat actor init failed" 10,130 to 28,367 a run (the
+  host's: 0). `GHOST-LOOK null_link=whole` in every sample of the five (44 to 52 a run).
+- **The gate's scene:** on `p42` both runs closed the joiner's game 0.2-0.4 s after the hold's re-check played the ended scene again
+  (6.1). On `p45` the joiner's game lived in all three. In `cl-f1` the scene was held and released as before (08:49:19.478, the 3 s
+  bound, `handler_state=2`), and at the moment `p42` crashed the re-check logged `re-check 'nebakovObrana_gateOpen': NOT played again
+  4016 ms after the release (handler_state=5, seen in progress since the release=1)` (08:49:23.489). In `cl-s1` and `cl-st` the
+  scene came on the host's word and was not held, so no re-check ran.
+- **The twin is not a twin:** `cl-st` ran with the switch off (`w233_scene_once=off` in its 35 status lines), but its battle did not
+  reach the gate in 600 s; the gate's scene came only with the bench's fallback haste, unheld, so the condition never arose. The
+  switch's proof is the pair above: the same moment of the same scene, crashing twice without it and logged and lived with it.
+- **The battle's end:** the host's world reached it in `cl-f1` (the god-finger scene queued 08:49:57.560, about 726 s in) and in
+  `cl-s1`, and played its last scene at once. **On the joiner's game the last scene waited behind another quest's** in both: the
+  prisoners' convoy at Trosky (`vezniNaTroskach_prisonersConvoy_ingame`, the host's next quest, made active on the joiner by the
+  host's word 08:49:58.189) was started by the joiner's own quest 104 ms before the host's word for the god-finger scene came
+  (08:49:58.263 and 08:49:58.367); the host's game played the convoy after the god finger. In `cl-f1` the joiner's god finger
+  began after the convoy and had not ended at the run's end (the cutscene player in progress at position 0 from 08:53:51 to
+  08:55:25, its positioning never finished); in `cl-s1` it had not begun. The bench's road check therefore ended both runs with
+  its fallback (`forced_end`). Not fixed in this order (a rebuild would have left the closing's re-checks on another build); in the
+  known issues.
+- **The joiner behind:** the queue's largest lag 4,050 ms (`cl-f1`), 4,265 ms (`cl-s1`), 6,363 ms (`cl-st`); on `p42` 57,620 and
+  53,006 ms.
+
+### 8.3 The fair soak [bench]: not passed, not a fair pair
+
+`soakfair-c43`: the soak scene from save410 on this build, the host's game measured with the
+joiner's game joined and running on the same PC; then the same scene without the mod (the mod's folder out of both game roots, no
+DLL, no agent) with the second game running too. 13:36:58 to 13:48:04 with the mod, 13:55:32 to 14:06:00 without it.
+
+| | first 2 minutes | last 2 minutes | rows | stat stack | FAULT lines |
+|---|---|---|---|---|---|
+| with the mod (the partner joined) | 57.5 FPS | 46.9 FPS | 24 | 0 | 0 |
+| without the mod (the second game running) | 89.2 FPS | 91.8 FPS | 49 | 0 | 0 |
+
+- **Not a fair pair:** every other fairness check passed (both games up in both halves, the joiner at low settings and the host's
+  sword away in both, the same throwaway save, no health lost, the real saves unchanged, the mod put back), but the mod's half logged
+  24 rows to the other's 49, under the soak's minimum. So no soak record was written; the verdict above is a side verdict, for
+  reading only.
+- **As measured, it fails each frame-rate test:** the mod's last two minutes 18 % under its first two, and 36 % and 49 % under the
+  game without the mod. 0.67.0's soak (another save) measured 25 % under. The cause is not found, and this build was not soaked
+  against 0.67.0's code on the same save: whether 0.67.2 is slower than 0.67.0 is not known. **Per the order, the installer is
+  the release candidate's (8.4).** It is a blocker for a public release until it is explained.
+- Memory in the same halves: the joiner's game 8.02 to 8.07 GB working set with the mod (11.7 to 12.0 GB private), 8.58 GB without
+  it; the host's 7.51 to 7.55 GB, and 7.52 to 7.57 GB without the mod.
+
+### 8.4 The installer [bench]
+
+`tools/Build-Installer.ps1 -Version 0.67.2 -ReleaseCandidate` from a clean clone of `ba72289` (the start saves copied in and checked
+against the source), signed with the project's key (set for that build's process only). **The release-candidate path**, because the
+soak did not pass (8.3); the build says so itself: "not soak-tested: release candidate, not for public release". It was built at
+14:07-14:25 after the bench's last run, and the bench was taken down after it (the real saves' hash list MATCH).
+
+| | |
+|---|---|
+| file | `KingdomComeTogether-Setup-0.67.2-ba72289-2612172208.exe` |
+| size | 108,699,717 bytes (103.7 MB) |
+| SHA-256 | `aac2bb976583191fc1ac567339ffa2712ce89dfaa58499e897afc59eecb42340` |
+| build id | `ba72289-2612172208` |
+| official check | **"Official build 0.67.2 (signed by the project's key; every file as signed)"**, 13 files signed |
+| the build's gates | the install tests 41/41; the client tests 2,453/2,453, the relay's 231/231, Setup's 77/77; the no-input-tooling gate (1,039 files, 0 hits), the no-screenshot gate (0 hits) and the no-input-capture gate (PASS) over the payload; the relay fault-mode gate 37/37; the live save round trip on the bench (PASS: the weapon drawn before and after a save and reload, the save healthy, 0 stuck fights); the real saves' hash list MATCH after it |
+| where | on this PC only: no tag, no GitHub release, no announcement |
+
+The launcher build warns NU1903 (System.Text.Json 10.0.0), as 0.67.0's did; not changed here.
+
+### 8.5 README status for 0.67.2 (for the maintainer to paste)
+
+`README.md` is the maintainer's and was not touched. The block below is WO-232's (section 8 of its findings) with this order's
+changes; it replaces the README's release badge line, its "Where it's at" table and the "As of" line, and keeps the Known Issues
+and releases links.
+
+The badge (line 11 of the README), once the installer of 8.4 is given out (it is a release candidate, 8.3: the
+maintainer's call): in its image address change `v0.67.0` to `v0.67.2`
+(`https://img.shields.io/badge/latest%20release-v0.67.2-8a3324?style=flat-square`); its link stays as it is.
+
+The table and the "As of" line under it (the two link lines after them stay as they are):
+
+```markdown
+| Works well | Works, but rough | Not yet |
+|---|---|---|
+| Joining a friend's world with your own character, or a new one | Joining each other's conversations: you listen in, vote on answers and see your partner's picture — camera, blur, who stands where; faces and lips are your own game's | Playing far apart (you are kept within about 650 m) |
+| Seeing each other: walking, riding, clothes, weapons | Walking villagers walk on their own feet on the partner's screen, but not always in the same place | Shared chests and shop stock (each player has their own) |
+| Villagers sit, eat and sleep on the same seat or bed on both screens | Duels between the two of you: every blow judged at once, with the game's perfect block and riposte; the lock on your partner comes back by itself, and both of you are at ease at the end; a fist duel is still one grab after another | Road encounters matching on both screens |
+| Villagers at work hold their tools on both screens: the smith's hammer, the cook's spoon, the weaver's basket | A few works still show with empty hands (a spinner, a scribe, a meal with a spoon), and the smith's tool can lag behind | Stolen marks on shared items |
+| Fighting the same enemies: hits, flinches, knockdowns and deaths show for both | An enemy the joiner beats goes down wounded and needs the game's finishing blow, which takes a few seconds to show | The regular (non-Modding-Tools) game |
+| Enemies notice and fight both players | Grabs in fights: both of you are held and see it; the strike out of a grab is a plain one for the joiner | Dice against each other at the game's tables (not built) |
+| Shared quests: either of you can move a quest forward, a conversation one of you opens is open for the other, and a story place either of you walks into or an objective either of you finishes counts for both | Enemy combos play as the same chain on both screens; a finisher is sometimes a plain blow, and some blows on the joiner are still the host's call | Stretches where the host walks and fights as another character (the joiner sees their cutscenes and conversations only) |
+| Looting bodies and dropping items for each other | Story scenes and story conversations play for both, whoever starts them: the host's world plays a story conversation and the one who started it chooses the answers; the other player is brought along and listens from the first line; a black screen of a few seconds can be left at a scene's seams | |
+| Sleeping together, one shared clock | Your partner at a craft: the alchemy bench and the anvil show, and your partner's half of a dance; reading and a few others do not | |
+| Dice against the game's people, for either of you | The story from the report to Bergov to the siege plays for both; at the siege's end the joiner's last scene can wait behind the next quest's | |
+| Crime: the host's guards judge both of you | The joiner's game can close now and then | |
+| A horse for each player; trading as the partner | Bows and crossbows: the shot shows, the draw and aim don't | |
+| Every build says whether it is official | Carts follow about a metre off; lip sync and voice chat are unpolished | |
+
+<sub>As of release 0.67.2.</sub>
+
+```
+
+### 8.6 The audit: engine calls, threads, ports, hooks [code] [bench]
+
+Every engine call this order added, read in the code from `c9fbe14` (0.67.0's push) to the closing's build; a helper's first reading,
+each point below opened again by the main programmer.
+
+- **On the engine's main thread:** every new pipe op goes through the main-thread post (`pipe_server.cpp` `run_sync_bounded` ->
+  `main_thread::post`); per-frame work through `post_repeating` (the cutscene hold's tick and its re-check, `dllmain.cpp:291`); no op
+  of this order is registered off the main thread. The agent's Lua runs through the console on the game's script thread.
+- **One call that may come on a game worker:** the RPG-line hook (`wo200.cpp:2123`) receives dialogue lines from the main thread,
+  the dialogue update and the quest workers; on a worker it calls the game's own by-name sequence finder (`:2162`) on a container
+  found on the main thread, guarded and read-only, the mutex only tried (`:2133`). **It never ran off the main thread on the bench:**
+  `off_main=0 off_main_kept=0` in all 32 runs of Phases 2 and 4, and every `W233-LINE` line logged says `thread=main` (162 of 162).
+  Modding Tools build only.
+- **The new hook on the dialogue instance's update** (`wo233_dlg.cpp:201`) assumes the engine's thread; its status records the
+  caller: `thread=20560` in `p4-nj1`, the main thread of that game (the line hook logged `thread=main` from the same id).
+- **Not port-aware, and failing closed** (not armed, nothing patched, nothing called on the retail game): the dialogue hook
+  (`wo233_dlg.cpp:270`, needs DialogModule.dll), the RPG-line hook (`wo200.cpp:2203-2214`), the duel's combat start and guard release
+  (`motion.cpp:2086`, `:2098`) and the hands' weapon class (`wo224.cpp:1331`). Port-aware: the swing ledger's finder and setter
+  (`wo200.cpp:1857-1868`, per-image patterns) and the profile route (`wo189.cpp:441`, `:449`, vftable-checked). So on the retail game
+  the duel lock's return, the duel end's ease, the led conversation's input hold and the line route do not arm [code; the retail game
+  was not run on the bench].
+- **Hook prologues:** none unchecked. Every inline detour compares its expected bytes (`inline_hook.cpp:192-193`) and ends on an
+  instruction boundary (`:197-205`); the new dialogue hook's 14 bytes are `hook_prologues.h:152`; the vtable swap checks 18 bytes of
+  its target (`wo200.cpp:2217-2222`). The startup fix publishes each original pointer before the patch (`inline_hook.cpp:224`, before
+  the loop at `:231`).
+- **The closing's four fixes add no engine call:** the twin's one-shot gains a tag argument (the DLL's deferred start, main thread);
+  the auto-join gains one argument and the placement takes a given place (Lua, the script thread); the re-check of `mp_w233_scene_once`
+  reads the cutscene player's two fields it read before (guarded) and leaves out a call; the offer's wait for the host's new place
+  (`Wo203Cam.SettleWanted`/`SettleDone`) is the agent's own, on a pool thread, and reads the position the DLL's poll already has.
+
+### 8.7 The real saves [bench]
+
+The real save folder was only read. Its start list (1,204 files, written 2026-12-15 21:01 from the backup made at 21:00 and verified
+byte-equal to the folder; the list's own SHA-256 `b12777b301a355ea3f9a586985636bdba8f96b2c0f64e006db4e118ad65a2b06`) matched
+after every run of the order, the last at 14:26 on 2026-12-17, after the installer's bench run: "files 1204 changed 0 gone 0
+added 0". That verified backup is kept. Every closing run loaded a copy of save410, save422, save424 or save428 in the bench's
+throwaway slot; four earlier runs did not keep to the order's list (3.3).
+
+### 8.8 The gates, the keylogger rule, disk and the pushes [code]
+
+- **The no-input-capture gate** (`tools/Check-NoInputCapture.ps1`, the keylogger rule) at hour 0: its first line "no-input-capture
+  gate (WO-203, the keylogger rule) -- 2026-12-15 20:59:17", its last "RESULT: PASS -- nothing checked can read what a person types
+  or clicks" (13 binaries with 760 imports, 2,248 scripts). It ran first and last in every gate run of the order and by hand after
+  every push; the order's last run of it is after this page's push, so its lines are in the hand-over, not here.
+- **The offline gates on the final code** (`g6`, 14:27-14:32 on `ba72289`, the bench free): 105 of 105 exit 0, the no-input-capture
+  gate first and last among them; the native build and its tests, the agent's tests 2,453/2,453, the relay's 231/231, Setup's 77/77,
+  the Lua suites. The pak the gates rebuild was put back to the committed one after them.
+- **The publishing gate** passed over the pending commits before each push.
+- **Disk** at the last push: C: 231 GB free, D: 429 GB; this order's research 11 GB (finished bench bundles compressed).
+- **The pushes to `origin/main`:**
+
+| when | range | what |
+|---|---|---|
+| 2026-12-15, before 22:50 | `c9fbe14..fb3c1ee` | the bench's save rule (Phase 0 and 1) |
+| 2026-12-16 09:36 | `fb3c1ee..b5bbd1f` | story conversations led by their starter (Phase 2) and their findings |
+| 2026-12-16 21:06 | `b5bbd1f..3df215b` | duels that hold (Phase 3) |
+| 2026-12-17 03:48 | `3df215b..ebdcd00` | objectives either player finishes, Necessary Evil and the torture marks (Phase 4) |
+| 2026-12-17 05:17 | `ebdcd00..39aa4bc` | the siege's gate scene, the listener's place, the siege, memory and lag measured, the road ahead (Phases 4-6) |
+| 2026-12-17, the closing | `39aa4bc..` this page's commit | the offer waiting for the host's new place (`ba72289`) and the closing's documents |
