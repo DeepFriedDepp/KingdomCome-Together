@@ -17,7 +17,7 @@ Every WO-233 mechanism is **on** by default, each with a console switch; `mp_w23
 `mp_w233_mark_odd`, `mp_w233_hide_calm`, `mp_w233_story_host`, `mp_w233_story_reward`, `mp_w233_story_memory`,
 `mp_w233_profile_fast`, `mp_w233_host_ff`, `mp_w233_scene_seat`, `mp_w233_seat_host`, `mp_w233_talk_tail`, `mp_w233_join_first`,
 `mp_w233_scan_jump`, `mp_w233_join_live`, `mp_w233_pose_smooth`, `mp_w233_duel_quiet`, `mp_w233_duel_lock`, `mp_w233_duel_ease`,
-`mp_w233_duel_ledger`, `mp_w233_twin_anim`, `mp_w233_obj_either`.
+`mp_w233_duel_ledger`, `mp_w233_twin_anim`, `mp_w233_obj_either`, `mp_w233_scene_once`.
 
 ## 0. The schedule as it went
 
@@ -30,6 +30,8 @@ Hour 0 was 20:58 (2026-12-15, Pacific time). Times are the bench PC's clock.
 | 2 | 11:28 | the story rule (section 3): 37 runs on five builds, 22:54 (12-15) to 09:23; three fixes found by the last runs are measured in Phase 4 |
 | 3 | 16:58 | duels that hold (section 4): 15 runs on six builds (`p34`-`p39`), 09:48 to 20:47, and the third passing run on the pushed build 21:08-22:13; item 4 (fists) cut by the order's cut order, its measure taken |
 | 4 | 22:28 | started 22:20 (12-16), behind the duels' third run: the objectives (section 5) on three builds (`p40`-`p42`) 22:20 to 00:30 (12-17); items C and E cut by the order's cut order; B (seven runs) 00:37 to 02:58, D (two runs) 02:58 to 03:28 on `p42`; the fixes D and B found go into the closing's build |
+| 5 | 05:28 (12-17) | 03:40 to 05:02 on `p42` (section 6): the siege twice (both found the joiner's crash at the gate's scene: cause found, fixed, measured in the closing), the memory twice (no growth from an allowed save), the lag read in the field logs; the siege's own cause (the soldiers' refused combat actors) cut by the order's cut order |
+| 6 | 09:58 | the runs cut by the order's cut order (section 7); the page written |
 
 ## 1. The bench's save folder (Phase 1)
 
@@ -112,8 +114,8 @@ the console to answer and types a dropped line again. A unit test holds the comm
 
 ## 3. A story conversation is played by the host's world, and its starter leads it (Phase 2)
 
-The maintainer's rule of 2026-12-15: a story conversation is played by the host's world whoever starts it; the starter decides, his
-answers are final, the other follows, and the host's world never takes the decision from him. `mp_w233_story_host` carries it, with
+The maintainer's rule of 2026-12-15: a story conversation is played by the host's world whoever starts it; the starter decides, the
+starter's answers are final, the other follows, and the host's world never takes the decision from the starter. `mp_w233_story_host` carries it, with
 `mp_w233_story_reward`, `mp_w233_story_memory`, `mp_w233_profile_fast`, `mp_w233_host_ff`, `mp_w233_scene_seat`, `mp_w233_talk_tail`,
 `mp_w233_seat_host`, `mp_w233_join_first`, `mp_w233_scan_jump` and `mp_w233_join_live` for what the bench found on the way.
 
@@ -122,12 +124,12 @@ answers are final, the other follows, and the host's world never takes the decis
 1. **Item 1.** The joiner's quest step is replayed in the host's world (WO-200), as before. When that replay reaches a forced or
    fader dialogue (the closure meets the dialogue's starter node), the host's world starts it with its own Henry and logs
    `W233-LEAD the host's world plays <dialogue> … the joiner leads`; the joiner's own copy of that dialogue is held at its start and
-   dropped, so it never plays twice. The joiner listens to the host's world's dialogue (WO-228's listen), every line voiced on his
+   dropped, so it never plays twice. The joiner listens to the host's world's dialogue (WO-228's listen), every line voiced on the joiner's
    game.
 2. **Item 2.** When the host's Henry is moved by the dialogue's own fader (20 m or more), the leader is placed beside him before the
    first line (`V b`), inside the same black screen. Without it the leader stayed 129 m away for a whole report (`p2-rj1`).
 3. **Item 3.** The options are drawn on the leader's screen with the game's own timer. The host's confirm and skip are held while the
-   leader decides; the host may mark another answer (his screen shows the leader's pick), and his confirm takes the leader's row.
+   leader decides; the host may mark another answer (the host's screen shows the leader's pick), and the host's confirm takes the leader's row.
    After 30 s without the leader's answer the host may answer. The leader's skip is the game's own skip key while listening.
 4. **Item 4.** The listener's hidden bystanders change at most once a second (`mp_w233_hide_calm`).
 5. **Item 5.** Money, items, experience and reputation the dialogue gives go to the leader's game, not to the host's Henry
@@ -204,13 +206,13 @@ answers are final, the other follows, and the host's world never takes the decis
   allocates nothing (its body read in both builds), under the fault guard; a line that matches is kept as before.
 - **The joiner heard 52 of 53 lines in three report runs** (`p2-rr1`, `p2-rh1`, `p2-tw1`) [bench]. Not a counter: those are the runs in
   which the host sent "1 earlier line" when the joiner's listen joined, and an earlier line is shown, not voiced. The joiner joined after
-  the first line had begun because the game's own 30 m rule refused his first listen: in `p2-rr1` he had been brought beside the host
+  the first line had begun because the game's own 30 m rule refused the listener's first listen: in `p2-rr1` the listener had been brought beside the host
   (02:53:23.9) and was put back 141 m off 0.4 s later by WO-231's older placement, whose 3 s search for a free spot finished after the
-  host's "go" and after the bring, at the host's place from before the fade; in `p2-rh1` the host's fader moved the host 145 m and his
+  host's "go" and after the bring, at the host's place from before the fade; in `p2-rh1` the host's fader moved the host 145 m and the host's
   conversation started 2 ms after it, and the listen placement waited a second for the script's first try before moving the joiner.
   Fixed by `mp_w233_join_first`: a placement is not made once the wait it served has ended or the led conversation's bring has begun,
-  and a listener the host's story moved more than 30 m away is placed at the offer and joins as soon as he stands there.
-- **The leader's own stance never reached his game** (`p2-rf1`) [bench, code]. After a report the joiner led, his talk with Ptacek
+  and a listener the host's story moved more than 30 m away is placed at the offer and joins as soon as it stands there.
+- **The leader's own stance never reached the leader's game** (`p2-rf1`) [bench, code]. After a report the joiner led, the joiner's talk with Ptacek
   offered its first row only (Necessary Evil did not move on), though the memory route ran: the host's world read 5 choices and sent
   one. The DLL answers the host's reads in one reply of at most 512 bytes and keeps the rest for the next take; each answer carries
   the dialogue's whole path (140 characters for the report), so one take holds three answers, and the host took once. The leader's
@@ -227,7 +229,7 @@ answers are final, the other follows, and the host's world never takes the decis
   `p2-rr1`, `p2-rh1`) [bench]. The join reached the host 0.4-0.5 s after the conversation's first line began (`p2-rmt`: started
   08:50:40.19, the join 08:50:40.66), and the host sent that line as an "earlier" one, which the listener shows as a subtitle only.
   Fixed by `mp_w233_join_live`: a line still being spoken when the join lands goes to the listener as a live line with its own start,
-  and his game's late-line rule (WO-213) voices it. A unit test holds the rule.
+  and the listener's game's late-line rule (WO-213) voices it. A unit test holds the rule.
 - **A harness fault, not the mod's**: in `p2-rj6` the bench voted 40 s late on the first decision (its position read of the joiner
   waited behind the joiner's queue), so the host's world answered after 30 s, as item 3 says it may. That decision is not counted.
 
@@ -241,15 +243,15 @@ talk tail, the seat order, the profile place and the finder fixes), `p2f` (secti
 
 | run | build | who leads / what | played | people apart at the first line (both games) | lines voiced on the joiner | decisions | barks / fines / judged / stuck | result |
 |---|---|---|---|---|---|---|---|---|
-| `p2-rr1` | p2e | the joiner, the report (save422) | once, host's world | Bergov 0.00 m, Ptacek 0.00 m | 52 of 53 (none refused) | 2 of 2 his | 0 / 0 / 0 / 0 | pass but one line uncounted |
-| `p2-rr2` | p2e | the joiner, the report; the host marks the other answer twice | once | 0.00 m, 0.00 m | 53 of 53 | 2 of 2 his (the host's marks did not count) | 0 / 0 / 0 / 0 | pass |
-| `p2-rr3` | p2e | the joiner, the report | once | 0.02 m, 0.00 m | 53 of 53 | 2 of 2 his | 0 / 0 / 0 / 0 | pass |
+| `p2-rr1` | p2e | the joiner, the report (save422) | once, host's world | Bergov 0.00 m, Ptacek 0.00 m | 52 of 53 (none refused) | 2 of 2 the joiner's | 0 / 0 / 0 / 0 | pass but one line uncounted |
+| `p2-rr2` | p2e | the joiner, the report; the host marks the other answer twice | once | 0.00 m, 0.00 m | 53 of 53 | 2 of 2 the joiner's (the host's marks did not count) | 0 / 0 / 0 / 0 | pass |
+| `p2-rr3` | p2e | the joiner, the report | once | 0.02 m, 0.00 m | 53 of 53 | 2 of 2 the joiner's | 0 / 0 / 0 / 0 | pass |
 | `p2-rh1` | p2e | the host, the report | once (the host's own) | 0.00 m, 0.00 m | 52 of 53 (none refused) | the host's | 0 / 0 / 0 / 0 | pass |
 | `p2-rx1` | p2e | the host, the report; then the joiner talks to Ptacek | once | Ptacek 0.00 m; Bergov's first joiner sample 2.4 s late, then 0.00 m | 53 of 53 | the host's | 0 / 0 / 0 / 0 | pass (Necessary Evil: section 5) |
-| `p2-kj4`..`kj6` | p2e | the joiner, Klara's after-talk (save419) | once | **Klara 36.1-36.3 m** | 12 of 12 | 1 of 1 his | 0 / 0 / 0 / 0 | **fail** (the root in 3.2) |
-| `p2-pf2` | p2e | the joiner, Klara then Ptacek's forced talk after the ride | once each | Klara 0.04 m | 12 of 12, 8 of 8 | his | 0 / 0 / 0 / 0 | pass |
-| `p2-kf1`..`kf3` | p2f | the joiner, Klara's after-talk (save419) | once | Klara 0.00 m | 12 of 12 | 1 of 1 his; its reward to him | 0 / 0 / 0 / 0 | pass, 3 of 3 |
-| `p2-rf1` | p2f | the joiner, the report; then the joiner talks to Ptacek | once | Bergov 0.00 m, Ptacek 0.00 m | 53 of 53 | 2 of 2 his; its rewards to him, the codex on both | 0 / 0 / 0 / 0 | pass (the talk with Ptacek after it: its first row only -- the memory take, 3.2) |
+| `p2-kj4`..`kj6` | p2e | the joiner, Klara's after-talk (save419) | once | **Klara 36.1-36.3 m** | 12 of 12 | 1 of 1 the joiner's | 0 / 0 / 0 / 0 | **fail** (the root in 3.2) |
+| `p2-pf2` | p2e | the joiner, Klara then Ptacek's forced talk after the ride | once each | Klara 0.04 m | 12 of 12, 8 of 8 | the joiner's | 0 / 0 / 0 / 0 | pass |
+| `p2-kf1`..`kf3` | p2f | the joiner, Klara's after-talk (save419) | once | Klara 0.00 m | 12 of 12 | 1 of 1 the joiner's; its reward to the joiner | 0 / 0 / 0 / 0 | pass, 3 of 3 |
+| `p2-rf1` | p2f | the joiner, the report; then the joiner talks to Ptacek | once | Bergov 0.00 m, Ptacek 0.00 m | 53 of 53 | 2 of 2 the joiner's; its rewards to the joiner, the codex on both | 0 / 0 / 0 / 0 | pass (the talk with Ptacek after it: its first row only -- the memory take, 3.2) |
 | `p2-rh3` | p2f | the host, the report; then the joiner talks to Ptacek | once | Ptacek 0.00 m; **Bergov 9.95 m**, in place 1.7 s after the first line | 53 of 53 | the host's | 0 / 0 / 0 / 0 | lines pass; Bergov fails the 2 m bar (the scan, 3.2); the joiner's talk with Ptacek offered the host's stance row and both of Necessary Evil's steps ran |
 
 The earlier chains, once each on `p2e`:
@@ -277,8 +279,8 @@ The twins (the switch off; each must fail):
 | `p2-tw1` | `w233_story_reward`, `w233_story_memory`, `w233_profile_fast` | no reward reached the leader (all the host's); the joiner's game lost 23.2 s of frames to 22 layer calls (7 s with the switch); its queue fell 16.5 s behind and Ptacek stood 185 m off at the first line; Necessary Evil offered its first line only |
 | `p2-tk1` (and `p2-kj1`..`kj3`, the code before it) | `w233_scene_seat` | the host's scene never finished its positioning ("not released 91 s after its content"); Klara's after-talk never started, 4 of 4 |
 | `p2-kft` | `w233_talk_tail` | Klara's copy was moved 36.3 m by her own schedule right after the joiner's talk, as in `p2-kj4`; the seat order (`w233_seat_host`, on) brought her back 5.6 s before the first line, so the talk itself held (0.00 m) |
-| `p2-rmt` | `w233_story_memory` | after a report the joiner led, his talk with Ptacek offered its first row only (08:59:18); Necessary Evil did not move on |
-| `p2-rjt` | `w233_join_first` | **did not fail**: the host led, the joiner's listen was asked 0.2 s after the offer, and he heard 53 of 53. The fault it fixes came in 2 of the 4 report runs before it (`p2-rr1`, `p2-rh1`); one run of the twin did not show it. Bergov stood 8.94 m off at the first line, as in `p2-rh3` |
+| `p2-rmt` | `w233_story_memory` | after a report the joiner led, the joiner's talk with Ptacek offered its first row only (08:59:18); Necessary Evil did not move on |
+| `p2-rjt` | `w233_join_first` | **did not fail**: the host led, the joiner's listen was asked 0.2 s after the offer, and the joiner heard 53 of 53. The fault it fixes came in 2 of the 4 report runs before it (`p2-rr1`, `p2-rh1`); one run of the twin did not show it. Bergov stood 8.94 m off at the first line, as in `p2-rh3` |
 
 Item 1 (played in the host's world, the joiner's copy never started): every led run logged one `W233-LEAD … starts in the host's world`
 and the joiner's own copy held and dropped; WO167 stuck 0 and InterruptDialogs 0 in every run. Item 2: the leader was placed beside the
@@ -314,10 +316,10 @@ gap 1,000-1,218 ms). Item 6: the joiner's game sent no quest request during any 
 2. **A duel nobody fights ends by itself.** When neither player is in combat and no blow lands either way for 30 s, the duel ends
    "quiet", with a warning 10 s before ("The duel ends in 10 s: nobody is fighting. Draw and fight to carry on."). Each game tells
    the other when its player is fighting (at most every 3 s), so "nobody" means both players.
-3. **The lock comes back by itself.** While a duel runs and the player holds his weapon, his game starts its combat mode again and
+3. **The lock comes back by itself.** While a duel runs and the player holds a weapon, that player's game starts its combat mode again and
    locks the partner's figure whenever the game dropped it ("no weapon or no enemy", "due to obstacles", a lock lost after a hit or a
    draw), at most every 0.25 s. With nothing in hand nothing is forced (the game would drop it again at once). In a menu or the pause
-   the player's lock is left alone. A player knocked down cannot hold a lock; his break is counted from the moment he is up. At the
+   the player's lock is left alone. A player knocked down cannot hold a lock; that break is counted from the moment the player is up. At the
    duel's end the guard request this start sets is withdrawn, so the game ends the player's combat by its own rules.
 4. **At the end both are at ease.** The picker's "this figure may be attacked" is withdrawn at the end and both bodies' combat state is
    read then and 3 s later.
@@ -327,7 +329,7 @@ gap 1,000-1,218 ms). Item 6: the joiner's game sent no quest request during any 
 ### 4.2 What the bench found on the way, and the roots
 
 - **The game has no "weapon in hand" property; the mod read one for months** [bench][code]. The duel lock's restore (4.1 item 3)
-  acts only when the player holds his weapon, and the mod read that as the combat soul's property `HasWeaponInHand`. The game's
+  acts only when the player holds a weapon, and the mod read that as the combat soul's property `HasWeaponInHand`. The game's
   debug interface lists `HasWeaponInHand` as a *method* that takes a weapon class; the properties are `IsUnarmed`,
   `HasMeleeWeapon` and `HasMissileWeapon`. Every read failed: `in_hand=-1` in all 88 lock reads of the first duel run on both games,
   so the restore never ran. Read live on the bench host through one sword duel, `IsUnarmed` was false exactly while the sword was
@@ -342,12 +344,12 @@ gap 1,000-1,218 ms). Item 6: the joiner's game sent no quest request during any 
   never ran) both were out of combat 3 s after every end (`me cm=0`). The game's own StopFight at the end changed nothing (p3-f1).
   Fixed: the end withdraws the flag the restore set.
 - **"Nobody is fighting" counted one player** [bench]. Two duels of the first run ended "quiet" 30 s after their start while the
-  host was fighting: each was ended by the joiner's game, whose rule read only its own player's combat mode (he had not swung yet).
+  host was fighting: each was ended by the joiner's game, whose rule read only its own player's combat mode (the joiner had not swung yet).
   Fixed: each game tells the other when its player fights (4.1 item 2).
-- **A knocked-down player's lock** [bench]. Of the host's 10 breaks in one sword duel, the first lasted 5.1 s: he lay on the ground
+- **A knocked-down player's lock** [bench]. Of the host's 10 breaks in one sword duel, the first lasted 5.1 s: the host lay on the ground
   for 3.6 s of it. Such a break is now counted from the get-up (kind `down`).
-- **The bench's own faults, fixed in the bench** [bench]: its script draw ("draw the last weapon") gave the host his sword before the
-  first duel and never after the first holster, so most "sword" duels of two runs were his fists against a sword (the mod's own "holds
+- **The bench's own faults, fixed in the bench** [bench]: its script draw ("draw the last weapon") gave the host a sword before the
+  first duel and never after the first holster, so most "sword" duels of two runs were the host's fists against a sword (the mod's own "holds
   a weapon" line: once on the host); the bench now draws the sword item it saw in each hand and reads both hands in every sword duel; it
   counted the game's own end of combat that the ease writes after the duel as
   a break that never came back, and timed the game's lines (which carry no clock) by when it read them -- now only the lines between the
@@ -363,13 +365,13 @@ gap 1,000-1,218 ms). Item 6: the joiner's game sent no quest request during any 
   bench's launches of this order). Fixed: each hook publishes its way back before the patch goes in; the run after armed every hook
   on both games without a fault.
 - **The bench left the swords drawn after a duel** [bench]: for the minute of readings after duel 0 of `p3-g1` the host's sword
-  was out in the village; the bailiff's son told him three times to put it away, the game's drawn-weapon crime made him wanted, and
-  an arrest began between later duels and escalated to an attack (one duel's 60 s reading found the host away from his partner, and
+  was out in the village; the bailiff's son told the host three times to put it away, the game's drawn-weapon crime made the host wanted, and
+  an arrest began between later duels and escalated to an attack (one duel's 60 s reading found the host away from the partner, and
   one challenge was refused for want of a partner in front). The game's own rule (`docs/KNOWN-ISSUES.md`: after a duel in a town,
   put your weapons away); the bench now puts both away after the 3 s reading.
 - **The game's own unlock "due to obstacles" leaves the target set** [bench]. It ends the player's combat ("requested end of
-  combat due unlocking") but not his target, so the restore's lock line reads `had=1`; the bench first took that for a lock that
-  never came back. In `p3-l1` the restore started the joiner's combat again 71 ms after the unlock, his figure still the target.
+  combat due unlocking") but not the player's target, so the restore's lock line reads `had=1`; the bench first took that for a lock that
+  never came back. In `p3-l1` the restore started the joiner's combat again 71 ms after the unlock, the host's figure still the target.
   The bench now counts a restore (`restore=1`) as the lock back, and re-judged the finished runs from their agent logs.
 - **A duel at the town spot drew the owner's complaints** [bench]: at the bench's "wall" spot an NPC told the players four times to go
   away while their swords were out, and in one duel a guard then took the host as his opponent and the duel ended "a real fight
@@ -417,7 +419,7 @@ the lines between a duel's start and end count). All real saves matched their li
 Every sword duel had a weapon in both hands (10/10, 9/9, 10/10, 10/10). The lock is judged in the sword duels: its return acts only
 while the player holds a weapon (4.1 item 3); in the fist duels the lock is the game's own, and the bench shows it apart: 120 of 120
 drops back within 1 s in `p3-l2`, 42 of 43 in `p3-l3` (and one lost lock back after 3.9 s), and in `p3-l4` the host's three breaks
-in one fist duel back 4.4 s after he got up from a knockdown (4.4). No duel ended "apart" (none of the bench's duels walks
+in one fist duel back 4.4 s after the host got up from a knockdown (4.4). No duel ended "apart" (none of the bench's duels walks
 apart; the rule is in 4.1 item 1). The twin (`p3-lt2`, the four `w233_duel_*` switches off, 8 duels, at the same wall as `p3-l4`): it fails, as it must, on
 not-hostile-here (46 of 51 swings, 22 the host's and 24 the joiner's: the ledger off) and on the lock (late draws 1 of 4 back, worst
 36 s: the return off). It does **not** fail at ease (8 of 8): without the lock's return no fight is started that the end must
@@ -582,3 +584,69 @@ The fixes are in the closing's build (5.5): the host adds each speaker's mood to
 of the game's own: "neutral" is none), the listener's copy plays the twin's gesture with that tag; a role the file binds to nobody goes
 to the one person whose name it carries (the order only when no name fits); and the role path no longer plays a copy the twin path
 plays (`mp_w233_twin_anim`, already on, is their switch).
+
+## 6. The siege, the joiner's memory and the joiner behind (Phase 5)
+
+### 6.1 The siege of Nebakov (item A) [bench]
+
+Two runs of the siege on `p42` (the code of Phase 4's push), from save424: the host's quest haste stages the battle (WO-232's
+scenario, unchanged), `mp_w232_null_target` on. The order asked for the start five times and the battle to its end twice; the runs
+stopped after two, because both found the same new fault, and the rest moved to the closing's build (section 8).
+
+- **The battle's start: the joiner's game lived through it in both runs** (`p5-s1`, `p5-s2`; the battle begins about 4.5 minutes into
+  the haste). The null-target guard was installed and on in both (`W232-NT installed at CombatModule.dll+0xDE657`).
+- **In both runs the joiner's game closed about ten minutes later, when the gate is broken open**: `CrySystem.dll+0x14dc38`, an
+  access violation on the game's main thread, no frame of the mod on the stack (`p5-s1` 03:58:39.790, up 15.8 minutes; `p5-s2`
+  04:21:13.564, up 16.2 minutes). The host's game lived through both, and its world went on to the battle's end (`p5-s1`:
+  `nebakovObrana_godFingerShorter`, 04:00:32). Both crash reports are kept.
+- **The cause, the same in both runs, read in the joiner's logs.** The joiner's copy of the gate's scene (`nebakovObrana_gateOpen`)
+  was held at its start, as every scene the host's world also plays (WO-194), released by the 3 s bound and played (`p5-s2`
+  04:21:09.342). Its content ran and ended (04:21:13.036, `WO194-END 'nebakovObrana_gateOpen' positioned 0.05 s after its content`).
+  The hold's re-check, 4 s after the release, found the scene still the player's active one and not in progress, which is how a scene
+  reads after its end until the player clears it (the handler's state 5), and **played it a second time** (04:21:13.343, `WO194-HOLD
+  re-check ... still initialized 4000 ms after the release (handler_state=5) -- played: C_CutscenePlayer::PlayCutscene`). The game
+  closed 0.2 s later. `p5-s1` is the same to the step: release 03:58:35.712, end 03:58:39.258, re-check and second play 03:58:39.669,
+  closed 03:58:39.790. The re-check was written for a copy that never started; the gate's scene (about 3 s of content) is the first held
+  scene the bench has seen that ends before the re-check comes, and no other run of WO-230 to WO-233 has a re-check line at all.
+- **The fix (`mp_w233_scene_once`, on):** the re-check plays only a copy that was never seen in progress since its release and whose
+  handler has not gone past its Play (state 2 or below); one it keeps from playing is logged (`WO194-HOLD re-check ... NOT played
+  again`, the counter `once_kept`). Off, the re-check is as before. Unit tests in `wo194_tests`; measured in the closing (section 8).
+- **What the runs measured of the soldiers without a fighting body** (WO-232's open fault). The joiner's game logged `Combat actor
+  init failed` 10,130 times for 46 soldiers (`p5-s1`) and 14,278 times for 47 (`p5-s2`); the host's game none. The mod's own read of
+  each such soldier (`WO215-GHOST-LOOK`, a new read-only op) found the soldier's body, its actor and every link before its combat
+  actor present in all of them (`null_link=whole`, 45 of 45 and 44 of 44): the combat actor is refused by the game's own later
+  checks, not lost through a missing link, so the first reading of WO-232's notes is out. Finding that check was cut by the order's
+  cut order (its last item, "the siege's cause").
+
+### 6.2 The joiner's memory (item B) [bench]: measured, not fixed
+
+- WO-232's figure (the joiner's working set from 6.7 to 19.2 GB) came from its soak on a save this order does not allow (save440).
+  WO-232's own rows show the growth in the soak's first minutes, before its first fight, and the joiner's private bytes going on to
+  26.7 GB while the PC's free memory fell to 0.1 GB: the 19.2 GB working set was the PC's ceiling, not the end of the growth.
+- **From an allowed save (save410) the same soak scene on `p42` did not grow:** the joiner's working set 7.95 to 8.06 GB and private
+  bytes 11.5 to 11.9 GB over 8 minutes of the crowd and three fight pairs (`p5-m1`); with every WO-232 switch off 7.99 to 8.02 GB
+  (`p5-m2`). The host's game: 7.36 to 7.35 GB.
+- With nothing growing there was nothing to split, so the two runs planned to split it (the copies' outfits off; the game without the
+  mod) were not run; the closing's fair soak measures the game without the mod on the same save (section 8).
+- So the growth is not reproduced from an allowed save. Whether it belongs to save440's place or to code changed since 0.67.0 is not
+  known; it stays in the known issues as 0.67.0's measurement.
+
+### 6.3 The joiner 22 s behind (item C) [field] [bench]
+
+- **The field's 22 s is the joiner's queue shut while the joiner's game loads the host's world.** The field joiner's queue lag passed
+  one second 42 times, all in four bursts (20:11, 20:20, 20:22, 20:24); the first two begin at the host's loads (`MP-W206 the host's
+  world epoch is 8 now (load ...)` 20:11:15.759, epoch 9 at 20:20:23), the lag climbs one second a second with nothing consumed, and
+  it ends when the new world's first states arrive (20:11:36.979). The link and the pipe were alive the whole time (pipe round trip
+  94 ms at 20:11:29). It does not move with the memory: in WO-232's soak, with the joiner's memory growing from 7 to 19 GB, its
+  queue lag stayed under 0.1 s.
+- **On the bench**, after a long bring (a fade that moves the host far), the joiner's queue is 10 to 15 s behind while its game streams
+  the new place (Phase 4's report runs); **in the siege** it was 57.6 s (`p5-s1`) and 53.0 s (`p5-s2`) behind at worst, during the
+  battle, while the joiner's game logged the combat-actor refusals above.
+- Not fixed: the time went to the siege's crash. It is in the known issues.
+
+## 7. The road ahead (Phase 6) [code]
+
+The runs were cut (the order's cut order: "P6 beyond the start of Necessary Evil"; the order's save for it, save428, is already past
+that start). `docs/ROAD-AHEAD-0.67.2.md` is written from the quest data and Phase 4's runs: the debrief at Bergov, the wait at Trosky,
+the ride to Semin and Semin's burning, each with who leads it and what the other player sees, and "bench: not yet played" where
+nobody has played it with two players. It corrects 0.67.0's page: the burning of Semin comes at the end of the stay there.

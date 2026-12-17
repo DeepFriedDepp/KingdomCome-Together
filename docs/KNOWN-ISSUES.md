@@ -1,10 +1,10 @@
-# Known issues (0.67.0)
+# Known issues (0.67.2)
 
 Plain words, for players and testers. Each line says what you may see, what to do about it if anything, and whether a switch changes
-it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-232-findings.md`) have the measurements.
+it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-233-findings.md`) have the measurements.
 
 **Which build is this?** The launcher's status line, the in-game mod menu and a bug report's first lines say "Official build
-0.67.0" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
+0.67.2" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
 runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUILDS.md` explains it.
 
 ## People walking and working
@@ -157,26 +157,43 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
 
 ## Duels between the two players
 
-- **After a duel the red fight mark under the compass stays** on both screens (and the fight music can go on): the game
-  still has each of you in combat after the end. The HUD comes back by itself since 0.66.5. Press `.` and say "after the duel"
-  if the mark stays long.
 New in 0.66.0 (`docs/WO-226-findings.md`, section 5). A duel goes to a knockout or a yield; nobody dies.
 
 New in 0.67.0 (`docs/WO-232-findings.md`, section 1): the verdict at once, the clinch that ends by itself, the loser's half of a
 clinch strike, the perfect block's cue and the riposte. Each has its own switch (`mp_w232_status` lists them).
 
-- **Your lock on your partner can drop during a duel, and the mod may not put it back.** If you start the duel with your weapon
-  away and draw it after, the game can end your combat ("no weapon") and the mod does not lock you on again; if something stands
-  between you (a wall corner, a post), the game drops the lock every few seconds. Then your clicks do nothing. Draw your weapon
-  **before** you accept, stand in the open, and press your lock-on key again if your attacks stop. Found in 0.67.0's last checks
-  (2 of 3 town duels on our bench); not fixed in this build. Press `.` and say "duel lock" if it happens.
-- **The two of you do not push each other around.** Each player stands where his own game has him, so in a clinch your partner
+New in 0.67.2 (`docs/WO-233-findings.md`, section 4): the lock that comes back, the end that sets both of you at ease, the duel
+nobody fights that ends by itself. `mp_w233_status` lists the switches (`mp_w233_duel_lock`, `mp_w233_duel_ease`,
+`mp_w233_duel_quiet`, `mp_w233_duel_ledger`). On our bench, in the three runs that passed (60 duels, half with swords and half
+with fists, each player challenging half): the same loser on both screens 60 of 60, both of you out of the fight 3 seconds and a
+minute after each end 60 of 60.
+
+- **Your lock on your partner comes back by itself while you hold a weapon** (`mp_w233_duel_lock`): when the game drops it (you
+  drew after accepting, "no weapon or no enemy", something between you, a hit), the mod starts your combat again and locks your
+  partner. On our bench, in the sword duels of those three runs, 30 of 30 late draws were locked at once and 182 of 182 of the
+  game's own drops again within 0.15 s. With nothing in hand nothing is forced: draw, and it locks. Press `.` and say "duel lock"
+  if you have to turn to your partner yourself.
+- **In a fist duel the lock is the game's own.** After a knockdown it can take about four seconds to come back (4.4 s once on our
+  bench, after the knocked-down player got up). Press your lock-on key, or wait.
+- **At the end both of you are out of the fight** (`mp_w233_duel_ease`): your partner's figure stands at ease and you can
+  challenge, talk, trade and fight others again. If the red fight mark under the compass stays long after a duel, press `.` and
+  say "after the duel".
+- **A duel nobody fights ends by itself** after 30 seconds without a blow from either of you, with a warning 10 seconds before
+  (`mp_w233_duel_quiet`). It ends "apart" only when you stay more than 30 m apart for 5 seconds: a jump or a fast travel is not
+  apart. Our bench did not stage either; the mod's own tests cover them.
+- **A blow that lands on a passer-by during a duel is an assault**, the game's own rule: a villager or a guard takes up the fight
+  and the duel ends ("The duel is off: a real fight began."). In two of our bench's runs in the village, people walking into the
+  fight ended four duels of 40. Duel away from people.
+- **A blow that lands on your partner just after a duel's end** counts as a blow on a person: on our bench villagers then fought
+  the joiner's figure on the host's screen. Put your weapons away when a duel ends.
+- **The two of you do not push each other around.** Each player stands where that player's own game has them, so in a clinch your partner
   can look a step or two away. Since 0.67.0 the losing half of a clinch strike is played on the loser's figure on the winner's
   screen (`mp_w232_duel_half`).
 - **A clinch neither of you acts in breaks after 4 seconds** (`mp_w232_duel_clinch_idle`; on our bench 4.1–4.8 s, 15 of 15).
 - **Fists at arm's length are still one clinch after another.** The game grabs by itself at that distance: about five seconds after
   a clinch ends, the host's game starts the next one (it did so with the fix switched off too). Step back to throw a punch.
-  Not compared yet with the game's own fist fight against an NPC.
+  Compared in 0.67.2 with the game's own fist fight against an NPC: 20.2 swings a minute there, 17.7 in our bench's fist duels; the
+  grab at arm's length was not changed (`docs/WO-233-findings.md`, 4.4).
 - **You see whether your blow counted almost at once** (`mp_w232_duel_fast`): on our bench a seventh of a second in the middle,
   and at worst 0.7 s when the link stalled. A blow the defender's game charged to stamina only is judged too; a blow your game saw
   land is not thrown away for a little distance (`mp_w232_duel_reach`); a sword is not judged as a fist (`mp_w232_duel_weapon`).
@@ -195,7 +212,7 @@ clinch strike, the perfect block's cue and the riposte. Each has its own switch 
   state did not come back in the twenty duels after. If no blow lands for many seconds: step apart, or yield and challenge
   again — and tell us.
 - **A grab can show on the joiner's screen alone for a while.** When the joiner grabs again right after a strike out of a
-  clinch, his game starts the new clinch at once and the host's game can be late with it: once on our bench by 17 seconds
+  clinch, the joiner's game starts the new clinch at once and the host's game can be late with it: once on our bench by 17 seconds
   (of 38 clinches; the others were on both screens within a second or two). The fight goes on meanwhile.
 - **After a duel in a town, put your weapons away.** While the duel runs the people around do not mind the drawn weapons;
   when it is over a guard who sees one says so, as the game does.
@@ -289,6 +306,18 @@ clinch strike, the perfect block's cue and the riposte. Each has its own switch 
 
 ## Conversations
 
+New in 0.67.2 (`docs/WO-233-findings.md`, section 3): **a story conversation is played by the host's world, whoever starts it, and
+the one who started it leads it** (`mp_w233_story_host`). The options are drawn on the leader's screen with the game's own timer
+and the leader's answer is final; the other player follows (the host may mark another answer, and the host's screen shows the
+leader's pick). After 30 seconds without the leader's answer the host may answer.
+
+- **On the retail build a chosen line's own speech experience and reputation change go to the host's Henry**, also when the joiner
+  chose the line: the route that gives them to the leader is armed on the Modding Tools build only (the log says `W233-LINE NOT
+  armed`). Money, items, experience and reputation the conversation's script gives, and its codex entries, reach the leader on both
+  builds (`mp_w233_story_reward`).
+- **Copies placed just before the first line:** when the host's world re-places a speaker's copy on the listener's game right
+  before the first line, the speaker can stand off for a moment (once in seven bench runs of the report: Bergov 28 m off at the
+  first line and in his place 1.8 s later).
 - **A story conversation that a ride or a scene sets off waits for the other player** since 0.66.9 (`mp_w231_story_talk`, on):
   the one whose game starts it leads it, and it starts once the partner stands beside him — on our bench about four seconds
   after the leader's ride ended, up to 25 seconds when the partner was still riding. If the partner is out of his own ride, fade or
@@ -299,8 +328,8 @@ clinch strike, the perfect block's cue and the riposte. Each has its own switch 
   afterwards: on our bench the listener then heard the rest from the fourth line on.
 - **Checked with the ride back to Trosky** (both of you leading) and the wedding's chain. The ride to Nebakov works the same way,
   but no save of ours stood at that moment to try it.
-- **A codex entry** a conversation unlocks goes to the one who talked only. A fix was written for 0.67.0 but could not be shown on
-  our bench, so it is not in the build.
+- **A codex entry** an ordinary conversation unlocks goes to the one who talked only (a story conversation's go to both since
+  0.67.2, above). A fix for the ordinary ones was written for 0.67.0 but could not be shown on our bench, so it is not in the build.
 - **A step the host has already taken** is no longer taken again from the joiner's conversation (`mp_w231_step_once`, on). Since
   0.67.0 this is shown on our bench with the healer's own case (3 of 3: the host's world refused the joiner's second healing, the
   quest did not go back, and the host was not brought into a talk he had already had). If the quest seems to go back after the
@@ -343,7 +372,8 @@ clinch strike, the perfect block's cue and the riposte. Each has its own switch 
 
 ## The story from the report to Bergov to the siege of Nebakov
 
-New in 0.67.0; `docs/ROAD-AHEAD-0.67.0.md` goes through it quest by quest with what to do.
+New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Bergov to the burning of Semin, with what to do
+(it corrects the 0.67.0 page: the burning comes at the end of the stay at Semin).
 
 - **The joiner's game can close at the start of the battle at Nebakov.** Some of the battle's soldiers get no fighting body
   from the joiner's game (none on the host's), and a fighter's copy that takes one of them as its opponent closed the game. 0.67.0
@@ -356,8 +386,8 @@ New in 0.67.0; `docs/ROAD-AHEAD-0.67.0.md` goes through it quest by quest with w
 - **Ptacek can be hidden on the joiner's screen** from the escort's start to the end of the raid (4 of 7 bench runs). The host's
   Ptacek is there. Follow the host.
 - **The card "preparing for the tour"** shows on the screen of the one who talked to Ptacek only.
-- **The burning of Semin's cutscene** did not load on the joiner's game once (1 of 7: the run where the guard held the host); his
-  game waited 30 seconds and went on.
+- **The burning of Semin's cutscene** did not load on the joiner's game once (1 of 7 in 0.67.0's runs: the run where the guard held
+  the host); the joiner's game waited 30 seconds and went on.
 - **The infirmary brawl after Klara's talk at Nebakov is the host's.** If the joiner starts Klara's talk, the brawl runs on the
   host's game against the host's own character and the joiner's quest is put back until it ends. **The host starts that talk.**
 - **The optional fist fights in Nebakov's evening** (Bejk, Kecal) are the host's to fight.
