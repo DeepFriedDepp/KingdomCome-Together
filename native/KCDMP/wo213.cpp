@@ -78,9 +78,9 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
         g_bands = nb;
         const uint32_t was = g_bits.exchange(bits);
         if (was != bits || bandsChanged || !g_configured.exchange(true))
-            logf("WO213-CFG bits=0x%X (was 0x%X; twin off 0x%X): npc_bands=%d playout_adaptive=%d posture_hold_late=%d posture_no_pos=%d figure_playout=%d figure_band=%d "
+            logf("WO213-CFG bits=0x%X (was 0x%X; twin off 0x%X): npc_bands=%d playout_adaptive=%d posture_hold_late=%d posture_no_pos=%d figure_playout=%d figure_band=%d scan_nearest=%d figure_room=%d "
                  "| bands fight %.0f m %u ms, near %.0f m %u ms, mid %.0f m %u ms, beyond %u ms",
-                 bits, was, twin_off(), on(kBitNpcBands), on(kBitPlayoutAdaptive), on(kBitPostureHoldLate), on(kBitPostureNoPos), on(kBitFigurePlayout), on(kBitFigureBand),
+                 bits, was, twin_off(), on(kBitNpcBands), on(kBitPlayoutAdaptive), on(kBitPostureHoldLate), on(kBitPostureNoPos), on(kBitFigurePlayout), on(kBitFigureBand), on(kBitScanNearest), on(kBitFigureRoom),
                  g_bands.fightM, g_bands.fightMs, g_bands.nearM, g_bands.nearMs, g_bands.midM, g_bands.midMs, g_bands.farMs);
         const uint32_t eff = bits & ~twin_off();
         std::memcpy(out, &eff, 4);

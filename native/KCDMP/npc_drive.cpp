@@ -1159,7 +1159,10 @@ uint8_t bind_main(const BindRequest& req) {
     }
     if (noPhys) c_bindNoPhys.fetch_add(1, std::memory_order_relaxed);
     if (parent) c_bindParented.fetch_add(1, std::memory_order_relaxed);
-    if (g_bound.find(key) == g_bound.end() && g_bound.size() >= kMaxBound) return refuse(kTableFull, "");
+    // figure_room (WO-213 word, default on): a player's figure is never refused for a table full of NPC copies -- in a crowded city the
+    // copies held all the rows and the partner's figure stayed on the Lua writer (never bound in 45 s, 2 of 2); there are only a few figures
+    if (wo213rules::table_refuses(g_bound.size(), kMaxBound, g_bound.find(key) != g_bound.end(), req.name, wo213::on(wo213rules::kBitFigureRoom)))
+        return refuse(kTableFull, "");
 
     const double now = now_s();
     // WO-214 B (one_bind): a bind asked again for a body bound to that same entity changes nothing -- the field re-bound bound bodies
