@@ -214,6 +214,22 @@ public class Wo144LightsAndClaimTests
     }
 
     [Fact]
+    public void The_body_eid_comes_with_the_avatar_key_only_while_the_switch_is_on()
+    {
+        // mp_avatar_soul_body on: the mod's line carries the engine's entity id as it prints it (16 hex digits)
+        Assert.True(Wo144Rules.TryBodyEid("0 b659fc773649cb90 0000000000540193".Split(' '), out uint eid));
+        Assert.Equal(0x540193u, eid);
+        Assert.True(Wo144Rules.TryBodyEid("1 b659fc773649cb90 27ff10".Split(' '), out eid));
+        Assert.Equal(0x27FF10u, eid);
+        // off (or an older mod): two fields -- the soul-list path
+        Assert.False(Wo144Rules.TryBodyEid("0 b659fc773649cb90".Split(' '), out _));
+        // never a made-up id
+        Assert.False(Wo144Rules.TryBodyEid("0 b659fc773649cb90 0".Split(' '), out _));
+        Assert.False(Wo144Rules.TryBodyEid("0 b659fc773649cb90 zz".Split(' '), out _));
+        Assert.False(Wo144Rules.TryBodyEid("0 b659fc773649cb90 1000000000".Split(' '), out _));
+    }
+
+    [Fact]
     public void The_outfit_is_read_back_between_packets_every_ten_seconds()
     {
         Assert.Equal(10_000, Wo144Rules.OutfitCheckMs);

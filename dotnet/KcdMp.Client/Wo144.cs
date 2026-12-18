@@ -84,6 +84,19 @@ public static class Wo144Rules
     /// the entity GUID's four 16-bit parts, little-endian). Observed: the live kcd2mp_0's key
     /// 026314f3-d093-856b-b659-fc773649cb90 for the entity parts 0x59B6 0x77FC 0x4936 0x90CB.
     /// </summary>
+    /// <summary>
+    /// The body's entity id the mod adds to "w144_avatar id key16 [eid]" while mp_avatar_soul_body is on (hex, as the engine
+    /// prints it). False: no third field (the switch off, or an older mod) -- the soul is then found in the soul list.
+    /// </summary>
+    public static bool TryBodyEid(string[] fields, out uint eid)
+    {
+        eid = 0;
+        if (fields is null || fields.Length < 3) return false;
+        string s = fields[2].Trim();
+        if (s.Length > 8) s = s.TrimStart('0');
+        return s.Length is > 0 and <= 8 && uint.TryParse(s, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out eid) && eid != 0;
+    }
+
     public static List<Guid> SoulsWithEntityKey(IEnumerable<Guid> keys, string entityKey16)
     {
         string want = (entityKey16 ?? "").Trim().ToLowerInvariant();
