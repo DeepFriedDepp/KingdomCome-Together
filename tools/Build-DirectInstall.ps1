@@ -59,10 +59,15 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 
+$versionFile = Join-Path $root "VERSION"
+if (-not (Test-Path $versionFile)) { throw "VERSION file not found at $versionFile" }
+$versionInFile = (Get-Content $versionFile -TotalCount 1).Trim()
 if (-not $Version) {
-    $versionFile = Join-Path $root "VERSION"
-    if (-not (Test-Path $versionFile)) { throw "VERSION file not found at $versionFile" }
-    $Version = (Get-Content $versionFile -TotalCount 1).Trim()
+    $Version = $versionInFile
+} elseif ($Version -ne $versionInFile) {
+    # WO-233: as in Build-Installer.ps1 -- the assemblies take their version from the VERSION file, so a different -Version
+    # would name the package one number and its files another.
+    throw "-Version $Version but the VERSION file says ${versionInFile}: set VERSION to the maintainer's number first."
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
     throw "VERSION must be numeric dotted (it matches the Setup.exe built beside it), got: '$Version'"

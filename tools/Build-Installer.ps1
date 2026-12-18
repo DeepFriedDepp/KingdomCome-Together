@@ -62,10 +62,15 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 
+$versionFile = Join-Path $root "VERSION"
+if (-not (Test-Path $versionFile)) { throw "VERSION file not found at $versionFile" }
+$versionInFile = (Get-Content $versionFile -TotalCount 1).Trim()
 if (-not $Version) {
-    $versionFile = Join-Path $root "VERSION"
-    if (-not (Test-Path $versionFile)) { throw "VERSION file not found at $versionFile" }
-    $Version = (Get-Content $versionFile -TotalCount 1).Trim()
+    $Version = $versionInFile
+} elseif ($Version -ne $versionInFile) {
+    # WO-233: -Version 0.67.2 over a VERSION file still at 0.67.0 named the installer and the official stamp 0.67.2 while every
+    # assembly (the launcher's status line, the agent, the bug report) read 0.67.0 from the file. The file is the one source.
+    throw "-Version $Version but the VERSION file says ${versionInFile}: every assembly takes its version from that file, so the build would say two numbers. Set VERSION to the maintainer's number first."
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
     throw "VERSION must be numeric dotted (Inno stamps it into a Win32 version resource), got: '$Version'"
@@ -372,6 +377,18 @@ if ($LASTEXITCODE -ne 0) { throw "the relay fault-mode gate FAILED -- a shipped 
 # "Official build <version>". Without it nothing is written and the build reads "Unofficial build": a fork's build and a
 # development build are exactly that. After every binary is final (the code signing above changes them), before the install
 # manifest below (which lists the two files). Offline: no network call.
+# WO-233: the version every built assembly carries must be the installer's; a stale build folder or a version given only on the
+# command line shows up here, before anything is stamped or compiled.
+Write-Host "Payload version check ..."
+$versioned = @('KCDMP_launcher.dll', 'KcdMpClient.dll', 'KcdMpServer.dll', 'KcdMp.Protocol.dll', 'KcdMp.Farkle.dll')
+foreach ($name in $versioned) {
+    $file = Join-Path $payload $name
+    if (-not (Test-Path $file)) { throw "payload version check: $name is missing from $payload" }
+    $carried = ((Get-Item $file).VersionInfo.ProductVersion -split '\+')[0]
+    if ($carried -ne $Version) { throw "payload version check: $name says $carried, the installer is $Version. Not shipping." }
+}
+Write-Host ("payload version check: {0} assemblies say {1} -- PASS" -f $versioned.Count, $Version)
+
 Write-Host "Official-build stamp (WO-224 C) ..."
 $officialTool = Join-Path $root "dotnet\KcdMp.Official.Tool\KcdMp.Official.Tool.csproj"
 & dotnet run --project $officialTool -c Release -- sign $payload $Version $buildId
