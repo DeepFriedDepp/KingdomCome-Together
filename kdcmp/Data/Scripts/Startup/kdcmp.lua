@@ -21074,6 +21074,8 @@ do
                 st.alive = st.alive + 1
                 result(src, op, name, "refused", "alive")
                 w148_log("avatar " .. key .. " grab " .. name .. " -> refused (alive here: nothing alive is moved)")
+                -- WO-236: his world has him down: the knock-out is not kept back any longer (WO-231), and the next Held picks him up
+                if what ~= "living" and W231 and KCD2MP_W236On and KCD2MP_W236On("carry_again") then W231.koCut = W231.koCut or {}; W231.koCut[name] = os.clock() end
                 return
             end
             local cur = W.av[key]
@@ -38917,6 +38919,8 @@ do
             end
         end)
         local waited = now - first.at
+        local cut = W231.koCut and W231.koCut[name]
+        if cut and now - cut < 30 then waited = 15 end   -- WO-236: the partner is lifting him already
         if ok and near and waited < 15 then
             if not first.held then
                 first.held = true
@@ -39121,7 +39125,7 @@ do
         if k and (v == "on" or v == "off") then KCD2MP_EmitEvent("w236_cfg", k .. "=" .. v) else KCD2MP_EmitEvent("w236_status", "") end
         return true
     end
-    System.AddCCommand("mp_w236", "KCD2MP_W236Set([==[%line]==])", "WO-236: mp_w236 <pipe_heal|own_crime|scene_end|place|speaker|riders> on|off; alone: the numbers, in the agent's log")
+    System.AddCCommand("mp_w236", "KCD2MP_W236Set([==[%line]==])", "WO-236: mp_w236 <pipe_heal|own_crime|scene_end|place|speaker|riders|loot_back|carry_again|own_saves> on|off; alone: the numbers, in the agent's log")
 
     -- The agent: the DLL has forgotten its bodies (a new pipe, or it moves nobody). Every copy and every player's figure is asked for
     -- again on its next tick, a few a tick (the retry time is spread over two seconds).
@@ -40503,6 +40507,8 @@ do
     L.ASK_S = 5.0          -- a take not answered this long is cancelled (nothing changes on either side)
     L.SESSION_S = 600.0    -- a live session is over after 10 minutes, or when the player is 6 m from the body with no screen open
     L.ESCROW = "kcd2mp_w217_escrow"
+    L.BACK_MS = 30000      -- WO-236: a granted item nobody answered for goes back into the body
+    L.returned = L.returned or {}
 
     function KCD2MP_W217LootLive() return KCD2MP_W217On("loot_live") and KCD2MP.w134 ~= nil and KCD2MP.w134.bodies end
 
@@ -40662,6 +40668,10 @@ do
         end
         L.hostEsc[peer .. ":" .. tok] = { w = have.w, body = name, hostId = hostId, cls = have.cls, amt = have.amt, peer = peer, at = os.clock() }
         L.stats.grants = L.stats.grants + 1
+        -- WO-236: a joiner whose link drops never answers, and the item stayed in the hidden chest for good. After 30 s it is back in the body.
+        if KCD2MP_W236On and KCD2MP_W236On("loot_back") then
+            Script.SetTimer(L.BACK_MS, function() if L.hostEsc[peer .. ":" .. tok] then KCD2MP_W217HostAck(peer, tok, "no-answer") end end)
+        end
         ledger("host", "grant", name, hostId, have.cls, have.amt, tok, string.format("stolen=%d owner=%s", stolen, owner))
         ledger("host", "removed", name, hostId, have.cls, have.amt, tok, "into=escrow")
         KCD2MP_EmitEvent("w217_tres", string.format("%s %s grant %s %s %s %d", peer, tok, name, hostId, owner, stolen))
@@ -40674,9 +40684,22 @@ do
     function KCD2MP_W217HostAck(peer, tok, what)
         local k = tostring(peer) .. ":" .. tostring(tok)
         local t = L.hostEsc[k]
-        if not t then return false end
-        L.hostEsc[k] = nil
         local esc = L.escrow()
+        if not t then
+            -- WO-236: he took it after all, later than 30 s: the one put back leaves the body again (never two of it)
+            local b = L.returned[k]
+            L.returned[k] = nil
+            if not (b and what == "applied") then return false end
+            local e = nil
+            pcall(function() e = System.GetEntityByName(b.body) end)
+            local out = e and L.ids(e)[b.hostId] ~= nil and L.move(e, b.w, esc)
+            if out then pcall(function() esc.inventory:DeleteItem(b.w, -1) end) end
+            ledger("host", "acked-late", b.body, b.hostId, b.cls, b.amt, tok, out and "body=out" or "body=no longer there")
+            L.hostSend(b.body, false)
+            return true
+        end
+        L.hostEsc[k] = nil
+        if what == "no-answer" then L.returned[k] = t end
         if what == "applied" then
             pcall(function() esc.inventory:DeleteItem(t.w, -1) end)
             L.stats.acks = L.stats.acks + 1

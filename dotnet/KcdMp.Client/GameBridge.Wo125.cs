@@ -792,6 +792,14 @@ public partial class GameBridge
         }
         if (Wo184TakeLateFile(path)) return true;   // WO-184: a snapshot whose wait ended still pairs (0.50.9 moved it out as a "leak")
         if (!_joinedWorld) return false;
+        // WO-236: only a save of the host's world is moved. A save whose own world number says another world, or cannot be read, is the player's.
+        uint? fileSeed = null;
+        try { fileSeed = WhsSave.ReadSeedFromFile(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { }
+        if (W236On("own_saves") && !Wo236Rules.IsSaveOfWorld(fileSeed, _joinedTag is { } jt ? _henry.BaseTagOf(jt) : null))
+        {
+            Console.WriteLine($"MP-SAVELOCK {SaveDisplay(path)} was written while joined, but its world is {(fileSeed is uint fs ? WhsSave.SeedTag(fs) : "not readable")}, not the host's: this player's own save, left where it is");
+            return true;
+        }
         var led = _henry.LedgerAdd(new HenryStore.LedgerEntry
         {
             Playline = id?.Playline ?? -1, SinceUtc = DateTime.UtcNow, File = Path.GetFileName(path), Md5 = md5, WorldTag = _joinedTag ?? "", Kind = "leak", State = "written",

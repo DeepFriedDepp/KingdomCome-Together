@@ -18,7 +18,7 @@ public static class Wo236Rules
     /// speaker: a speaker of a talk this player listens to is not let go or left behind by the rules made for fights and activities.
     /// riders: an NPC rider's seat is asked of the game each second and he is put up again.
     /// </summary>
-    public static readonly string[] Names = ["pipe_heal", "own_crime", "scene_end", "place", "speaker", "riders"];
+    public static readonly string[] Names = ["pipe_heal", "own_crime", "scene_end", "place", "speaker", "riders", "loot_back", "carry_again", "own_saves"];
 
     /// <summary>The bench's twin: KCDMP_TEST_W236_OFF=name,name (or all) wins over the console.</summary>
     public static bool TwinOff(string name)
@@ -65,6 +65,21 @@ public static class Wo236Rules
     public const long HostFinishAfterMs = 20_000;
 
     public static long FinishAfterMs(bool host) => host ? HostFinishAfterMs : Wo228Rules.FinishAfterMs;
+
+    // ---------------------------------------------------------------- saves, carried bodies
+
+    /// <summary>Is a save written while joined one of the host's world? Only its own world number says so.</summary>
+    public static bool IsSaveOfWorld(uint? fileSeed, string? worldTag) => fileSeed is uint s && worldTag is not null && WhsSave.SeedTag(s) == worldTag;
+
+    /// <summary>The mod's answer to a partner's pick-up ("&lt;src&gt; grab &lt;body&gt; ok|refused|nottaken &lt;why&gt;"): shown here, or refused for
+    /// a reason the host's stream can cure. null = nothing to do ("off", a pick-up the game did not take: its set-down lands the body).</summary>
+    public static (string Body, bool Shown)? CarryAnswer(string? arg)
+    {
+        string[] f = (arg ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (f.Length < 4 || f[1] != "grab") return null;
+        if (f[3] == "ok") return (f[2], true);
+        return f[3] == "refused" && f.Length > 4 && f[4] is "alive" or "far" or "no-body" or "no-avatar" ? (f[2], false) : null;
+    }
 
     // ---------------------------------------------------------------- one owner of the joiner's place
 

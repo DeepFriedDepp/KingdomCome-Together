@@ -111,6 +111,32 @@ public class Wo236Tests
     }
 
     [Fact]
+    public void Only_a_save_of_the_hosts_world_is_moved_out()
+    {
+        string host = WhsSave.SeedTag(1234);
+        Assert.True(Wo236Rules.IsSaveOfWorld(1234, host));
+        Assert.False(Wo236Rules.IsSaveOfWorld(99, host));     // the player's own playthrough
+        Assert.False(Wo236Rules.IsSaveOfWorld(null, host));   // not readable: never touched
+        Assert.False(Wo236Rules.IsSaveOfWorld(1234, null));
+    }
+
+    [Theory]
+    [InlineData("1 grab man_3 refused alive", false)]
+    [InlineData("1 grab man_3 refused far", false)]
+    [InlineData("1 grab man_3 ok -", true)]
+    [InlineData("1 grab man_3 refused off", null)]
+    [InlineData("1 grab man_3 nottaken -", null)]
+    [InlineData("1 put man_3 ok -", null)]
+    [InlineData("alive", null)]
+    [InlineData(null, null)]
+    public void A_refused_pick_up_gives_the_body_back_to_the_stream(string? answer, bool? shown)
+    {
+        var a = Wo236Rules.CarryAnswer(answer);
+        Assert.Equal(shown, a?.Shown);
+        if (a is { } x) Assert.Equal("man_3", x.Body);
+    }
+
+    [Fact]
     public void A_speakers_hold_says_so_in_its_top_bit()
     {
         Assert.Equal(2000, Wo236Rules.HoldWord(2000, false));

@@ -386,7 +386,16 @@ public partial class GameBridge
     // ---------------------------------------------------------------- the mod's answers, and quest reactions
 
     /// <summary>The mod's w148_result: "&lt;src&gt; &lt;op&gt; &lt;name&gt; &lt;ok|refused|nottaken&gt; &lt;why&gt;" -- logged.</summary>
-    private void Wo148OnResult(string? arg) => Console.WriteLine($"MP-CARRY shown here: {arg}");
+    private void Wo148OnResult(string? arg)
+    {
+        Console.WriteLine($"MP-CARRY shown here: {arg}");
+        // WO-236: a pick-up this game refused gives the body back to the host's stream (it was held back "while carried", so the copy stood
+        // without one and was hidden after 3 s, and the knock-out never reached it). The carrier's next Held (2 s) asks again.
+        if (!W236On("carry_again") || Wo236Rules.CarryAnswer(arg) is not { } a) return;
+        lock (_w148Lock) if (_w148Ledger.Of(a.Body) is not { } e || e.Carrier == _myGhostId) return;
+        if (a.Shown) W148Hold(a.Body, true);
+        else if (_w148Held.TryRemove(a.Body, out _)) Console.WriteLine($"MP-CARRY {a.Body}: not picked up here -- the host's stream has it again until it is");
+    }
 
     private readonly ConcurrentDictionary<string, (byte Carrier, long AtMs)> _w148RecentEnds = new(StringComparer.Ordinal);
     private void Wo148NoteCarryEnd(byte carrier, string body) => _w148RecentEnds[body] = (carrier, Environment.TickCount64);

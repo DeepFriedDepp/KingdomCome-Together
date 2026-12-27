@@ -279,6 +279,28 @@ KCD2MP_W217HostTakeReq(1, "79", "bandit_2", key(hap), APPLE, 2)
 check("H5 a stolen item's grant carries its owner and mark", (events("w217_tres")[1] or "") == "1 79 grant bandit_2 " .. key(hap) .. " ttac_blacksmith 1", events("w217_tres")[1])
 KCD2MP_W217HostAck(1, "79", "cancel")
 check("H6 a cancel puts the granted item back into the body", hb.inventory:HasItem(hap) and #ledger("cancelled") == 1)
+-- WO-236: the joiner's link drops after the grant: nobody answers, and 30 s later the item is in the body again
+local function timers(secs) NOW = NOW + secs; local due = TIMERS; TIMERS = {}; for _, t in ipairs(due) do if NOW - t.at >= t.ms / 1000 - 1e-6 then t.f() else TIMERS[#TIMERS + 1] = t end end end
+KCD2MP_W217HostTakeReq(1, "80", "bandit_2", key(hap), APPLE, 2)
+timers(29)
+check("H8 29 s without an answer: still kept for him", not hb.inventory:HasItem(hap))
+timers(1.5)
+check("H8 30 s: back in the body", hb.inventory:HasItem(hap))
+KCD2MP_W217HostAck(1, "80", "applied")
+check("H9 he had taken it after all: out of the body again, never two of it", not hb.inventory:HasItem(hap) and ITEMS[hap] == nil and #ledger("acked-late") == 1)
+check("H9 ...once", KCD2MP_W217HostAck(1, "80", "applied") == false)
+hb.inventory:CreateItem(APPLE, 1, 2); hap = hb.inventory.list[#hb.inventory.list]
+KCD2MP_W217HostTakeReq(1, "81", "bandit_2", key(hap), APPLE, 2)
+KCD2MP_W217HostAck(1, "81", "applied")
+timers(31)
+check("H10 one he answered for never comes back", not hb.inventory:HasItem(hap))
+KCD2MP_W236Cfg("loot_back=off")
+hb.inventory:CreateItem(APPLE, 1, 2); hap = hb.inventory.list[#hb.inventory.list]
+KCD2MP_W217HostTakeReq(1, "82", "bandit_2", key(hap), APPLE, 2)
+timers(31)
+check("H11 the twin: it stays in the hidden chest", not hb.inventory:HasItem(hap) and esc().inventory:HasItem(hap))
+KCD2MP_W217HostAck(1, "82", "cancel")
+KCD2MP_W236Cfg("loot_back=on")
 -- the host's own take, logged through the same ledger
 player.inventory:AddItem(hap)
 LOG = {}
