@@ -10873,7 +10873,7 @@ function KCD2MP_NpcPuppetTick(arg, gen)
             -- an animation: 2,404 "Animation-queue overflow" lines in one bench joiner, the field joiner's 3,027 on the horses. A STOP
             -- (a moving gait to the idle) is taken only once the idle has been asked for 0.6 s without a break; a start or a change of
             -- pace is taken at once (a copy that moves never slides in its idle); the combat idle is never held.
-            if KCD2MP_W229On and KCD2MP_W229On("w229_gait_settle") and p.animTag ~= nil and tag ~= p.animTag and tag == "idle"
+            if p.animTag ~= nil and tag ~= p.animTag and tag == "idle"
                and p.animTag ~= "combatidle" then
                 if p.w229Want ~= tag then p.w229Want, p.w229WantAt = tag, now end
                 if (now - (p.w229WantAt or now)) < 0.6 then
@@ -25793,7 +25793,7 @@ function KCD2MP_W170Scene(n)
     n = tonumber(n) or 0
     if n ~= w.sceneRunning then
         mp_log(string.format("WO170-SCENE running=%d (was %d) held=%d", n, w.sceneRunning, (function() local c = 0; for _ in pairs(w.held) do c = c + 1 end; return c end)()))
-        if n == 0 and (tonumber(w.sceneRunning) or 0) > 0 and KCD2MP_W229HudSoon then pcall(KCD2MP_W229HudSoon, "scene", "w229_hud_back") end   -- WO-229
+        if n == 0 and (tonumber(w.sceneRunning) or 0) > 0 and KCD2MP_W229HudSoon then pcall(KCD2MP_W229HudSoon, "scene") end   -- WO-229
         if n == 0 and (tonumber(w.sceneRunning) or 0) > 0 and KCD2MP_W231HudBack then pcall(KCD2MP_W231HudBack, "scene-closed") end   -- WO-231
     end
     w.sceneRunning = n
@@ -34067,13 +34067,12 @@ end
         -- began can be the pause menu's blur (the field: the menu open at that moment; "back" put active=1 and the blur stayed), and
         -- a menu still open now puts back on its close what it saw when it opened -- the starter's. So: off, and once more when this
         -- player's menu closes (KCD2MP_W229MenuClosed).
-        local fix = KCD2MP_W229On and KCD2MP_W229On("w229_menu_dof")
-        local act = (w[1] or 0) > 0.5 and 1 or 0
-        if fix then act = 0; W3C.dofOffAfterMenu = os.clock() end
+        local act = 0
+        W3C.dofOffAfterMenu = os.clock()
         pcall(System.SetPostProcessFxParam, W3C_DOF[1], act)
         for i = 2, 5 do if w[i] then pcall(System.SetPostProcessFxParam, W3C_DOF[i], w[i]) end end
-        mp_log(string.format("W228-DOF back: this player's own depth of field again (active=%d, read %d at the listen's start%s); the starter's was set %d time(s) while he listened",
-            act, (w[1] or 0) > 0.5 and 1 or 0, fix and "; w229_menu_dof: off" or "", L.dofSets or 0))
+        mp_log(string.format("W228-DOF back: this player's own depth of field again (active=%d, read %d at the listen's start); the starter's was set %d time(s) while he listened",
+            act, (w[1] or 0) > 0.5 and 1 or 0, L.dofSets or 0))
     end
 
     -- WO-228 Phase 4 (mp_w228_cam_hide): the bystanders. The game's dialogue takes the people who stand around a conversation out
@@ -39274,83 +39273,18 @@ do
 end
 
 -- ===== WO-229: the stuck joiner, the failed rescue and the text overlay (docs/WO-229-findings.md) =====
--- Every switch ships on. The agent tells this file the states (KCD2MP_W229Cfg, with the bench's twins applied); a console switch here
--- goes to the agent, which tells this file back. mp_w229_status lists them and the agent's numbers (MP-W229-STATS).
--- Log tags: W229-CFG, W229-TOGGLE, W229-STATUS, W229-SPACE; the agent's W229-PLACE / W229-LOOK lines.
+-- Its switches were retired in WO-236 (every one had been on since 0.66.5). mp_w229_status gives the numbers.
+-- Log tags: W229-STATUS, W229-SPACE; the agent's W229-PLACE / W229-LOOK lines.
 do
     W229 = W229 or {}
-    W229.on = W229.on or {}
-    W229.HELP = {
-        w229_place_free = "placing: the mod puts you only where your body fits (walls, carts, crates, people are looked for, not only the ground), and looks again a second later",
-        w229_henry_story = "the rejoin: your Henry that the host's story has changed (its items kept by the story) is no failed join",
-        w229_join_keep = "the rejoin: a join that fails after its load keeps the session -- asked again once, then you choose",
-        w229_menu_dof = "conversations: (listener) after a listen your own picture is sharp again, also when the pause menu was open during it",
-        w229_load_gap = "the rejoin: once you go back to your own save, nothing of the host's world is put into it (from that load on)",
-        w229_no_debug_draw = "screen: the game's own combat debug text (its Shift+I keys under -devmode) is turned off again in a session (mp_allow_fly keeps it)",
-        w229_duel_hud = "duels: when a duel between the players ends, its notices, its fight mark, its music and the HUD go back to what they were",
-        w229_menu_badge = "figures: your partner's name badge says \"in menu\" only when he is in a menu, not in a dance, a minigame or a scene",
-        w229_hud_back = "screen: after a scene your game's own HUD is looked at, and shown again if the scene left it hidden",
-        w229_dance_stand = "people: (joiner) the one your partner dances with at a feast leaves her seat first, so her half of the dance plays",
-        w229_gait_settle = "people: (joiner) a person of the host's world changes walk, run or rest only once the change holds (no clip flicker, no animation queue overflow)",
-    }
-    W229.OFF_BY_DEFAULT = {}
-    W229.APPLY = {}
-    function KCD2MP_W229On(name)
-        local v = W229.on[tostring(name)]
-        if v == nil then return not W229.OFF_BY_DEFAULT[tostring(name)] end
-        return v
-    end
-    local function apply(k, v)
-        W229.on[k] = v
-        local f = W229.APPLY[k]
-        if f then pcall(f, v) end
-    end
-    function KCD2MP_W229Cfg(list)
-        local n = 0
-        for kv in string.gmatch(tostring(list or ""), "[^,]+") do
-            local k, v = string.match(kv, "^%s*([%w_]+)=(%a+)%s*$")
-            if k and W229.HELP[k] then
-                local b = (v == "on")
-                if W229.on[k] ~= b then apply(k, b) end
-                n = n + 1
-            end
-        end
-        if n > 0 and not W229.told then
-            W229.told = true
-            local parts = {}
-            for k in pairs(W229.HELP) do parts[#parts + 1] = k .. "=" .. (KCD2MP_W229On(k) and "on" or "off") end
-            table.sort(parts)
-            mp_log("W229-CFG " .. table.concat(parts, " "))
-        end
-        return true
-    end
-    function KCD2MP_W229Set(name, arg)
-        local k = tostring(name)
-        if not W229.HELP[k] then mp_log("W229-TOGGLE unknown switch '" .. k .. "'"); return false end
-        local v = KCD2MP_Wo122ParseBool(arg)
-        if v == "bad" then mp_log("mp_" .. k .. ": expected on|off, got '" .. tostring(arg) .. "'"); return false end
-        if v == nil then mp_log("W229-TOGGLE mp_" .. k .. " is " .. (KCD2MP_W229On(k) and "on" or "off")); return true end
-        apply(k, v)
-        mp_log("W229-TOGGLE mp_" .. k .. " " .. (v and "on" or "off") .. " -- sent to the agent")
-        KCD2MP_EmitEvent("w229_cfg", k .. "=" .. (v and "on" or "off"))
-        return true
-    end
     function KCD2MP_W229Status()
-        local parts = {}
-        for k in pairs(W229.HELP) do parts[#parts + 1] = "mp_" .. k .. "=" .. (KCD2MP_W229On(k) and "on" or "off") end
-        table.sort(parts)
         local s = W229.space or {}
-        mp_log("W229-STATUS " .. table.concat(parts, " ") .. string.format(" | space_tests=%d inside=%d faults=%d gait_held=%d hud_checks=%d hud_back=%d duel_cleans=%d duel_left=%d debug_cleared=%d", s.tests or 0, s.inside or 0, s.faults or 0, W229.gaitHeld or 0, W229.hudChecks or 0, W229.hudBack or 0, W229.duelCleans or 0, W229.duelLeft or 0, W229.dbgCleared or 0) ..
+        mp_log(string.format("W229-STATUS space_tests=%d inside=%d faults=%d gait_held=%d hud_checks=%d hud_back=%d duel_cleans=%d duel_left=%d debug_cleared=%d", s.tests or 0, s.inside or 0, s.faults or 0, W229.gaitHeld or 0, W229.hudChecks or 0, W229.hudBack or 0, W229.duelCleans or 0, W229.duelLeft or 0, W229.dbgCleared or 0) ..
             " (the agent's numbers follow in its log: MP-W229-STATS)")
         KCD2MP_EmitEvent("w229_status", "")
         return true
     end
-    System.AddCCommand("mp_w229_status", "KCD2MP_W229Status()", "WO-229: every WO-229 switch and the agent's numbers")
-    for k in pairs(W229.HELP) do
-        local fname = "KCD2MP_W229Set_" .. k
-        _G[fname] = function(arg) return KCD2MP_W229Set(k, arg) end
-        System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-229 " .. W229.HELP[k] .. " (default " .. (W229.OFF_BY_DEFAULT[k] and "off" or "on") .. "): mp_" .. k .. " on|off")
-    end
+    System.AddCCommand("mp_w229_status", "KCD2MP_W229Status()", "WO-229: the numbers of the placing, the HUD and the overlay checks")
 
     -- ---- Phase 1 (mp_w229_place_free): does a player's body fit at a spot ----
     -- The field (0.66.3, 19:55): the joiner was nudged 1 m off a scene's tag point onto ground the navmesh called walkable; 69 s later
@@ -39468,7 +39402,6 @@ do
     end
     -- a look a second from now (a listen's end: control comes back); inside something solid -> the agent places him again
     function KCD2MP_W229LookSoon(why)
-        if not KCD2MP_W229On("w229_place_free") then return false end
         Script.SetTimer(1000, function()
             local h = KCD2MP_W229HereText()
             if string.sub(h, 1, 6) == "inside" then
@@ -39487,7 +39420,7 @@ do
     function KCD2MP_W229MenuClosed(why, again)
         local C = KCD2MP.W203 and KCD2MP.W203.cam
         local at = C and C.dofOffAfterMenu
-        if not at or not KCD2MP_W229On("w229_menu_dof") then return false end
+        if not at then return false end
         if C.listening then return false end   -- a listen runs: the starter's values come again within 0.2 s
         if os.clock() - at > 120 then C.dofOffAfterMenu = nil; return false end
         local dlg = false
@@ -39541,7 +39474,7 @@ do
         { "wh_cs_AutomationAction_DebugDraw", "0" },
     }
     function KCD2MP_W229DebugDrawCheck(inSession, allowed, now)
-        if not (inSession and not allowed and KCD2MP_W229On("w229_no_debug_draw")) then return false end
+        if not (inSession and not allowed) then return false end
         now = now or os.clock()
         if (now - (W229.dbgAt or -10)) < 0.5 then return false end
         W229.dbgAt = now
@@ -39569,8 +39502,7 @@ do
         end
         return cleared > 0
     end
-    function KCD2MP_W229HudSoon(why, switch)
-        if not KCD2MP_W229On(switch or "w229_hud_back") then return false end
+    function KCD2MP_W229HudSoon(why)
         W229.hudSeq = (W229.hudSeq or 0) + 1
         local seq = W229.hudSeq
         Script.SetTimer(2000, function() if W229.hudSeq == seq then pcall(KCD2MP_W229HudCheck, why) end end)
@@ -39578,7 +39510,6 @@ do
     end
     -- the duel's end: the player's own combat state read (the field: "pursuit" and the fight mark stayed on screen), then the HUD
     function KCD2MP_W229DuelOver(reason)
-        if not KCD2MP_W229On("w229_duel_hud") then return false end
         local m, d = "?", "?"
         pcall(function() m = tostring(player.soul:IsInCombatMode()) end)
         pcall(function() d = tostring(player.soul:IsInCombatDanger()) end)
@@ -39602,12 +39533,11 @@ do
                 end)
             end)
         end
-        KCD2MP_W229HudSoon("duel", "w229_duel_hud")
+        KCD2MP_W229HudSoon("duel")
         return true
     end
 
     function KCD2MP_W229Unstuck()
-        if not KCD2MP_W229On("w229_place_free") then return false end
         local h = KCD2MP_W229HereText()
         mp_log("W229-SPACE mp_unstuck: " .. h)
         if string.sub(h, 1, 6) == "inside" then KCD2MP_EmitEvent("w229_inside", "mp_unstuck"); return true end

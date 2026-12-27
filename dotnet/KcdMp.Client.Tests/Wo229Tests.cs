@@ -9,17 +9,6 @@ namespace KcdMp.Client.Tests;
 public class Wo229Tests
 {
     [Fact]
-    public void EverySwitchShipsOnAndTheTwinTurnsItOff()
-    {
-        foreach (var n in W229Switch.Names) Assert.True(W229Switch.Default(n));
-        Assert.Contains("w229_place_free", W229Switch.Names);
-        Assert.True(W229Switch.TwinOff("w229_place_free,w229_duel_hud", "w229_place_free"));
-        Assert.True(W229Switch.TwinOff("all", "w229_join_keep"));
-        Assert.False(W229Switch.TwinOff("w229_duel_hud", "w229_place_free"));
-        Assert.False(W229Switch.TwinOff(null, "w229_place_free"));
-    }
-
-    [Fact]
     public void ThePlacementTriesThreeRingsOfEightStartingEast()
     {
         var c = Wo229Rules.Candidates(100f, 200f, 1.0f);
@@ -144,7 +133,7 @@ public class Wo229BadgeTests
     }
 }
 
-// WO-229 Phase 4: the dancer out of her seat (mp_w229_dance_stand); every switch named in the script's help
+// WO-229 Phase 4: the dancer out of her seat 
 public class Wo229Phase4Tests
 {
     [Fact]
@@ -157,24 +146,5 @@ public class Wo229Phase4Tests
         Assert.False(Wo229Rules.DanceShot(""));
         Assert.False(Wo229Rules.DanceShot(null));
         Assert.True(Wo229Rules.DanceStandMs is > 0 and < 2000);
-    }
-
-    [Fact]
-    public void Every_switch_is_in_the_scripts_help_and_ships_on()
-    {
-        var d = new DirectoryInfo(AppContext.BaseDirectory);
-        while (d is not null && !File.Exists(Path.Combine(d.FullName, "VERSION"))) d = d.Parent;
-        Assert.NotNull(d);
-        string lua = File.ReadAllText(Path.Combine(d!.FullName, "kdcmp", "Data", "Scripts", "Startup", "kdcmp.lua"));
-        int at = lua.IndexOf("W229.HELP = {", StringComparison.Ordinal);
-        Assert.True(at > 0);
-        string help = lua[at..lua.IndexOf("W229.OFF_BY_DEFAULT", at, StringComparison.Ordinal)];
-        foreach (var n in W229Switch.Names)
-        {
-            Assert.Contains("        " + n + " = \"", help);
-            Assert.True(W229Switch.Default(n), n);
-        }
-        foreach (var n in new[] { "w229_gait_settle", "w229_dance_stand", "w229_hud_back", "w229_no_debug_draw", "w229_duel_hud" })
-            Assert.Contains(n, W229Switch.Names);
     }
 }

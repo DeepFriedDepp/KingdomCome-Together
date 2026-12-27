@@ -17,15 +17,15 @@ public partial class GameBridge
     private long _w229HomeLoads;
 
     /// <summary>This joiner is not in the host's world: its own-world mode, or (w229_load_gap) a leave's own load and after.</summary>
-    private bool W140Away => _w140Separate || (_w229HomeLoad && W229On("w229_load_gap"));
+    private bool W140Away => _w140Separate || _w229HomeLoad;
 
     private void Wo229HomeLoad(bool on, string why)
     {
         if (_w229HomeLoad == on) return;
         _w229HomeLoad = on;
-        if (on) { Interlocked.Increment(ref _w229HomeLoads); if (W229On("w229_load_gap")) { _npcLua.Clear(); _ = Wo229ForgetHostRowsAsync(why); } }   // nothing already waiting either
+        if (on) { Interlocked.Increment(ref _w229HomeLoads); _npcLua.Clear(); _ = Wo229ForgetHostRowsAsync(why); }   // nothing already waiting either
         Console.WriteLine(on
-            ? $"W229-HOME this game loads its own save ({why}) -- from now nothing of the host's world is applied here{(W229On("w229_load_gap") ? "" : " [w229_load_gap OFF: the host's world is still applied until the own-world mode starts]")}"
+            ? $"W229-HOME this game loads its own save ({why}) -- from now nothing of the host's world is applied here"
             : $"W229-HOME back with the host ({why}) -- the host's world is applied here again");
     }
 
@@ -36,7 +36,7 @@ public partial class GameBridge
     /// the next 2.2 s -- the DLL bound and posed the host's people while the engine began to tear that world down.</summary>
     private bool Wo229ReapplyCut()
     {
-        if (!(_w229HomeLoad && W229On("w229_load_gap")) && !_w140Separate) return false;
+        if (!_w229HomeLoad && !_w140Separate) return false;
         Interlocked.Increment(ref _w229ReapplyCuts);
         return true;
     }
@@ -70,7 +70,7 @@ public partial class GameBridge
     /// <summary>True = the failed join was kept (asked again, or the player is asked); false = leave as before.</summary>
     private async Task<bool> Wo229KeepSessionAsync(string why, string message)
     {
-        if (!W229On("w229_join_keep") || !_joinedWorld) return false;
+        if (!_joinedWorld) return false;
         _w229KeepWhy = why; _w229KeepMsg = message;
         Wo229HomeLoad(true, "the join failed after its load: held out of the host's world");
         if (_w229KeepTries++ < Wo229Rules.KeepRetries)
@@ -141,7 +141,7 @@ public partial class GameBridge
     /// <summary>The host: a joiner's join failed after its load -- said on the host's screen too.</summary>
     private async Task Wo229HostToldAbortAsync(string partner, byte reason)
     {
-        if (!W229On("w229_join_keep") || reason == Protocol.JoinAbortJoinerCancel) return;
+        if (reason == Protocol.JoinAbortJoinerCancel) return;
         string text = Wo229Rules.HostAbortText(partner, Protocol.JoinAbortName(reason));
         Console.WriteLine($"W229-KEEP host: told -- {text}");
         try { await ExecLuaAsync($"if KCD2MP_ShowNativeToast then KCD2MP_ShowNativeToast(\"{EscapeLua(text)}\") end"); } catch { }
@@ -153,7 +153,7 @@ public partial class GameBridge
     // host's state carries more than menus -- "the clock stands" (a duel, a scene), a dialogue, a cutscene, a load. It now shows for
     // the ESC menu and the Apse screens (inventory, map, journal) only; the other reasons stay what they were for everything else.
 
-    private bool Wo229BadgeMenu(byte state) => W229On("w229_menu_badge") ? Wo229Rules.BadgeIsMenu(state) : state != 0;
+    private bool Wo229BadgeMenu(byte state) => Wo229Rules.BadgeIsMenu(state);
 
     private string Wo229MoreStats() => $" home_loads={Interlocked.Read(ref _w229HomeLoads)} home_now={On(_w229HomeLoad)} reapply_cuts={Interlocked.Read(ref _w229ReapplyCuts)} forgets={Interlocked.Read(ref _w229Forgets)} keep_retries={Interlocked.Read(ref _w229KeepRetries)} keep_prompts={Interlocked.Read(ref _w229KeepPrompts)} dance_stands={Interlocked.Read(ref _w229DanceStands)} debug_cleared={Interlocked.Read(ref _w229DebugCleared)}";
 
@@ -164,7 +164,7 @@ public partial class GameBridge
     /// then the dance is asked. The DLL keeps a copy's seat through a one-shot -- right for a meal or a tool, wrong for a dance.</summary>
     private async Task Wo229DanceStandAsync(string name, string fragment)
     {
-        if (!W229On("w229_dance_stand") || !Wo229Rules.DanceShot(fragment)) return;
+        if (!Wo229Rules.DanceShot(fragment)) return;
         bool? left = null;
         try { left = await _combat.Wo141LeaveAsync(name); } catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or ObjectDisposedException) { }
         Interlocked.Increment(ref _w229DanceStands);

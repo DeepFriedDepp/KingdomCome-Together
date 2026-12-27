@@ -19,23 +19,14 @@ namespace KcdMp.Client;
 // Log tags: W229-PLACE, W229-LOOK, W229-CFG, W229-STATS.
 public partial class GameBridge
 {
-    private readonly ConcurrentDictionary<string, bool> _w229On = new(StringComparer.Ordinal);
-    // the bench twin wins over a console "on"
-    private bool W229On(string name) => (_w229On.TryGetValue(name, out bool v) ? v : W229Switch.Default(name)) && !W229Switch.TwinOff(name);
     private long _w229Places, _w229PlacedFree, _w229SpotsRefused, _w229SnapRefused, _w229HostSpot, _w229OldWay, _w229Looks, _w229LookInside, _w229LookReplaced, _w229Unstuck, _w229LookNoAnswer;
 
-    private Task Wo229TellModAsync() =>
-        ExecLuaAsync($"if KCD2MP_W229Cfg then KCD2MP_W229Cfg(\"{string.Join(',', W229Switch.Names.Select(n => n + "=" + (W229On(n) ? "on" : "off")))}\") end");
-
-    private void Wo229OnConnect(CancellationToken ct) => _ = Wo229TellModAsync();
-
     private string Wo229StatsLine() =>
-        $"MP-W229-STATS {string.Join(' ', W229Switch.Names.Select(n => $"{n}={(W229On(n) ? "on" : "off")}"))} | places={Interlocked.Read(ref _w229Places)} placed_free={Interlocked.Read(ref _w229PlacedFree)} spots_refused={Interlocked.Read(ref _w229SpotsRefused)} snapped_refused={Interlocked.Read(ref _w229SnapRefused)} host_spot={Interlocked.Read(ref _w229HostSpot)} old_way={Interlocked.Read(ref _w229OldWay)} looks={Interlocked.Read(ref _w229Looks)} look_inside={Interlocked.Read(ref _w229LookInside)} look_replaced={Interlocked.Read(ref _w229LookReplaced)} look_no_answer={Interlocked.Read(ref _w229LookNoAnswer)} unstuck_freed={Interlocked.Read(ref _w229Unstuck)}{Wo229MoreStats()}";
+        $"MP-W229-STATS places={Interlocked.Read(ref _w229Places)} placed_free={Interlocked.Read(ref _w229PlacedFree)} spots_refused={Interlocked.Read(ref _w229SpotsRefused)} snapped_refused={Interlocked.Read(ref _w229SnapRefused)} host_spot={Interlocked.Read(ref _w229HostSpot)} old_way={Interlocked.Read(ref _w229OldWay)} looks={Interlocked.Read(ref _w229Looks)} look_inside={Interlocked.Read(ref _w229LookInside)} look_replaced={Interlocked.Read(ref _w229LookReplaced)} look_no_answer={Interlocked.Read(ref _w229LookNoAnswer)} unstuck_freed={Interlocked.Read(ref _w229Unstuck)}{Wo229MoreStats()}";
 
-    /// <summary>The 4 Hz session tick: the switches to the script every 60 s, the stats every 30 s.</summary>
+    /// <summary>The 4 Hz session tick: the stats every 30 s.</summary>
     private void Wo229Tick(long n)
     {
-        if (n % 240 == 119) _ = Wo229TellModAsync();
         if (n % 120 == 99 && (W137Host || W137Joiner)) Console.WriteLine(Wo229StatsLine());
     }
 
@@ -43,15 +34,6 @@ public partial class GameBridge
     {
         switch (name)
         {
-            case "w229_cfg":
-            {
-                int eq = (arg ?? "").IndexOf('=');
-                if (eq <= 0 || arg![(eq + 1)..] is not ("on" or "off") || !W229Switch.Names.Contains(arg[..eq])) { Console.WriteLine($"MP-W229 cfg refused: '{arg}'"); return; }
-                _w229On[arg[..eq]] = arg[(eq + 1)..] == "on";
-                Console.WriteLine($"MP-W229 cfg {arg}");
-                _ = Wo229TellModAsync();
-                return;
-            }
             case "w229_status":
                 Console.WriteLine(Wo229StatsLine());
                 return;
@@ -69,7 +51,7 @@ public partial class GameBridge
     }
 
     /// <summary>Phase 1: a placement beside (hx, hy, hz) at about <paramref name="dist"/> m where the player's body fits. dist &lt;= 0 (an
-    /// exact spot: the leash's fallback onto a spot the host stood on) and the switch off take the old way unchanged.</summary>
+    /// exact spot: the leash's fallback onto a spot the host stood on) takes the old way unchanged.</summary>
     private async Task<CombatPipe.JoinPlaceReport?> W229PlaceAsync(float hx, float hy, float hz, float dist, string why, bool lookAgain = true,
         Func<string?>? stale = null)
     {
@@ -81,7 +63,7 @@ public partial class GameBridge
             Console.WriteLine($"W229-PLACE {why}: not placed -- {no}");
             return true;
         }
-        if (!W229On("w229_place_free") || !(dist > 0)) return Gone() ? null : await _combat.JoinPlaceAsync(hx, hy, hz, dist);
+        if (!(dist > 0)) return Gone() ? null : await _combat.JoinPlaceAsync(hx, hy, hz, dist);
         Interlocked.Increment(ref _w229Places);
         var cands = Wo229Rules.Candidates(hx, hy, dist);
         string ans = await AskModAsync("KCD2MP_W229Pick", 3000, "\"" + Wo229Rules.CandidateArg(hz, cands) + "\"");
@@ -143,7 +125,6 @@ public partial class GameBridge
     /// is looked at again; inside something solid, the player is placed once more, around where he stands.</summary>
     private async Task Wo229LookAgainAsync(string why)
     {
-        if (!W229On("w229_place_free")) return;
         await Task.Delay(Wo229Rules.LookAgainMs);
         if (W179NotInWorld) return;
         await Wo229FreeHereAsync(why + ", 1 s later", true);
@@ -151,7 +132,6 @@ public partial class GameBridge
 
     private async Task Wo229FreeHereAsync(string why, bool look)
     {
-        if (!W229On("w229_place_free")) return;
         if (look) Interlocked.Increment(ref _w229Looks);
         // a look comes in the busy second after a placement or a layer: the joiner's queue can be seconds behind (the bench: 10 of 19
         // looks at 2 s had no answer, all in a scene's or a layer's load) -- the look waits longer than an answer a player waits for
@@ -182,6 +162,6 @@ public partial class GameBridge
     /// <summary>A layer of the host's world switched on in this game (WO-189): the space looked at a second later.</summary>
     private void Wo229OnHostLayer(string profile)
     {
-        if (W137Joiner && W229On("w229_place_free")) _ = Wo229LookAgainAsync($"the host's layer '{profile}'");
+        if (W137Joiner) _ = Wo229LookAgainAsync($"the host's layer '{profile}'");
     }
 }

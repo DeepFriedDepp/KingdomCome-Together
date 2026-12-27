@@ -836,7 +836,7 @@ public partial class GameBridge
                 if (after.Count == 1 && Wo183Rules.IsPublicSpot(after[0]))
                 {
                     // WO-229: and the body fits there (the engine's own physics); a spot inside something solid is passed over
-                    if (W229On("w229_place_free") && Wo229Rules.TryParseHere(await AskModAsync("KCD2MP_W229Here", 2000), out bool inside, out _, out _, out _, out string what) && inside)
+                    if (Wo229Rules.TryParseHere(await AskModAsync("KCD2MP_W229Here", 2000), out bool inside, out _, out _, out _, out string what) && inside)
                     {
                         Interlocked.Increment(ref _w229SnapRefused);
                         Console.WriteLine(FormattableString.Invariant($"W229-PLACE the landing at ({pr.After[0]:F1}, {pr.After[1]:F1}, {pr.After[2]:F1}) is inside {what} -- next spot"));

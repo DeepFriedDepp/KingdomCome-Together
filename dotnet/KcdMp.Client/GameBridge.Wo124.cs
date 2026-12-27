@@ -368,7 +368,7 @@ public partial class GameBridge
             if (!_rejoinPending || DateTime.UtcNow < _autoNextUtc) return;
             // WO-229 (mp_w229_join_keep): while the player is asked (F11 try again / F12 his own save) nothing asks for the host's world
             // by itself -- the bench's abort run: this rejoin went out 0.1 s after the prompt, and its late end asked him a second time
-            if (_w229KeepAsked && W229On("w229_join_keep")) return;
+            if (_w229KeepAsked) return;
             if (W202("rejoin_recover"))
             {
                 // WO-202 III.3: a rejoin that failed is tried again by itself (3 times, the gaps growing); after that the player is
@@ -745,7 +745,7 @@ public partial class GameBridge
         // tutorial-era file that keeps no item list) are a warning, not an abort -- a tutorial join
         // was sent home ~1 s after its load over an item count the file could not state.
         string henry = Wo229TestLoss(await AskModAsync("KCD2MP_Wo124Henry", 8000));   // WO-229: the bench's staged loss (test env only)
-        var (hv, hWhy) = JudgeHenry(j.Henry!, henry, W229On("w229_henry_story"));   // WO-229 Phase 2: the story's outfit known
+        var (hv, hWhy) = JudgeHenry(j.Henry!, henry, true);   // WO-229 Phase 2: the story's outfit known
         Console.WriteLine($"MP-JOIN joiner: join 0x{j.JoinId:x8} step 3 Henry check: {hv switch { HenryVerdict.Match => "MATCH", HenryVerdict.Warning => "WARNING (joined anyway)", _ => "MISMATCH" }} -- {hWhy}");
         if (hv == HenryVerdict.Mismatch)
         {

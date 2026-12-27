@@ -1857,7 +1857,6 @@ public partial class GameBridge(ClientConfig config)
         Wo225OnConnect(cts.Token);           // WO-225: the switches
         Wo226OnConnect(cts.Token);           // WO-226: the switches
         Wo228OnConnect(cts.Token);           // WO-228: the switches
-        Wo229OnConnect(cts.Token);           // WO-229: the switches
         Wo230OnConnect(cts.Token);           // WO-230: the switches
         Wo231OnConnect(cts.Token);           // WO-231: the switches
         Wo232OnConnect(cts.Token);           // WO-232: the switches
