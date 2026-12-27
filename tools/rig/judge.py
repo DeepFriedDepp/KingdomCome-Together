@@ -28,7 +28,7 @@ import bisect, gzip, json, math, os, re, sys, time
 
 MIN_OVERLAP_S = 60
 ENEMY_NAMES = re.compile(r'bandit|poacher|robber|ambush|enemy|cuman', re.I)
-BAD_LINES = re.compile(r'dropping the connection|lost the connection to KCDMP\.dll|is NOT moved|not moved beside|NOT placed|'
+BAD_LINES = re.compile(r'dropping the connection|lost the connection to KCDMP\.dll|is NOT moved|not moved beside|W231-TALK not moved|NOT placed|'
                        r'REFUSED|NOT finished:')
 # (regex, reason): only lines shown harmless by the code that prints them
 HARMLESS = [

@@ -333,7 +333,7 @@ if ($LASTEXITCODE -ne 0) { throw "no-screenshot gate FAILED: a shipped file take
 Write-Host "No-input-capture gate (WO-203) ..."
 $nicOut = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "Check-NoInputCapture.ps1") -SelfTest -Scripts $payload   # -Scripts walks a folder for binaries too
 $nicExit = $LASTEXITCODE
-$nicOut | Where-Object { $_ -match '^(HIT|EXEMPT|SELFTEST|checked:|RESULT:)|^\s+- ' } | ForEach-Object { Write-Host $_ }
+$nicOut | Where-Object { $_ -match '^(HIT|EXEMPT|MISSING|SELFTEST|checked:|RESULT:)|^\s+- ' } | ForEach-Object { Write-Host $_ }
 if ($nicExit -ne 0) { throw "no-input-capture gate FAILED: a shipped file can read what a person types or clicks (or the gate's self-test failed). Not shipping." }
 
 # WO-206 B: the relay's fault mode is a test bench tool; nothing shipped may turn it on (config, payload, launcher).
