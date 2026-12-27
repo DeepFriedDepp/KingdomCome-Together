@@ -1,7 +1,16 @@
 # Project state — supersedes the original engineering brief
 
-Current as of 2026-09-10 (WO-76 doc pass), branch `main`, pushed to
-`DeepFriedDepp/kcd2-multiplayer_Reworked`.
+**How to read this file.** The sections below were written up to 2026-09-10 (WO-76) and are kept as they were: what they say about the
+engine and about the brief's mistakes still holds, their numbers do not. What is true now (2026-12-27, WO-236), and where it is kept:
+
+- The protocol version is the constant `Version` in `dotnet/KcdMp.Protocol/Protocol.cs` (10 today), never a number
+  copied from here. The repository is `DeepFriedDepp/KingdomCome-Together`, branch `main`.
+- What each later work order did: `docs/WO-<n>-findings.md`. What is known not to work: `docs/KNOWN-ISSUES.md`. What changed for a
+  player: `docs/RELEASE-NOTES-<version>.md`.
+- Gone from the mod in WO-236: the shared crime mode (each player answers for his own crimes), the walking routes the game makes
+  itself (WO-215/216 A; they were never on), WO-229's eleven switches (what they guarded stays on), the command that logged key actions.
+- The duel of `AGENTS.md` rule 4 is the setting "Local fights". The code has it off since 0.66.0; the rule says on. That
+  is the maintainer's to settle.
 
 **Read this before the original brief.** The brief remains the best statement of
 *intent*, but several of its factual sections are now wrong — it predates the
