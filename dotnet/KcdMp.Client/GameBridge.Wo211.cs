@@ -8,7 +8,7 @@ namespace KcdMp.Client;
 
 // WO-211 (docs/WO-211-findings.md): the bridge's half of the 0.63.9 beta patch -- the switches (Lua w211_cfg, mp_w211_status), the DLL's
 // switch word (op 143), A's link hold (a dropped link holds the joiner in the host's world while the agent reconnects; the host keeps the
-// partner's figure), C.3's over-full queue guard, D's notice for a stop over the partner's crime. The pure rules are Wo211Rules (Wo211.cs).
+// partner's figure), C.3's over-full queue guard. The pure rules are Wo211Rules (Wo211.cs).
 public partial class GameBridge
 {
     private readonly ConcurrentDictionary<string, bool> _w211On = new(StringComparer.Ordinal);
@@ -52,7 +52,7 @@ public partial class GameBridge
         + $" figures_back={Interlocked.Read(ref _w211FiguresBack)} figures_removed={Interlocked.Read(ref _w211FiguresRemoved)}"
         + $" snapshots_after_drop={Interlocked.Read(ref _w211SnapAfterDrop)} overflow_lines={Interlocked.Read(ref _w211OverflowLines)} overflow_asks={Interlocked.Read(ref _w211OverflowAsks)}"
         + $" overflow_reseated={Interlocked.Read(ref _w211OverflowReseated)} seat_releases_kept={Interlocked.Read(ref _w211SeatKept)} reseats_held={Interlocked.Read(ref _w211ReseatsHeld)}"
-        + $" seat_loops={Interlocked.Read(ref _w211SeatLoops)} joint_stops_told={Interlocked.Read(ref _w211JointTold)} fly_refused={Interlocked.Read(ref _w211FlyRefused)}";
+        + $" seat_loops={Interlocked.Read(ref _w211SeatLoops)} fly_refused={Interlocked.Read(ref _w211FlyRefused)}";
 
     private void Wo211OnEvent(string name, string? arg)
     {
@@ -354,24 +354,5 @@ public partial class GameBridge
         });
     }
 
-    // ---------------------------------------------------------------- D: a stop for the partner's crime
-
-    private readonly ConcurrentDictionary<string, bool> _w211OwnCrimes = new(StringComparer.Ordinal);
-    private long _w211JointTold, _w211FlyRefused;
-
-    private void Wo211NoteOwnCrime(string kind) => _w211OwnCrimes[kind] = true;
-    private void Wo211CrimesCleared() => _w211OwnCrimes.Clear();
-
-    /// <summary>D (the joiner, a stop from the host): crimes he never reported himself are his partner's (the joint crime mode) -- told
-    /// plainly, so a fine is never taken for something else (the field: "i hit [the host] and got a 60 fine", the host's lockpicking).</summary>
-    private void Wo211OnStop(IEnumerable<string> kinds)
-    {
-        var mine = new HashSet<string>(_w211OwnCrimes.Keys, StringComparer.Ordinal);
-        var partner = Wo211Rules.PartnerKinds(kinds, mine);
-        if (partner.Count == 0) return;
-        long k = Interlocked.Increment(ref _w211JointTold);
-        string text = Wo211Rules.JointStopText(partner);
-        Console.WriteLine($"WO211-CRIME joint stop: {string.Join(",", partner)} {(W211("joint_crime_told") ? "told" : "not told (mp_joint_crime_told off)")}: \"{text}\" [n={k}]");
-        if (W211("joint_crime_told")) _ = ExecLuaAsync($"KCD2MP_ShowNativeToast(\"{EscapeLua(text)}\")");
-    }
+    private long _w211FlyRefused;
 }

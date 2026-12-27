@@ -135,8 +135,8 @@ local function row(id)
     local it, i = item(id)
     return M.rowText(it, i == M.menu.sel)
 end
-local function session(role, partner, ft, crime, leash)
-    KCD2MP_W154MenuSession(role, partner, ft, crime, leash, "connected", "0.45.0", false, false)
+local function session(role, partner, ft, leash)
+    KCD2MP_W154MenuSession(role, partner, ft, leash, "connected", "0.45.0", false, false)
 end
 local function reset()
     if M.menu.open then M.close("test reset") end
@@ -157,7 +157,7 @@ do
     local b = lastLog("WO154-BUILD") or ""
     check("a: WO154-BUILD logged once", logCount("WO154-BUILD") == 1, logCount("WO154-BUILD"))
     -- WO-167 FT1: the session's fast travel is ON by default now (0.45.0 shipped it off)
-    for _, kv in ipairs({ "menu=on", "menu_key=insert", "name_badges=on", "ping_line=on", "clean_screen=off", "fast_travel=on", "items=27" }) do
+    for _, kv in ipairs({ "menu=on", "menu_key=insert", "name_badges=on", "ping_line=on", "clean_screen=off", "fast_travel=on", "items=26" }) do
         check("a: the build line says " .. kv, b:find(kv, 1, true) ~= nil, b)
     end
     check("a: w154_menu_cfg fast_travel=on told to the agent at load", evts("w154_menu_cfg")[1] == "fast_travel=on", evts("w154_menu_cfg")[1])
@@ -310,12 +310,12 @@ do
     key("kcd2mp_menu_toggle"); frame()
     local n, sel = #M.ITEMS, 0
     for i = 1, n do if M.selectable(i) then sel = sel + 1 end end
-    check("d: 27 items, 25 that can be chosen (version and connection are information; WO-164 added the partner pin, WO-171 the marker style, WO-174 the weapons repair, WO-178 the quicksave setting, its key and Save now, WO-211 the link hold's Leave, WO-226 the duels between players, the challenge, the yield and the local fights)", n == 27 and sel == 25, n .. "/" .. sel)
+    check("d: 26 items, 24 that can be chosen (version and connection are information; WO-164 added the partner pin, WO-171 the marker style, WO-174 the weapons repair, WO-178 the quicksave setting, its key and Save now, WO-211 the link hold's Leave, WO-226 the duels between players, the challenge, the yield and the local fights)", n == 26 and sel == 24, n .. "/" .. sel)
     local mark = #LOG
     NOW = NOW + 0.1
     key("kcd2mp_menu_up")
-    check("d: PgUp on the first wraps to the last that can be chosen (not an information row)", M.menu.sel == 25 and M.ITEMS[25].id == "report"
-        and logCount("MP-MENU select 25 report", mark) == 1, M.menu.sel)
+    check("d: PgUp on the first wraps to the last that can be chosen (not an information row)", M.menu.sel == 24 and M.ITEMS[24].id == "report"
+        and logCount("MP-MENU select 24 report", mark) == 1, M.menu.sel)
     NOW = NOW + 0.1
     key("kcd2mp_menu_down")
     check("d: PgDn on the last wraps to the first", M.menu.sel == 1, M.menu.sel)
@@ -325,7 +325,7 @@ do
     DRAWS = {}; frame()
     check("d: the marker follows the choice, with its explanation", drawn("> Clean screen: Off") ~= nil and drawn("  Partner's name badge: On") ~= nil
         and drawn("Hides everything the mod draws") ~= nil)
-    check("d: mp_menu select 26 (the version) is refused", KCD2MP_W154Menu("select 26") == false and M.menu.sel == 3)
+    check("d: mp_menu select 25 (the version) is refused", KCD2MP_W154Menu("select 25") == false and M.menu.sel == 3)
     check("d: mp_menu select fast_travel", KCD2MP_W154Menu("select fast_travel") == true and M.ITEMS[M.menu.sel].id == "fast_travel")
     check("d: mp_menu select 2", KCD2MP_W154Menu("select 2") == true and M.menu.sel == 2)
     check("d: no Lua errors", #ERRS == 0, ERRS[1])
@@ -349,7 +349,7 @@ do
     check("e: 'Something's wrong here' is mark_odd exactly", CCMDS.mark_odd ~= nil and CCMDS.mark_odd.body == "KCD2MP_Mark('odd', [==[%line]==])" and item("report").arg == "odd")
     -- each switch: End once flips it through that function, End again flips it back
     for _, it in ipairs(M.ITEMS) do
-        if it.kind == "onoff" or it.kind == "crime" then
+        if it.kind == "onoff" then
             local real = _G[it.fn]
             local calls = {}
             _G[it.fn] = function(a) calls[#calls + 1] = a; return real(a) end
@@ -360,7 +360,7 @@ do
             frames(6)
             key("kcd2mp_menu_change")
             local after = it.get()
-            local want = (it.kind == "crime") and (before and "individual" or "joint") or (before and "off" or "on")
+            local want = before and "off" or "on"
             check("e: " .. it.id .. ": End called " .. it.fn .. "(\"" .. want .. "\") once", #calls == 1 and calls[1] == want, table.concat(calls, ","))
             check("e: ..." .. it.id .. " flipped", after == (not before), tostring(before) .. "->" .. tostring(after))
             check("e: ...MP-MENU " .. it.id .. "=" .. M.word(it, after) .. " (by menu)", logCount("MP-MENU " .. it.id .. "=" .. M.word(it, after) .. " (by menu)", mark) == 1, lastLog("MP-MENU"))
@@ -371,7 +371,7 @@ do
             -- the same argument through the console command's function gives the same state
             real(want)
             check("e: ...the console command's own call does the same", it.get() == after)
-            real((it.kind == "crime") and (before and "joint" or "individual") or (before and "on" or "off"))
+            real(before and "on" or "off")
             _G[it.fn] = real
         end
     end
@@ -427,11 +427,10 @@ end
 do
     reset()
     KCD2MP_FriendlyFireSession(false, "host")
-    session("joiner", true, false, "individual", true)
+    session("joiner", true, false, true)
     NOW = NOW + 1
     key("kcd2mp_menu_toggle"); frame()
     check("f: friendly fire shows the host's value, locked", row("friendly_fire") == "  Friendly fire: Off  [set by the host]", row("friendly_fire"))
-    check("f: crime shows the host's (individual), locked", row("crime_mode") == "  Crime: Individual  [set by the host]", row("crime_mode"))
     check("f: fast travel shows the host's, locked", row("fast_travel") == "  Fast travel: Off  [set by the host]", row("fast_travel"))
     check("f: the leash shows the host's, locked", row("leash") == "  Keep players together: On  [set by the host]", row("leash"))
     check("f: this player's own items are not locked", row("name_badges") == "> Partner's name badge: On" and row("sleep_vote") == "  Sleep and wait together: On", row("name_badges"))
@@ -444,15 +443,15 @@ do
     DRAWS = {}; frame()
     check("f: ...the menu says why", drawn("Set by the host: only the host can change this.") ~= nil)
     _G.KCD2MP_Wo121SetFriendlyFire = realFF
-    session("joiner", true, nil, nil, nil)
-    check("f: a host value not heard yet shows as waiting", row("crime_mode") == "  Crime: Waiting for the host  [set by the host]", row("crime_mode"))
+    session("joiner", true, nil, nil)
+    check("f: a host value not heard yet shows as waiting", row("fast_travel") == "  Fast travel: Waiting for the host  [set by the host]", row("fast_travel"))
     mark = #LOG
     KCD2MP_W154Menu("status")
     local st = lastLog("MP-MENU status") or ""
     check("f: status: the levers locked, the own items own", st:find("friendly_fire=off(host,locked)", 1, true) ~= nil and st:find("name_badges=on(own)", 1, true) ~= nil
         and st:find("role=joiner", 1, true) ~= nil, st)
     session("host", true)
-    check("f: the host: its own values, unlocked", row("crime_mode") == "  Crime: Shared" and row("friendly_fire") == "> Friendly fire: On", row("friendly_fire"))
+    check("f: the host: its own values, unlocked", row("friendly_fire") == "> Friendly fire: On", row("friendly_fire"))
     KCD2MP_FriendlyFireSession(true, "test")
     check("f: no Lua errors", #ERRS == 0, ERRS[1])
 end
@@ -610,7 +609,7 @@ do
     check("i: ...and is not sent back to be saved again", #evts("w154_menu_set", mark) == 0)
     _G.KCD2MP_W154SetNameBadges = real
     KCD2MP_W154MenuRestore("NameBadges", "on")
-    session("joiner", true, false, "joint", true)
+    session("joiner", true, false, true)
     local realFF, ff = _G.KCD2MP_Wo121SetFriendlyFire, 0
     _G.KCD2MP_Wo121SetFriendlyFire = function(a) ff = ff + 1; return realFF(a) end
     mark = #LOG
@@ -620,15 +619,13 @@ do
     check("i: the host applies it", KCD2MP_W154MenuRestore("FriendlyFire", "off") == true and ff == 1 and KCD2MP.w121.friendlyFire == false)
     KCD2MP_W154MenuRestore("FriendlyFire", "on")
     _G.KCD2MP_Wo121SetFriendlyFire = realFF
-    check("i: CrimeMode individual through mp_crime_mode's function", KCD2MP_W154MenuRestore("CrimeMode", "individual") == true and KCD2MP.w151.crimeJoint == false)
-    KCD2MP_W154MenuRestore("CrimeMode", "joint")
     check("i: FastTravel on through mp_fast_travel's", KCD2MP_W154MenuRestore("FastTravel", "on") == true and M.fastTravel == true)
     KCD2MP_W154MenuRestore("FastTravel", "off")
-    check("i: bad values refused", KCD2MP_W154MenuRestore("NameBadges", "maybe") == false and KCD2MP_W154MenuRestore("CrimeMode", "on") == false
-        and KCD2MP_W154MenuRestore("Nope", "on") == false and M.nameBadges == true and KCD2MP.w151.crimeJoint == true)
+    check("i: bad values refused", KCD2MP_W154MenuRestore("NameBadges", "maybe") == false and KCD2MP_W154MenuRestore("CrimeMode", "joint") == false
+        and KCD2MP_W154MenuRestore("Nope", "on") == false and M.nameBadges == true)
     -- every key the agent remembers (Wo154MenuRules.Settings) has its item
     local missing = {}
-    for _, k in ipairs({ "NameBadges", "PingLine", "CleanScreen", "FriendlyFire", "CrimeMode", "FastTravel", "Leash", "SleepVote", "Whistle", "PartnerHerbs" }) do
+    for _, k in ipairs({ "NameBadges", "PingLine", "CleanScreen", "FriendlyFire", "FastTravel", "Leash", "SleepVote", "Whistle", "PartnerHerbs" }) do
         local found = false
         for _, it in ipairs(M.ITEMS) do if it.save == k then found = true end end
         if not found then missing[#missing + 1] = k end

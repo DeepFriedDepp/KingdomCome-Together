@@ -24,29 +24,26 @@ public static class Wo154MenuRules
     public const string ModSettingsFile = "mod-settings.json";
     public const string LauncherSettingsFile = "settings.json";
 
-    public enum Kind { OnOff, Crime }
-
-    /// <summary>One remembered menu choice: its key in mod-settings.json, its kind, whose it is.</summary>
-    public sealed record Setting(string Key, Kind Kind, bool HostOwned);
+    /// <summary>One remembered menu choice: its key in mod-settings.json (every one is on/off), whose it is.</summary>
+    public sealed record Setting(string Key, bool HostOwned);
 
     /// <summary>Every choice the menu remembers. The keys are the mod's (KCD2MP.w154menu ITEMS' <c>save</c>).</summary>
     public static readonly Setting[] Settings =
     {
-        new("NameBadges", Kind.OnOff, false),
-        new("PingLine", Kind.OnOff, false),
-        new("CleanScreen", Kind.OnOff, false),
-        new("FriendlyFire", Kind.OnOff, true),
-        new("CrimeMode", Kind.Crime, true),
-        new("FastTravel", Kind.OnOff, true),
-        new("Leash", Kind.OnOff, true),
-        new("SleepVote", Kind.OnOff, false),
-        new("Whistle", Kind.OnOff, false),
-        new("PartnerHerbs", Kind.OnOff, false),
-        new("PartnerMarker", Kind.OnOff, false),   // WO-164 C2: mp_partner_marker
-        new("PartnerMarkerArt", Kind.OnOff, false),   // WO-171 M: "Marker style" (on = the knight, off = the game's plain pin)
-        new("Quicksave", Kind.OnOff, true),           // WO-178 0.d: mp_quicksave (the host's setting)
-        new("PlayerDuels", Kind.OnOff, true),         // WO-226 Phase 3: mp_w226_pduel, "Duels between players" (the host's setting)
-        new("LocalFights", Kind.OnOff, true),         // WO-226 field fix 8: mp_w225_duel, "Local fights" (the host's setting)
+        new("NameBadges", false),
+        new("PingLine", false),
+        new("CleanScreen", false),
+        new("FriendlyFire", true),
+        new("FastTravel", true),
+        new("Leash", true),
+        new("SleepVote", false),
+        new("Whistle", false),
+        new("PartnerHerbs", false),
+        new("PartnerMarker", false),   // WO-164 C2: mp_partner_marker
+        new("PartnerMarkerArt", false),   // WO-171 M: "Marker style" (on = the knight, off = the game's plain pin)
+        new("Quicksave", true),           // WO-178 0.d: mp_quicksave (the host's setting)
+        new("PlayerDuels", true),         // WO-226 Phase 3: mp_w226_pduel, "Duels between players" (the host's setting)
+        new("LocalFights", true),         // WO-226 field fix 8: mp_w225_duel, "Local fights" (the host's setting)
     };
 
     /// <summary>
@@ -58,7 +55,7 @@ public static class Wo154MenuRules
     public static Setting? Find(string key) => Array.Find(Settings, s => s.Key == key);
 
     /// <summary>
-    /// A <c>w154_menu_set</c> line: "&lt;Key&gt; &lt;value&gt;" -- a remembered choice ("NameBadges off", "CrimeMode joint")
+    /// A <c>w154_menu_set</c> line: "&lt;Key&gt; &lt;value&gt;" -- a remembered choice ("NameBadges off", "FastTravel on")
     /// or the menu key ("MenuKey np_add"). False for anything else; nothing from the log channel is written unchecked.
     /// </summary>
     public static bool TryParseSet(string? arg, out string key, out string word, out JsonNode? value)
@@ -81,29 +78,18 @@ public static class Wo154MenuRules
         }
         var s = Find(f[0]);
         if (s is null) return false;
-        if (s.Kind == Kind.OnOff)
-        {
-            if (f[1] is not ("on" or "off")) return false;
-            key = s.Key; word = f[1]; value = JsonValue.Create(f[1] == "on");
-            return true;
-        }
-        if (f[1] is not ("joint" or "individual")) return false;
-        key = s.Key; word = f[1]; value = JsonValue.Create(f[1]);
+        if (f[1] is not ("on" or "off")) return false;
+        key = s.Key; word = f[1]; value = JsonValue.Create(f[1] == "on");
         return true;
     }
 
-    /// <summary>The mod's word for a stored value (on/off, joint/individual), or null when it is not one this key takes
+    /// <summary>The mod's word for a stored value (on/off), or null when it is not one
     /// (a hand-edited file may hold anything).</summary>
     public static string? LuaWord(Setting s, JsonNode? node)
     {
         if (node is not JsonValue v) return null;
-        if (s.Kind == Kind.OnOff)
-        {
-            if (v.TryGetValue(out bool b)) return b ? "on" : "off";
-            if (v.TryGetValue(out string? t) && t is "on" or "off") return t;
-            return null;
-        }
-        return v.TryGetValue(out string? c) && c is "joint" or "individual" ? c : null;
+        if (v.TryGetValue(out bool b)) return b ? "on" : "off";
+        return v.TryGetValue(out string? t) && t is "on" or "off" ? t : null;
     }
 
     /// <summary>
@@ -138,15 +124,14 @@ public static class Wo154MenuRules
     /// (null = not known yet), the link, the version, the game's own screens (its menu, inventory, map, skip-time, a
     /// cutscene) and this player down (the WO-113 guard). A Level statement in the batch queue (BatchPolicy).
     /// </summary>
-    public static string SessionLua(string role, bool partner, bool? hostFastTravel, bool? hostCrimeJoint, bool? hostLeash,
+    public static string SessionLua(string role, bool partner, bool? hostFastTravel, bool? hostLeash,
                                     string link, string version, bool gameScreen, bool downed)
     {
         string r = role is "host" or "joiner" ? role : "none";
         string l = link is "connected" or "connecting" or "starting" or "failed" ? link : "starting";
         string v = VersionText.IsMatch(version) ? version : "?";
-        string crime = hostCrimeJoint is null ? "nil" : hostCrimeJoint.Value ? "\"joint\"" : "\"individual\"";
         return string.Create(CultureInfo.InvariantCulture,
-            $"if KCD2MP_W154MenuSession then KCD2MP_W154MenuSession(\"{r}\", {LuaBool(partner)}, {LuaBool(hostFastTravel)}, {crime}, {LuaBool(hostLeash)}, \"{l}\", \"{v}\", {LuaBool(gameScreen)}, {LuaBool(downed)}) end");
+            $"if KCD2MP_W154MenuSession then KCD2MP_W154MenuSession(\"{r}\", {LuaBool(partner)}, {LuaBool(hostFastTravel)}, {LuaBool(hostLeash)}, \"{l}\", \"{v}\", {LuaBool(gameScreen)}, {LuaBool(downed)}) end");
     }
 
     /// <summary>The menu keys for the mod: the one bound in this game run, the one stored for the next start, and the

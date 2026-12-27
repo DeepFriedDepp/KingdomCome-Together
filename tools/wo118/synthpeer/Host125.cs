@@ -649,10 +649,10 @@ static class Host125
                                 Say("DEATH sent (PlayerDeathUp)");
                                 break;
                             }
-                            case "setting":   // WO-154: setting ff|crime|ft 0|1 -- the host's session lever (SessionSetting), as a real host sends it
+                            case "setting":   // WO-154: setting ff|ft 0|1 -- the host's session lever (SessionSetting), as a real host sends it
                             {
-                                byte key = p[1] switch { "ff" => SessionSettingKey.FriendlyFire, "crime" => SessionSettingKey.CrimeMode, "ft" => SessionSettingKey.FastTravel, _ => (byte)0 };
-                                if (key == 0 || p.Length < 3) { Say("SETTING usage: setting ff|crime|ft 0|1"); break; }
+                                byte key = p[1] switch { "ff" => SessionSettingKey.FriendlyFire, "ft" => SessionSettingKey.FastTravel, _ => (byte)0 };
+                                if (key == 0 || p.Length < 3) { Say("SETTING usage: setting ff|ft 0|1"); break; }
                                 byte val = p[2] == "1" ? (byte)1 : (byte)0;
                                 await W(actOut.Build(ActionKind.SessionSetting, ActionPhase.Commit, [key, val]));
                                 Say($"SETTING {SessionSettingKey.Name(key)}={val} sent");

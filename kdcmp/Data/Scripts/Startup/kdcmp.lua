@@ -167,7 +167,6 @@ KCD2MP._horseInfoSentAt = 0     -- for the 30s re-emit while mounted (late joine
 KCD2MP.workingClass = "AnimObject"
 KCD2MP.playerSneaking = false   -- set by OnAction hook when sneak key pressed
 KCD2MP.isRiding = false         -- updated each interp tick (player on horse detection)
-KCD2MP.logActions = false       -- set true only to discover action names (floods log)
 
 -- ===== Combat visibility (WO-39 Phase 1) =====
 -- The WO-38 Phase 4 gap: nothing combat-shaped was ever shared, so a fighting
@@ -19756,12 +19755,10 @@ end
 function KCD2MP_W139Report(kind, x, y, z, victim, cls, where)
     local w = KCD2MP.w139
     local side = KCD2MP_W151CrimeReports and KCD2MP_W151CrimeReports()
-    if side ~= "joiner" and side ~= "host" then return false end
+    if side ~= "joiner" then return false end
     x, y, z = tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0
     victim = (victim and string.find(tostring(victim), "^[%a][%w_]*$")) and tostring(victim) or "-"
     cls = (cls and string.find(tostring(cls), "^%x%x%x%x%x%x%x%x%-")) and tostring(cls) or "-"
-    -- WO-151 joint: the host's own crime is judged here and goes into the joiners' records (the agent)
-    if side == "host" then return KCD2MP_W151HostOwnCrime(kind, x, y, z, victim, cls, where) end
     w.crimes[#w.crimes + 1] = { kind = kind, cls = cls ~= "-" and cls or nil, victim = victim ~= "-" and victim or nil,
                                 x = x, y = y, z = z, at = os.clock(), where = where }
     while #w.crimes > 40 do table.remove(w.crimes, 1) end
@@ -19776,7 +19773,7 @@ end
 -- WO-134 pickup wrappers BEFORE the pickup (the item is gone after it).
 function KCD2MP_W139PickupSteal(item, user)
     if not (item and user and player and user == player) then return nil end
-    if not (KCD2MP_W151CrimeReports and KCD2MP_W151CrimeReports()) then return nil end   -- WO-151: the host too, joint
+    if not (KCD2MP_W151CrimeReports and KCD2MP_W151CrimeReports()) then return nil end
     local can = false
     pcall(function() can = item.item:CanSteal(player.id) == true end)
     if not can then return nil end
@@ -19838,7 +19835,7 @@ end
 -- it is open is a theft.
 function KCD2MP_W139StashOpened(stash)
     local w = KCD2MP.w139
-    if not (KCD2MP_W151CrimeReports and KCD2MP_W151CrimeReports()) then return end   -- WO-151: the host too, joint
+    if not (KCD2MP_W151CrimeReports and KCD2MP_W151CrimeReports()) then return end
     local crime = false
     pcall(function() crime = stash:UsesStealUiPrompt() == true end)
     if not crime then return end
@@ -19882,7 +19879,7 @@ end
 -- prompt, a door into a private area, a lockpickable object. Unowned locks are
 -- no crime.
 function KCD2MP_W139Lockpick(id)
-    if not (KCD2MP_W151CrimeReports and KCD2MP_W151CrimeReports()) then return end   -- WO-151: the host too, joint
+    if not (KCD2MP_W151CrimeReports and KCD2MP_W151CrimeReports()) then return end
     local e = nil
     pcall(function() e = System.GetEntity(id) end)
     if not e then return end
@@ -19908,7 +19905,7 @@ end
 -- (KCD2MP_W139LegalHorses); a townsperson's horse stays theft.
 function KCD2MP_W139Mount(horse, user)
     if not (horse and user and player and user == player) then return end
-    if not (KCD2MP_W151CrimeReports and KCD2MP_W151CrimeReports()) then return end   -- WO-151: the host too, joint
+    if not (KCD2MP_W151CrimeReports and KCD2MP_W151CrimeReports()) then return end
     local name = W139.name(horse)
     if not name or KCD2MP.w139.legal[name] then return end
     local legal = false
@@ -19922,7 +19919,7 @@ end
 
 -- Looting a host body the game says is not legal to loot ("Rob body").
 function KCD2MP_W139RobBody(body)
-    if not (KCD2MP_W151CrimeReports and KCD2MP_W151CrimeReports()) then return end   -- WO-151: the host too, joint
+    if not (KCD2MP_W151CrimeReports and KCD2MP_W151CrimeReports()) then return end
     local legal = true
     pcall(function() legal = body.soul:IsLegalToLoot() == true end)
     if legal then return end
@@ -20154,13 +20151,6 @@ function KCD2MP_W139Resolved(dc, action)
     local s = w.stop
     local res = w.RESULTS[tonumber(action) or -1] or "talked"
     mp_log(string.format("WO139-STOP result action=%s -> %s stop=%s", tostring(action), res, s and (s.guard .. "#" .. s.id) or "-"))
-    -- WO-151 joint: the host's own crime dialogue (no stop of ours here) -- a fine or a punishment clears the partner's record too
-    if not s and KCD2MP.w151 and KCD2MP.w151.crimeJoint and KCD2MP_W139HostActive and KCD2MP_W139HostActive()
-       and (res == "paid" or res == "punished" or res == "persuaded") then
-        KCD2MP.w151.crimeStats.resolved = KCD2MP.w151.crimeStats.resolved + 1
-        mp_log("WO151-CRIME joint the host resolved his crimes (" .. res .. ") -- the partner's record clears too")
-        KCD2MP_EmitEvent("w151_crime", "resolved " .. res)
-    end
     if not s then return end
     s.result = res
     s.resultAt = os.clock()
@@ -20439,7 +20429,6 @@ function KCD2MP_W139Witnesses(avatar, tp, victimName, ctx, id)
     -- WO-195B: the engine's reach is the NPC's own view radius (up to ~29 m for an alerted one), so the rule gathers farther
     pcall(function() ents = System.GetEntitiesInSphere(tp, w195 and math.max(w.sightM, KCD2MP.w195.P.gatherM) or w.sightM) or {} end)
     local n, guards, gnames, settlement, civ = 0, 0, {}, nil, nil
-    local cnames = {}   -- WO-151: the witnesses who are not guards (joint mode plants in them when no guard saw it)
     local env, sight, noise, word = nil, w.sightM, 0, "day"
     local lines = { n = 0 }
     if w195 then
@@ -20468,8 +20457,6 @@ function KCD2MP_W139Witnesses(avatar, tp, victimName, ctx, id)
                     guards = guards + 1
                     if nm then gnames[#gnames + 1] = nm end
                     settlement = settlement or W139.settlementOf(e)
-                elseif nm and #cnames < 4 then
-                    cnames[#cnames + 1] = nm
                 end
                 if not settlement and nm == victimName then settlement = W139.settlementOf(e) end
                 if not civ then
@@ -20479,7 +20466,7 @@ function KCD2MP_W139Witnesses(avatar, tp, victimName, ctx, id)
             end
         end
     end
-    return n, guards, gnames, settlement, civ, cnames
+    return n, guards, gnames, settlement, civ
 end
 
 function KCD2MP_W139AvatarOf(src)
@@ -20513,12 +20500,8 @@ function KCD2MP_W139HostJudge(src, id, kind, x, y, z, victim, item, where, steal
         if not ctx.known and KCD2MP_W195AvatarCtx then ctx = KCD2MP_W195AvatarCtx(src) or ctx end
         if not ctx.light and KCD2MP.w136 and KCD2MP.w136.avatarTorch and KCD2MP.w136.avatarTorch[tostring(src)] then ctx.light = true end   -- his figure's torch here
     end
-    local n, guards, gnames, settlement, civ, cnames = KCD2MP_W139Witnesses(target, tp, victim, ctx, id)
+    local n, guards, gnames, settlement, civ = KCD2MP_W139Witnesses(target, tp, victim, ctx, id)
     if not settlement and ve then settlement = W139.settlementOf(ve) end
-    -- WO-151 joint: seen here, the joiner's crime is the host's Henry's too
-    if n > 0 and KCD2MP.w151 and KCD2MP.w151.crimeJoint and KCD2MP_W151JointRaise then
-        pcall(KCD2MP_W151JointRaise, kind, victim, item, gnames, cnames)
-    end
     -- no guard saw it and no victim names a place: the townsfolk who saw it are
     -- that settlement's (a trespass in a house, a theft from an owned place) -- their
     -- report reaches that settlement's guards
@@ -21541,7 +21524,7 @@ end
 -- The field: every trespass began on the joiner's machine walking into a shop (MP-W139 trespass level -> 3 "entered someone's
 -- property"): a shop is public while its keeper keeps it open (the keeper's own NPC state adds the labels antitrespass and
 -- publicServiceTrespassOverride to the shop's area), and on the joiner the keeper is a paused copy whose state never gets
--- there, so every shop stayed private. The host judged those reports with witnesses and guards (and, in joint mode, the host
+-- there, so every shop stayed private. The host judged those reports with witnesses and guards (and, in the shared crime mode of that time, the host
 -- paid). Now the host asks its OWN world, at the spot the joiner reported (and where his figure stands): the engine's area
 -- labels, XGenAIModule.IsPointInAreaWithLabel -- private or personal, and not opened by antitrespass /
 -- publicServiceTrespassOverride. Live: Tachov's blacksmith counter at 16:23 = private + antitrespass + publicService... (the
@@ -27083,13 +27066,8 @@ KCD2MP.w151.fight = KCD2MP.w151.fight or {}
 --   avatar rides here leave every NPC path at once: no puppet, no native writer, no park or hide, no
 --   join freeze; the host's stream for it is ignored while it is ridden and 3 s after (WO-136's settle).
 KCD2MP.w151.rideOwner = (KCD2MP.w151.rideOwner == nil) and true or KCD2MP.w151.rideOwner
--- Phase 5 (both): mp_crime_mode joint|individual (default joint, the maintainer's call) -- a crime by
---   either player counts for both: the joiner's witnessed crime is raised natively in the host's world
---   too (planted in the host's witnesses: the host's Henry is wanted for it), the host's own crime goes
---   into the joiner's record, and a fine or punishment by either clears both. individual = WO-139.
---   5.3: when a record clears, this machine's NPCs forget it (the game's crime:forgetCrimesData; a
+-- Phase 5.3 (both): when a record clears, this machine's NPCs forget it (the game's crime:forgetCrimesData; a
 --   paused guard copy gets its brain back for the moment it takes) -- the wanted icon goes with it.
-KCD2MP.w151.crimeJoint = (KCD2MP.w151.crimeJoint == nil) and true or KCD2MP.w151.crimeJoint
 -- Phase 3.8 (host): mp_join_engine_hold on|off (default on) -- the world is truly held for a whole join: the
 --   engine's own pause (the DLL, at most the join's timeout + 60 s, released when the agent goes away),
 --   from the verified join save to the join's end. The mod's ratio 0, NPC pauses and no_input stay too.
@@ -27134,15 +27112,15 @@ KCD2MP.w151.doorStats = KCD2MP.w151.doorStats or { sent = 0, asks = 0, applied =
 KCD2MP.w151.chestStats = KCD2MP.w151.chestStats or { asks = 0, unlocked = 0, already = 0, noMatch = 0, refused = 0, deferred = 0, ownUnlocks = 0, unnamed = 0 }
 -- a joiner's unlock counts as his lockpick only this long after he started picking that lock (the minigame)
 KCD2MP_W151_PICK_WINDOW_S = 300
-KCD2MP.w151.crimeStats = KCD2MP.w151.crimeStats or { raised = 0, own = 0, forgets = 0, forgetNpcs = 0, resolved = 0 }
+KCD2MP.w151.crimeStats = KCD2MP.w151.crimeStats or { forgets = 0, forgetNpcs = 0 }
 KCD2MP.w151.rideStats = KCD2MP.w151.rideStats or { mountStarts = 0, avatarTakes = 0, avatarReturns = 0, parksRefused = 0, freezesRefused = 0, samplesDropped = 0 }
 do
     local W = KCD2MP.w151
 
     function KCD2MP_W151CfgEmit()
-        KCD2MP_EmitEvent("w151_cfg", string.format("fault_switchoff=%s main_cost=%s copy_fight=%s npc_reactions=%s crime_mode=%s join_hold=%s scene_guard=%s minigame_align=%s quest_catchup=%s",
+        KCD2MP_EmitEvent("w151_cfg", string.format("fault_switchoff=%s main_cost=%s copy_fight=%s npc_reactions=%s join_hold=%s scene_guard=%s minigame_align=%s quest_catchup=%s",
             W.faultSwitchOff and "on" or "off", W.mainCost and "on" or "off", W.copyFight and "on" or "off",
-            W.npcReactions and "on" or "off", W.crimeJoint and "joint" or "individual", W.joinHold and "on" or "off",
+            W.npcReactions and "on" or "off", W.joinHold and "on" or "off",
             W.sceneGuard and "on" or "off", W.minigameAlign and "on" or "off", W.questCatchUp and "on" or "off"))
     end
 
@@ -27222,58 +27200,10 @@ do
         return true
     end
 
-    -- Phase 5: who reports crimes from this machine -- the joiner always (WO-139), the host too when joint.
+    -- Who reports crimes from this machine: the joiner (WO-139). Each player answers for his own.
     function KCD2MP_W151CrimeReports()
         if KCD2MP_W139JoinerActive and KCD2MP_W139JoinerActive() then return "joiner" end
-        if W.crimeJoint and KCD2MP_W139HostActive and KCD2MP_W139HostActive() then return "host" end
         return nil
-    end
-
-    -- Host, joint: the joiner's witnessed crime, raised in this world as the local player's (the host's
-    -- Henry): planted in the witnesses with the game's own stimuli (KCD2MP_W139Plant) -- the guards
-    -- among them, else the townsfolk who saw it (they report it to their guards, the game's own way).
-    function KCD2MP_W151JointRaise(kind, victim, item, guardNames, civNames)
-        if not W.crimeJoint then return 0 end
-        local who = {}
-        for _, n in ipairs(guardNames or {}) do if #who < 3 then who[#who + 1] = n end end
-        if #who == 0 then for _, n in ipairs(civNames or {}) do if #who < 2 then who[#who + 1] = n end end end
-        local planted = 0
-        for _, n in ipairs(who) do
-            local e = nil
-            pcall(function() e = System.GetEntityByName(n) end)
-            if e then
-                local r = nil
-                pcall(function() r = KCD2MP_W139Plant(e, { kind = kind, cls = (item ~= "-" and item or nil), victim = (victim ~= "-" and victim or nil) }) end)
-                if r then planted = planted + 1 end
-            end
-        end
-        W.crimeStats.raised = W.crimeStats.raised + (planted > 0 and 1 or 0)
-        mp_log(string.format("WO151-CRIME joint %s raised in this world: planted in %d of %d witness(es) (%s) -- the host's Henry answers for it too",
-            tostring(kind), planted, #who, #who > 0 and table.concat(who, ",") or "-"))
-        -- WO-211 D: the host is told plainly that a coming stop is the partner's crime (never taken for something else)
-        if planted > 0 and KCD2MP_W211IsOn and KCD2MP_W211IsOn("joint_crime_told") then
-            local words = { theft = "theft", lockpick = "lockpicking", trespass = "trespassing", horsetheft = "horse theft", robbody = "robbing a body" }
-            pcall(KCD2MP_ShowNativeToast, "Shared crime is on: your partner's " .. (words[tostring(kind)] or tostring(kind)) .. " was seen -- the guards hold you to account too.")
-            mp_log("WO211-CRIME joint: the host was told the partner's " .. tostring(kind) .. " counts against him too")
-        end
-        return planted
-    end
-
-    -- Host, joint: the host's own crime (the WO-139 wrappers, on this machine) -- seen by someone here,
-    -- it goes into every joiner's record (the agent).
-    function KCD2MP_W151HostOwnCrime(kind, x, y, z, victim, cls, where)
-        if not W.crimeJoint then return false end
-        local tp = { x = tonumber(x) or 0, y = tonumber(y) or 0, z = tonumber(z) or 0 }
-        local n, guards, gnames, settlement, civ = KCD2MP_W139Witnesses(player, tp, victim ~= "-" and victim or nil)
-        settlement = settlement or civ
-        W.crimeStats.own = W.crimeStats.own + 1
-        mp_log(string.format("WO151-CRIME joint the host's own %s where=%s: %d witness(es), %d guard(s) in %s -- %s",
-            tostring(kind), tostring(where), n, guards, tostring(settlement), n > 0 and "the partner answers for it too" or "nobody saw it"))
-        if n > 0 then
-            KCD2MP_EmitEvent("w151_crime", string.format("own %s %d %d %s %s", tostring(kind), n, guards, settlement or "-",
-                #gnames > 0 and table.concat(gnames, ",") or "-"))
-        end
-        return true
     end
 
     -- 5.3 (both): the game's own forgetting, to every NPC near this player that can hold a crime of his:
@@ -28230,15 +28160,6 @@ do
         return true
     end
 
-    function KCD2MP_W151SetCrimeMode(arg)
-        local a = tostring(arg or ""):match("^%s*(%a*)") or ""
-        if a == "joint" then W.crimeJoint = true elseif a == "individual" then W.crimeJoint = false
-        elseif a ~= "" then mp_log("mp_crime_mode: expected joint|individual, got '" .. tostring(arg) .. "'"); return false end
-        mp_log("WO151-TOGGLE mp_crime_mode crime_mode=" .. (W.crimeJoint and "joint" or "individual"))
-        KCD2MP_W151CfgEmit()
-        return true
-    end
-
     -- The agent: the copies in a fight now ("a,b,c"; "" = none).
     function KCD2MP_W151Fights(csv)
         local set, n = {}, 0
@@ -28626,18 +28547,17 @@ do
     -- ---- the agent's pushes -------------------------------------------------------------------
     -- Once a second: the role, a partner here, the host's levers as a joiner knows them (nil = not yet), the
     -- link, the version, the game's own screens, this player down (WO-113).
-    function KCD2MP_W154MenuSession(role, partner, hostFt, hostCrime, hostLeash, link, version, gameScreen, downed)
+    function KCD2MP_W154MenuSession(role, partner, hostFt, hostLeash, link, version, gameScreen, downed)
         local wasUp, wasHostFt = M.sessionUp(), M.hostFt
         role = (role == "host" or role == "joiner") and role or "none"
         local fresh = not M.fresh()
         if fresh or role ~= M.role or (partner == true) ~= M.partner then
-            mp_log(string.format("WO154-SESSION role=%s partner=%s link=%s host_fast_travel=%s host_crime=%s host_leash=%s",
-                role, tostring(partner == true), tostring(link), tostring(hostFt), tostring(hostCrime), tostring(hostLeash)))
+            mp_log(string.format("WO154-SESSION role=%s partner=%s link=%s host_fast_travel=%s host_leash=%s",
+                role, tostring(partner == true), tostring(link), tostring(hostFt), tostring(hostLeash)))
         end
         M.sessionAt = os.clock()
         M.role, M.partner = role, partner == true
         if hostFt == nil then M.hostFt = nil else M.hostFt = hostFt == true end
-        M.hostCrime = (hostCrime == "joint" or hostCrime == "individual") and hostCrime or nil
         if hostLeash == nil then M.hostLeash = nil else M.hostLeash = hostLeash == true end
         M.link = tostring(link or "starting")
         if version ~= nil and tostring(version):match("^[%w%.%-]+$") then M.version = tostring(version) end
@@ -28678,7 +28598,7 @@ do
     end
 
     -- ---- the items ----------------------------------------------------------------------------
-    -- kind: onoff | crime (joint/individual) | voice | menukey | action | info. host = the host's lever.
+    -- kind: onoff | voice | menukey | action | info. host = the host's lever.
     -- fn = the function the console command's template names (the menu calls exactly that).
     M.ITEMS = {
         { id = "name_badges", group = "Display", label = "Partner's name badge", kind = "onoff", save = "NameBadges",
@@ -28715,11 +28635,6 @@ do
           get = function() return KCD2MP.w121 ~= nil and KCD2MP.w121.friendlyFire end,
           session = function() return KCD2MP.w121 ~= nil and KCD2MP.w121.ffSession end,
           help = "Players can hurt each other." },
-        { id = "crime_mode", group = "Gameplay", label = "Crime", kind = "crime", host = true, save = "CrimeMode",
-          cmd = "mp_crime_mode", fn = "KCD2MP_W151SetCrimeMode",
-          get = function() return KCD2MP.w151 ~= nil and KCD2MP.w151.crimeJoint end,
-          session = function() if M.hostCrime == nil then return nil end return M.hostCrime == "joint" end,
-          help = "Shared: a crime by either of you counts for both. Individual: each answers for his own." },
         { id = "fast_travel", group = "Gameplay", label = "Fast travel", kind = "onoff", host = true, save = "FastTravel",
           cmd = "mp_fast_travel", fn = "KCD2MP_W154SetFastTravel",
           get = function() return M.fastTravel end, session = function() return M.hostFt end,
@@ -28790,7 +28705,6 @@ do
     -- The value as the console says it (and the logs, and w154_menu_set).
     function M.word(it, v)
         if it.kind == "onoff" or it.kind == "voice" then if v == nil then return "?" end return onoff(v) end
-        if it.kind == "crime" then if v == nil then return "?" end return v and "joint" or "individual" end
         if it.kind == "action" then return "action" end
         return tostring(v)
     end
@@ -28798,7 +28712,6 @@ do
     -- The value as the player reads it.
     function M.shown(it, v)
         if it.kind == "onoff" then if v == nil then return "Waiting for the host" end return v and "On" or "Off" end
-        if it.kind == "crime" then if v == nil then return "Waiting for the host" end return v and "Shared" or "Individual" end
         if it.kind == "voice" then
             if M.voiceAsked ~= nil then return (M.voiceAsked and "On" or "Off") .. " (asking...)" end
             if v == nil then return "Not known yet" end
@@ -28894,9 +28807,9 @@ do
             return false
         end
         M.stats.changes = M.stats.changes + 1
-        if it.kind == "onoff" or it.kind == "crime" then
+        if it.kind == "onoff" then
             local want = not (v == true)
-            local arg = (it.kind == "crime") and (want and "joint" or "individual") or onoff(want)
+            local arg = onoff(want)
             local ok = M.call(it.fn, arg)
             local now = it.get()
             mp_log(string.format("MP-MENU %s=%s (by menu)%s", it.id, M.word(it, now), ok and "" or (" -- " .. it.fn .. " refused " .. arg)))
@@ -29149,12 +29062,8 @@ do
             return false
         end
         local s, arg = tostring(value or ""), nil
-        if it.kind == "crime" then
-            if s == "joint" or s == "individual" then arg = s end
-        else
-            local b = KCD2MP_Wo122ParseBool(s)
-            if b == true then arg = "on" elseif b == false then arg = "off" end
-        end
+        local b = KCD2MP_Wo122ParseBool(s)
+        if b == true then arg = "on" elseif b == false then arg = "off" end
         if not arg then mp_log("MP-MENU restore refused: " .. it.id .. "='" .. s .. "'"); return false end
         local ok = M.call(it.fn, arg)
         M.stats.restores = M.stats.restores + 1
@@ -29805,7 +29714,6 @@ local ok, err = pcall(function()
     System.AddCCommand("mp_unstuck",             'KCD2MP_W151Unstuck(%line)',             "WO-151: a way out of any stuck player state through the game's own exits (the picker's Back, the mod's holds let go, the actor's StandUp; a fight you are in ends -- WO-154: the game's StopFight, and a joiner's host ends every fight against his figure; hard = also the game's own hit reaction, no damage): mp_unstuck [hard] [fight]")
     System.AddCCommand("mp_join_engine_hold",    'KCD2MP_W151SetJoinHold(%line)',         "WO-151 (host): the world is truly held for a whole join -- the engine's own pause from the join save to its end (at most the join's timeout + 60 s) (default on): mp_join_hold on|off; bare = report")
     System.AddCCommand("mp_crime_forget_spread", 'KCD2MP_W151SetForgetSpread(%line)', "WO-151 5.3: a cleared crime is forgotten by the nearest NPCs at once (guards first) and by the rest a few at a time -- the whole city in one frame froze the game (default on): mp_crime_forget_spread on|off")
-    System.AddCCommand("mp_crime_mode",          'KCD2MP_W151SetCrimeMode(%line)',        "WO-151: joint = a crime by either player counts for both (raised in the host's world too, a fine or punishment by either clears both); individual = each answers for his own (WO-139) (default joint): mp_crime_mode joint|individual; bare = report")
     System.AddCCommand("mp_ride_owner",          'KCD2MP_W151SetRideOwner(%line)',        "WO-151: one owner for a ridden horse, the rider's mount path -- the horse you sit on (and one a partner's figure rides) is never a puppet, bound, parked, hidden or frozen by the mod, and the host's stream for it waits (default on): mp_ride_owner on|off; bare = report")
     System.AddCCommand("mp_npc_reactions",       'KCD2MP_W151SetNpcReactions(%line)',     "WO-151: a host NPC's hit reaction shows on the joiner's copy (the host sends it; the copy plays it, and runs none of its own reactions while it fights) (default on): mp_npc_reactions on|off; bare = report")
     System.AddCCommand("mp_test_copyfight",      'KCD2MP_W151TestCopyFight(%line)',       "WO-151 test: a copy's 'no own hit reaction' contexts on any body: mp_test_copyfight <npc> on|off")
@@ -29814,7 +29722,7 @@ local ok, err = pcall(function()
     mp_log("WO151-BUILD fault_switchoff=" .. (KCD2MP.w151.faultSwitchOff and "on" or "off") .. " main_cost=" .. (KCD2MP.w151.mainCost and "on" or "off")
         .. " copy_fight=" .. (KCD2MP.w151.copyFight and "on" or "off") .. " npc_reactions=" .. (KCD2MP.w151.npcReactions and "on" or "off")
         .. " hold_freeze=" .. (KCD2MP.w151.holdFreeze and "on" or "off") .. " ride_owner=" .. (KCD2MP.w151.rideOwner and "on" or "off")
-        .. " crime_mode=" .. (KCD2MP.w151.crimeJoint and "joint" or "individual") .. " join_hold=" .. (KCD2MP.w151.joinHold and "on" or "off")
+        .. " join_hold=" .. (KCD2MP.w151.joinHold and "on" or "off")
         .. " door_sync=" .. (KCD2MP.w151.doorSync and "on" or "off") .. " chest_sync=" .. (KCD2MP.w151.chestSync and "on" or "off") .. " scene_guard=" .. (KCD2MP.w151.sceneGuard and "on" or "off")
         .. " whistle=" .. (KCD2MP.w151.whistle and "on" or "off") .. " carry_living=" .. (KCD2MP.w151.carryLiving and "on" or "off")
         .. " minigame_align=" .. (KCD2MP.w151.minigameAlign and "on" or "off") .. " quest_catchup=" .. (KCD2MP.w151.questCatchUp and "on" or "off")
@@ -30095,7 +30003,6 @@ local ok, err = pcall(function()
     System.AddCCommand("mp_dice_demo",   "KCD2MP_DiceDemo()",          "Open the board with fake state, to review the visuals without a second player")
     System.AddCCommand("mp_combat_probe", "KCD2MP_CombatProbe()", "WO-39: registration + anim-candidate probe for combat visibility (needs a ghost for the anim half)")
     System.AddCCommand("mp_ghost_combat", 'KCD2MP_GhostCombatAll(%line)', "WO-39: play a combat event on every local ghost, no wire: mp_ghost_combat 0=draw 1=sheathe 2=swing 3=block")
-    System.AddCCommand("mp_log_actions", 'KCD2MP_LogActions(%line)', "Log every OnAction name (floods log -- for discovering action names): mp_log_actions on|off")
     System.AddCCommand("mp_summary", 'KCD2MP_LogSummary("console")', "WO-98: write the MP-SUMMARY-MOD counters line to kcd.log now")
     System.AddCCommand("mp_combat_frag", 'KCD2MP_SetCombatFragment(%line)', "WO-39: set the Mannequin fragment tried for swings (empty to clear): mp_combat_frag <name> [tags]")
     System.AddCCommand("mp_entity_id", 'KCD2MP_ReportEntityId(%line)', "WO-43: print an entity's raw id by name, or every ghost's id with no argument")
@@ -30107,16 +30014,6 @@ local ok, err = pcall(function()
 end)
 if not ok then
     System.LogAlways("[KCD2-MP] Command error: " .. tostring(err))
-end
-
--- mp_log_actions on|off (WO-39). The KCD2MP.logActions global existed since
--- WO-6 but had no console command -- discovering action names needed a
--- hand-typed Lua chunk. The live combat-input probe made it a first-class
--- command.
-function KCD2MP_LogActions(arg)
-    local on = tostring(arg or ""):lower()
-    KCD2MP.logActions = (on == "on" or on == "true" or on == "1")
-    System.LogAlways("[KCD2-MP] logActions=" .. tostring(KCD2MP.logActions))
 end
 
 -- mp_anim_tag set|clear <tag> (WO-40 Phase 6): probe AI.SetAnimationTag /
@@ -30189,7 +30086,7 @@ ACTS.AXIS_ACTIONS = {
 
 -- Combat visibility (WO-39 Phase 1): the local player's own attack/block
 -- inputs, mirrored to peers as cosmetic one-shots on this player's ghost.
--- CONFIRMED by the mp_log_actions live pass 2026-08-18: real melee swings
+-- CONFIRMED by the live pass 2026-08-18: real melee swings
 -- fire 'attack_primary_mouse' press/release, one pair per swing; blocking
 -- fires 'block' with activation 'hold' (spammed per frame while held) and
 -- 'release' -- NEVER 'press', which is why the handler below edge-detects
@@ -31626,9 +31523,6 @@ local function handleAction(action, activation, value)
         if okw and usedw then return end
     end
     if ACTS.AXIS_ACTIONS[action] then return end
-    if KCD2MP.logActions then
-        mp_log(string.format("ACT '%s' a=%s", tostring(action), tostring(activation)))
-    end
     if KCD2MP_W148OnAction then pcall(KCD2MP_W148OnAction, action, activation) end   -- WO-148: put_item / deposit_item / put_corpse
     if KCD2MP_W151OnAction then pcall(KCD2MP_W151OnAction, action, activation) end   -- WO-151 3.5: the whistle
     if KCD2MP_W179OnAction then pcall(KCD2MP_W179OnAction, action, activation) end   -- WO-179 C1: the skip key, told (never consumed)
@@ -31786,7 +31680,6 @@ local function handleAction(action, activation, value)
         if pressed ~= KCD2MP.playerSneaking then
             KCD2MP.playerSneaking = pressed
             mp_log("SNEAK=" .. tostring(pressed) .. " hold via '" .. action .. "'")
-            KCD2MP.logActions = false
         end
     end
 end
@@ -35635,14 +35528,12 @@ do
         link_hold = "mp_link_hold",
         ui_lua_main_only = "mp_ui_lua_main_only",
         overflow_reseat = "mp_overflow_reseat",
-        joint_crime_told = "mp_joint_crime_told",
         allow_fly = "mp_allow_fly",
     }
     W211.HELP = {
         link_hold = "A: (both) a dropped link holds the joiner in the host's world for up to 60 s while it reconnects (no load, no jump); the host keeps the partner's figure, marked reconnecting",
         ui_lua_main_only = "B: (both) the game's menus never call the mod's Lua listeners off the main thread (the host's crash in the field)",
         overflow_reseat = "C.3: (joiner) a copy whose action queue the game says is over-full is reseated the clean way at once",
-        joint_crime_told = "D: (both) with shared crime on, a stop or a crime that is your partner's says so plainly",
         allow_fly = "E: (testers) the Modding Tools' debug flight (F3) in a session -- it breaks the people around you; off by default",
     }
     W211.DEFAULT_OFF = { allow_fly = true }

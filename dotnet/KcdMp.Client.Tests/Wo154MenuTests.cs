@@ -29,8 +29,6 @@ public class Wo154MenuTests
     [InlineData("PingLine on", "PingLine", "on")]
     [InlineData("CleanScreen on", "CleanScreen", "on")]
     [InlineData("FriendlyFire off", "FriendlyFire", "off")]
-    [InlineData("CrimeMode individual", "CrimeMode", "individual")]
-    [InlineData("CrimeMode joint", "CrimeMode", "joint")]
     [InlineData("FastTravel on", "FastTravel", "on")]
     [InlineData("Leash off", "Leash", "off")]
     [InlineData("SleepVote off", "SleepVote", "off")]
@@ -53,8 +51,8 @@ public class Wo154MenuTests
     [InlineData("NameBadges")]
     [InlineData("NameBadges maybe")]
     [InlineData("NameBadges true")]
-    [InlineData("CrimeMode on")]
-    [InlineData("FastTravel joint")]
+    [InlineData("CrimeMode joint")]
+    [InlineData("FastTravel maybe")]
     [InlineData("Unknown on")]
     [InlineData("namebadges on")]
     [InlineData("NameBadges on extra")]
@@ -77,17 +75,17 @@ public class Wo154MenuTests
             string path = Path.Combine(dir, Wo154MenuRules.ModSettingsFile);
             const string Before = "{\r\n  \"Mine\": [1, 2],\r\n  \"NameBadges\": true\r\n}\r\n";
             File.WriteAllText(path, Before);
-            foreach (string line in new[] { "NameBadges off", "CrimeMode individual", "FastTravel on" })
+            foreach (string line in new[] { "NameBadges off", "Leash off", "FastTravel on" })
             {
                 Assert.True(Wo154MenuRules.TryParseSet(line, out string k, out _, out JsonNode? v));
                 Assert.True(SettingsJson.Update(path, new[] { SettingsJson.Edit.Set(k, v) }).Ok);
             }
             string after = File.ReadAllText(path);
             Assert.StartsWith("{\r\n  \"Mine\": [1, 2],\r\n  \"NameBadges\": false,", after);   // the player's key and the layout kept
-            Assert.Contains("\"CrimeMode\": \"individual\"", after);
+            Assert.Contains("\"Leash\": false", after);
             Assert.Contains("\"FastTravel\": true", after);
             var plan = Wo154MenuRules.RestorePlan(SettingsJson.Read(path), hosting: true);
-            Assert.Equal(new[] { ("NameBadges", "off"), ("CrimeMode", "individual"), ("FastTravel", "on") }, plan);
+            Assert.Equal(new[] { ("NameBadges", "off"), ("FastTravel", "on"), ("Leash", "off") }, plan);
             // the same choice again writes nothing
             var stamp = File.GetLastWriteTimeUtc(path);
             Assert.True(Wo154MenuRules.TryParseSet("FastTravel on", out string k2, out _, out JsonNode? v2));
@@ -113,7 +111,7 @@ public class Wo154MenuTests
 
     private static JsonObject AllSaved() => new()
     {
-        ["NameBadges"] = false, ["PingLine"] = false, ["CleanScreen"] = true, ["FriendlyFire"] = false, ["CrimeMode"] = "individual",
+        ["NameBadges"] = false, ["PingLine"] = false, ["CleanScreen"] = true, ["FriendlyFire"] = false, 
         ["FastTravel"] = true, ["Leash"] = false, ["SleepVote"] = false, ["Whistle"] = false, ["PartnerHerbs"] = true, ["PartnerMarker"] = true, ["PartnerMarkerArt"] = true, ["Quicksave"] = true,
         ["PlayerDuels"] = true, ["LocalFights"] = true,
     };
@@ -125,11 +123,11 @@ public class Wo154MenuTests
         Assert.Equal(new[] { "NameBadges", "PingLine", "CleanScreen", "SleepVote", "Whistle", "PartnerHerbs", "PartnerMarker", "PartnerMarkerArt" }, joiner.Select(p => p.Key));
         var host = Wo154MenuRules.RestorePlan(AllSaved(), hosting: true);
         Assert.Equal(Wo154MenuRules.Settings.Select(s => s.Key), host.Select(p => p.Key));
-        Assert.Contains(("CrimeMode", "individual"), host);
+        Assert.DoesNotContain(host, p => p.Key == "CrimeMode");
         Assert.Contains(("FastTravel", "on"), host);
         // became the host after the world's push: only the levers are still owed
         var owed = Wo154MenuRules.RestorePlan(AllSaved(), hosting: true, own: false);
-        Assert.Equal(new[] { "FriendlyFire", "CrimeMode", "FastTravel", "Leash", "Quicksave", "PlayerDuels", "LocalFights" }, owed.Select(p => p.Key));   // WO-178: + mp_quicksave; WO-226: + duels, local fights
+        Assert.Equal(new[] { "FriendlyFire", "FastTravel", "Leash", "Quicksave", "PlayerDuels", "LocalFights" }, owed.Select(p => p.Key));   // WO-178: + mp_quicksave; WO-226: + duels, local fights
         Assert.All(Wo154MenuRules.Settings.Where(s => s.HostOwned), s => Assert.Contains(s.Key, owed.Select(p => p.Key)));
     }
 
@@ -163,11 +161,19 @@ public class Wo154MenuTests
     }
 
     [Fact]
+    public void An_old_CrimeMode_setting_is_left_out_quietly()
+    {
+        var old = new JsonObject { ["CrimeMode"] = "joint", ["FastTravel"] = true };
+        Assert.Equal(new[] { ("FastTravel", "on") }, Wo154MenuRules.RestorePlan(old, hosting: true));
+        Assert.Null(Wo154MenuRules.Find("CrimeMode"));
+    }
+
+    [Fact]
     public void Every_remembered_key_round_trips_through_the_mods_words()
     {
         foreach (var s in Wo154MenuRules.Settings)
         {
-            string[] words = s.Kind == Wo154MenuRules.Kind.Crime ? new[] { "joint", "individual" } : new[] { "on", "off" };
+            string[] words = { "on", "off" };
             foreach (string w in words)
             {
                 Assert.True(Wo154MenuRules.TryParseSet(s.Key + " " + w, out _, out string word, out JsonNode? v), s.Key + " " + w);
@@ -183,13 +189,13 @@ public class Wo154MenuTests
     public void The_lua_calls_carry_the_fixed_vocabulary_only()
     {
         Assert.Equal("if KCD2MP_W154MenuRestore then KCD2MP_W154MenuRestore(\"NameBadges\", \"off\") end", Wo154MenuRules.RestoreLua("NameBadges", "off"));
-        Assert.Equal("if KCD2MP_W154MenuSession then KCD2MP_W154MenuSession(\"joiner\", true, false, \"joint\", nil, \"connected\", \"0.45.0\", false, true) end",
-            Wo154MenuRules.SessionLua("joiner", true, false, true, null, "connected", "0.45.0", false, true));
-        Assert.Equal("if KCD2MP_W154MenuSession then KCD2MP_W154MenuSession(\"host\", false, nil, nil, true, \"starting\", \"0.45.0\", true, false) end",
-            Wo154MenuRules.SessionLua("host", false, null, null, true, "waiting-for-game", "0.45.0", true, false));
+        Assert.Equal("if KCD2MP_W154MenuSession then KCD2MP_W154MenuSession(\"joiner\", true, false, nil, \"connected\", \"0.45.0\", false, true) end",
+            Wo154MenuRules.SessionLua("joiner", true, false, null, "connected", "0.45.0", false, true));
+        Assert.Equal("if KCD2MP_W154MenuSession then KCD2MP_W154MenuSession(\"host\", false, nil, true, \"starting\", \"0.45.0\", true, false) end",
+            Wo154MenuRules.SessionLua("host", false, null, true, "waiting-for-game", "0.45.0", true, false));
         // nothing outside the vocabulary reaches the Lua text
-        string evil = Wo154MenuRules.SessionLua("x\") os.exit() --", true, null, false, null, "y\")", "0.45.0\") os.exit(", false, false);
-        Assert.Equal("if KCD2MP_W154MenuSession then KCD2MP_W154MenuSession(\"none\", true, nil, \"individual\", nil, \"starting\", \"?\", false, false) end", evil);
+        string evil = Wo154MenuRules.SessionLua("x\") os.exit() --", true, false, null, "y\")", "0.45.0\") os.exit(", false, false);
+        Assert.Equal("if KCD2MP_W154MenuSession then KCD2MP_W154MenuSession(\"none\", true, false, nil, \"starting\", \"?\", false, false) end", evil);
         Assert.Equal("if KCD2MP_W154MenuKeys then KCD2MP_W154MenuKeys(\"np_add\", \"np_add\", \"stored\") end", Wo154MenuRules.KeysLua("np_add", "bogus", "stored"));
         Assert.Equal("if KCD2MP_W154MenuKeys then KCD2MP_W154MenuKeys(\"insert\", \"np_subtract\", \"\") end", Wo154MenuRules.KeysLua("f9", "np_subtract", "anything"));
     }
@@ -197,7 +203,7 @@ public class Wo154MenuTests
     [Fact]
     public void The_session_push_is_a_level_statement_the_batch_queue_may_replace()
     {
-        var (kind, key) = BatchPolicy.Classify(Wo154MenuRules.SessionLua("host", true, null, null, null, "connected", "0.45.0", false, false));
+        var (kind, key) = BatchPolicy.Classify(Wo154MenuRules.SessionLua("host", true, null, null, "connected", "0.45.0", false, false));
         Assert.Equal(BatchKind.Level, kind);
         Assert.Equal("KCD2MP_W154MenuSession|\"host\"", key);
         Assert.Equal(BatchKind.Edge, BatchPolicy.Classify(Wo154MenuRules.RestoreLua("NameBadges", "off")).Kind);   // each restore runs once
@@ -215,9 +221,8 @@ public class Wo154MenuTests
     public void The_new_session_settings_are_appended_never_renumbered()
     {
         Assert.Equal(1, SessionSettingKey.FriendlyFire);
-        Assert.Equal(2, SessionSettingKey.CrimeMode);
         Assert.Equal(3, SessionSettingKey.FastTravel);
-        Assert.Equal("crime_mode", SessionSettingKey.Name(SessionSettingKey.CrimeMode));
+        Assert.Equal("unknown-2", SessionSettingKey.Name(2));   // was the crime mode: ignored, not reused
         Assert.Equal("fast_travel", SessionSettingKey.Name(SessionSettingKey.FastTravel));
         Assert.Equal("unknown-9", SessionSettingKey.Name(9));
         Assert.True(Wo154MenuRules.FastTravelDefault);    // WO-167 FT1: on by default, one shared travel (0.45.0 shipped it off)

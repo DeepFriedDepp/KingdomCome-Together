@@ -6,12 +6,12 @@ using KcdMp.Wire;
 namespace KcdMp.Client;
 
 /// <summary>WO-211 (docs/WO-211-findings.md): the 0.63.9 beta patch's pure rules -- the switches, the link hold (A), the seat release (C.1),
-/// the over-full queue line (C.3), the joint crime's notice (D).</summary>
+/// the over-full queue line (C.3).</summary>
 public static class Wo211Rules
 {
     /// <summary>The console switches the agent knows (the mod's mp_* commands send "name=on|off" as w211_cfg). New mechanisms ship on;
     /// allow_fly (E) is a tester's permission and ships off.</summary>
-    public static readonly string[] SwitchNames = ["link_hold", "ui_lua_main_only", "overflow_reseat", "joint_crime_told", "allow_fly"];
+    public static readonly string[] SwitchNames = ["link_hold", "ui_lua_main_only", "overflow_reseat", "allow_fly"];
     public static readonly string[] DefaultOff = ["allow_fly"];
     /// <summary>Fixes with no switch of their own, each with its bench twin (KCDMP_TEST_W211_OFF=name).</summary>
     public static readonly string[] FixNames = ["snapshot_after_drop", "drop_henry_home", "seat_same_object", "handover_queue_cap"];
@@ -113,21 +113,4 @@ public static class Wo211Rules
 
     /// <summary>C.3: the agent asks the DLL at most this often per copy (the engine prints the line on every queue attempt).</summary>
     public const long OverflowAskEveryMs = 2000;
-
-    // ---------------------------------------------------------------- D: a stop for the partner's crime (joint)
-
-    /// <summary>D: the crime kinds of a stop this player never reported himself -- under the joint crime mode, his partner's.</summary>
-    public static IReadOnlyList<string> PartnerKinds(IEnumerable<string> stopKinds, IReadOnlySet<string> ownKinds) =>
-        stopKinds.Where(k => !ownKinds.Contains(k)).Distinct(StringComparer.Ordinal).ToList();
-
-    public static string CrimeWord(string kind) => kind switch
-    {
-        "theft" => "theft", "lockpick" => "lockpicking", "trespass" => "trespassing", "horsetheft" => "horse theft", "robbody" => "robbing a body",
-        "assault" => "assault", "murder" => "killing", _ => kind,
-    };
-
-    /// <summary>D: the stopped player's notice when the stop is for his partner's crime (the field: a 60 groschen fine the joiner took
-    /// for "hitting the host" was the host's own lockpicking, charged to both by the shared crime setting).</summary>
-    public static string JointStopText(IReadOnlyList<string> kinds) =>
-        $"Shared crime is on: the guard holds you to account for your partner's {string.Join(" and ", kinds.Select(CrimeWord))}.";
 }

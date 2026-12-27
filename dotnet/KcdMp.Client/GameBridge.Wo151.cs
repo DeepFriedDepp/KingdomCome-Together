@@ -44,12 +44,6 @@ public partial class GameBridge
     // (what its own battles, hostages and tied NPCs use) and the two hit-reaction switches, DLL op 5.
     private volatile bool _w151Reactions = true;
 
-    // ---- Phase 5: joint responsibility (mp_crime_mode joint|individual, default joint) ------------
-    // Host: the host's own crime seen by someone (w151_crime own ...) goes into every joiner's record;
-    // the host's own crime dialogue ending in a fine or a punishment (w151_crime resolved ...) clears every
-    // joiner's record; a joiner's stop that clears his record makes this world forget the host's too.
-    private volatile bool _w151CrimeJoint = true;
-
     // ---- Phase 3.7: the host's live weather ---------------------------------------------------------
     // Host: the DLL records every blend the game runs (EnvironmentModule BlendToProfile); a new one
     // becomes the session's profile and is sent at once (the WO-40 random pick only until the first one).
@@ -58,7 +52,6 @@ public partial class GameBridge
     private volatile bool _w151WeatherNative;      // the host has a reading of its own game's weather
     private string? _w151WeatherGate;              // joiner: the profile the gate lets through
     private long _w151WeatherSends, _w151WeatherGates;
-    private long _w151CrimeOwn, _w151CrimeResolved, _w151CrimeForgets;
     private long _w151HitRowsOut, _w151HitRowsIn, _w151HitRowsPlayed, _w151CtxOnCount, _w151CtxOffCount;
     private readonly ConcurrentDictionary<string, uint> _w151CtxOn = new(StringComparer.OrdinalIgnoreCase);
 
@@ -173,57 +166,14 @@ public partial class GameBridge
             else if (kv.StartsWith("main_cost=", StringComparison.Ordinal)) _w151MainCost = kv.EndsWith("=on", StringComparison.Ordinal);
             else if (kv.StartsWith("copy_fight=", StringComparison.Ordinal)) _w151CopyFight = kv.EndsWith("=on", StringComparison.Ordinal);
             else if (kv.StartsWith("npc_reactions=", StringComparison.Ordinal)) _w151Reactions = kv.EndsWith("=on", StringComparison.Ordinal);
-            else if (kv.StartsWith("crime_mode=", StringComparison.Ordinal)) _w151CrimeJoint = kv.EndsWith("=joint", StringComparison.Ordinal);
             else if (kv.StartsWith("join_hold=", StringComparison.Ordinal)) _w151JoinHold = kv.EndsWith("=on", StringComparison.Ordinal);
             else if (kv.StartsWith("scene_guard=", StringComparison.Ordinal)) _w151SceneGuard = kv.EndsWith("=on", StringComparison.Ordinal);
             else if (kv.StartsWith("minigame_align=", StringComparison.Ordinal)) _w151MinigameAlign = kv.EndsWith("=on", StringComparison.Ordinal);
             else if (kv.StartsWith("quest_catchup=", StringComparison.Ordinal)) _w151CatchUp = kv.EndsWith("=on", StringComparison.Ordinal);
         }
-        Console.WriteLine($"MP-W151 cfg fault_switchoff={On(_w151SwitchOff)} main_cost={On(_w151MainCost)} copy_fight={On(_w151CopyFight)} npc_reactions={On(_w151Reactions)} crime_mode={(_w151CrimeJoint ? "joint" : "individual")}");
+        Console.WriteLine($"MP-W151 cfg fault_switchoff={On(_w151SwitchOff)} main_cost={On(_w151MainCost)} copy_fight={On(_w151CopyFight)} npc_reactions={On(_w151Reactions)}");
         _w151CfgKey = -1;   // push at the next tick
         if (_w151Connected) _ = Wo151PushConfigAsync();
-    }
-
-    /// <summary>
-    /// w151_crime own &lt;kind&gt; &lt;witnesses&gt; &lt;guards&gt; &lt;settlement|-&gt; &lt;guards|-&gt; | resolved &lt;result&gt; (the host, joint).
-    /// </summary>
-    private async Task Wo151OnCrimeAsync(string? arg)
-    {
-        var f = (arg ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (!_w151CrimeJoint || !W139Host || f.Length < 2) return;
-        if (f[0] == "own" && f.Length >= 6 && Wo139Text.IsCrime(f[1]) && int.TryParse(f[2], out int wit) && int.TryParse(f[3], out int guards)
-            && Wo139Text.IsSettlementOrDash(f[4]) && wit > 0)
-        {
-            string settlement = f[4] == "-" ? "" : f[4];
-            Interlocked.Increment(ref _w151CrimeOwn);
-            foreach (byte peer in Wo134Peers())
-            {
-                var c = new JoinerCrimeRecord.Crime { Id = 0, Kind = f[1], Settlement = settlement, Witnesses = wit, Guards = guards, AtMs = Environment.TickCount64 };
-                bool kept = Wo139Record(peer).Add(c);
-                Console.WriteLine($"MP-W151 crime joint: the host's own {f[1]} ({wit} witness(es), {guards} guard(s) in {(settlement.Length > 0 ? settlement : "the wilds")}) -- ghost {peer} answers for it too{(kept ? "" : " (merged)")}");
-            }
-        }
-        else if (f[0] == "resolved" && Wo139Text.IsResult(f[1]))
-        {
-            Interlocked.Increment(ref _w151CrimeResolved);
-            foreach (byte peer in Wo134Peers())
-            {
-                if (!_w139Records.TryGetValue(peer, out var rec)) continue;
-                int n = rec.Clear(null);
-                foreach (var (g, p) in _w139Pursuits.ToArray()) if (p.Peer == peer) await Wo139EndPursuitAsync(g, "the host's record is cleared (joint)");
-                await Wo139SendAsync(Protocol.CrimeHostUp, peer, Protocol.CrimeHostCleared, 0, Wo139Rules.ClearedText("partner-" + f[1], null));
-                Console.WriteLine($"MP-W151 crime joint: the host {f[1]} -- ghost {peer}'s record cleared too ({n} crime(s))");
-            }
-        }
-    }
-
-    /// <summary>Host, joint: a joiner's stop cleared his record -- this world forgets the host's Henry's crimes too.</summary>
-    private async Task Wo151OnJoinerClearedAsync(byte src, string result)
-    {
-        if (!_w151CrimeJoint || !W139Host) return;
-        Interlocked.Increment(ref _w151CrimeForgets);
-        Console.WriteLine($"MP-W151 crime joint: ghost {src} {result} -- this world forgets the host's crimes too");
-        await ExecLuaAsync($"if KCD2MP_W151Forget then KCD2MP_W151Forget(300, \"partner-{result}\") end");
     }
 
     // ---- Phase 3.1 / 3.3: catch-up --------------------------------------------------------------------

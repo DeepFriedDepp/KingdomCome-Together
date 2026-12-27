@@ -27,11 +27,10 @@ public partial class GameBridge
     private volatile bool _w154mConnected;
     private volatile bool _w154mFtPref = Wo154MenuRules.FastTravelDefault;   // this mod's mp_fast_travel (the host's decides)
     private volatile bool _w154mHostFtKnown, _w154mHostFt;                   // joiner: the host's fast travel (SessionSetting 3)
-    private volatile bool _w154mHostCrimeKnown, _w154mHostCrimeJoint;        // joiner: the host's crime mode (SessionSetting 2)
     private int _w154mEpoch, _w154mRestoredEpoch = -1;                       // a session start or a world load = a new epoch
     private long _w154mEpochAtMs;
     private bool _w154mHostRestored;
-    private (bool Ft, bool Crime)? _w154mSent;
+    private bool? _w154mSent;
     private long _w154mSentAtMs;
     private int _w154mSentPartners;
     private string _w154mActiveKey = KeybindPak.MenuKeyDefault, _w154mStoredKey = KeybindPak.MenuKeyDefault;
@@ -47,7 +46,7 @@ public partial class GameBridge
     private void Wo154MenuOnConnect(CancellationToken ct)
     {
         _w154mConnected = true;
-        _w154mHostFtKnown = _w154mHostCrimeKnown = false;
+        _w154mHostFtKnown = false;
         _w154mSent = null;
         _w154mSentPartners = 0;
         _w154mHostRestored = false;
@@ -70,7 +69,7 @@ public partial class GameBridge
             t.GameplayStarted -= Wo154MenuOnGameplayStarted;
             t.PauseStateChanged -= Wo154MenuOnGameScreen;
         }
-        _w154mHostFtKnown = _w154mHostCrimeKnown = false;
+        _w154mHostFtKnown = false;
         _w154mSent = null;
         // No session any more: the mod gives fast travel back at once (its own backstop would after 10 s).
         try
@@ -120,7 +119,6 @@ public partial class GameBridge
 
                 await ExecLuaAsync(Wo154MenuRules.SessionLua(host ? "host" : joiner ? "joiner" : "none", partners > 0,
                     joiner && _w154mHostFtKnown ? _w154mHostFt : null,
-                    joiner && _w154mHostCrimeKnown ? _w154mHostCrimeJoint : null,
                     joiner && _leashHostCfgUtc != DateTime.MinValue ? _leashHostOn : null,
                     Wo154MenuRules.LinkWord(AgentConnectionStatus.State), ReleaseVersionInfo.Current, Wo154MenuGameScreenNow(), _localDowned));
 
@@ -233,25 +231,24 @@ public partial class GameBridge
 
     // ---------------------------------------------------------------- the host's levers on the wire
 
-    /// <summary>Host: crime mode and fast travel to every partner -- on a change, a new partner, every 10 s.</summary>
+    /// <summary>Host: fast travel to every partner -- on a change, a new partner, every 10 s.</summary>
     private async Task Wo154MenuHostSendAsync(int partners)
     {
         if (partners == 0 || _wo121Stream is not Stream s) { _w154mSentPartners = partners; return; }
-        bool ft = _w154mFtPref, crime = _w151CrimeJoint;
+        bool ft = _w154mFtPref;
         long now = Environment.TickCount64;
-        bool changed = _w154mSent is not { } p || p.Ft != ft || p.Crime != crime;
+        bool changed = _w154mSent != ft;
         bool newPartner = partners > _w154mSentPartners;
         _w154mSentPartners = partners;
         if (!changed && !newPartner && now - _w154mSentAtMs < W154mHostResendMs) return;
         try
         {
             await WritePacketAsync(s, _actionOut.Build(ActionKind.SessionSetting, ActionPhase.Commit, [SessionSettingKey.FastTravel, (byte)(ft ? 1 : 0)]), _wo121Ct);
-            await WritePacketAsync(s, _actionOut.Build(ActionKind.SessionSetting, ActionPhase.Commit, [SessionSettingKey.CrimeMode, (byte)(crime ? 1 : 0)]), _wo121Ct);
-            _w154mSent = (ft, crime);
+            _w154mSent = ft;
             _w154mSentAtMs = now;
             Interlocked.Increment(ref _w154mHostSends);
             if (changed || newPartner)
-                Console.WriteLine($"MP-MENU host sent fast_travel={On(ft)} crime_mode={(crime ? "joint" : "individual")} why={(changed ? "change" : "new-partner")} partners={partners}");
+                Console.WriteLine($"MP-MENU host sent fast_travel={On(ft)} why={(changed ? "change" : "new-partner")} partners={partners}");
         }
         catch (Exception ex) { Console.WriteLine($"MP-MENU host send failed: {ex.Message}"); }
     }
@@ -266,11 +263,6 @@ public partial class GameBridge
                 if (!_w154mHostFtKnown || _w154mHostFt != v) Console.WriteLine($"MP-MENU session fast_travel={On(v)} from=host ghost={src}");
                 _w154mHostFt = v;
                 _w154mHostFtKnown = true;
-                return;
-            case SessionSettingKey.CrimeMode:
-                if (!_w154mHostCrimeKnown || _w154mHostCrimeJoint != v) Console.WriteLine($"MP-MENU session crime_mode={(v ? "joint" : "individual")} from=host ghost={src}");
-                _w154mHostCrimeJoint = v;
-                _w154mHostCrimeKnown = true;
                 return;
             default:
                 lock (_w154mUnknownKeys)
@@ -295,7 +287,7 @@ public partial class GameBridge
     }
 
     private string Wo154MenuStatsLine() =>
-        $"MP-MENU-STATS saves={Interlocked.Read(ref _w154mSaves)} restores={Interlocked.Read(ref _w154mRestores)} host_sends={Interlocked.Read(ref _w154mHostSends)} fast_travel_pref={On(_w154mFtPref)} host_fast_travel={(_w154mHostFtKnown ? On(_w154mHostFt) : "?")} host_crime={(_w154mHostCrimeKnown ? (_w154mHostCrimeJoint ? "joint" : "individual") : "?")} key_bound={_w154mActiveKey} key_stored={_w154mStoredKey}";
+        $"MP-MENU-STATS saves={Interlocked.Read(ref _w154mSaves)} restores={Interlocked.Read(ref _w154mRestores)} host_sends={Interlocked.Read(ref _w154mHostSends)} fast_travel_pref={On(_w154mFtPref)} host_fast_travel={(_w154mHostFtKnown ? On(_w154mHostFt) : "?")} key_bound={_w154mActiveKey} key_stored={_w154mStoredKey}";
 
     private static string W154mTrunc(string? s) => s is null ? "" : s.Length > 60 ? s[..60] + "..." : s;
 }

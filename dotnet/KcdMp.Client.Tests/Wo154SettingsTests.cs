@@ -352,7 +352,7 @@ public class Wo154SettingsTests : IDisposable
         // the menu's own values pass; a key or a value typed by hand (a name, a path, an id, an address) does not
         string f = "{\"NameBadges\":false,\"CrimeMode\":\"joint\",\"FastTravel\":true,\"MyFriend\":\"A friend's name\"," +
                    "\"Leash\":\"C:\\\\Some\\\\Folder\",\"Whistle\":12345678901234567,\"PingLine\":\"192.0.2.10\"}";
-        Assert.Equal("{\"NameBadges\":false,\"CrimeMode\":\"joint\",\"FastTravel\":true,\"_left_out\":4}",
+        Assert.Equal("{\"NameBadges\":false,\"FastTravel\":true,\"_left_out\":5}",
                      ModSettingsReport.Filter(Encoding.UTF8.GetBytes(f)));
         Assert.Equal("{}", ModSettingsReport.Filter(Encoding.UTF8.GetBytes("{}")));
         Assert.Null(ModSettingsReport.Filter(Encoding.UTF8.GetBytes("{broken")));

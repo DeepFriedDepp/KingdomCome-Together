@@ -158,11 +158,10 @@ public readonly record struct BodyState2(
 public static class SessionSettingKey
 {
     public const byte FriendlyFire = 1;
-    /// <summary>WO-154: the host's mp_crime_mode, 1 = joint (shared), 0 = individual.</summary>
-    public const byte CrimeMode = 2;
+    // 2 was the crime mode; not reused (a receiver ignores it as a key it does not know).
     /// <summary>WO-154: the host's mp_fast_travel, 1 = allowed in the session, 0 = off on every machine.</summary>
     public const byte FastTravel = 3;
-    public static string Name(byte k) => k switch { FriendlyFire => "friendly_fire", CrimeMode => "crime_mode", FastTravel => "fast_travel", _ => $"unknown-{k}" };
+    public static string Name(byte k) => k switch { FriendlyFire => "friendly_fire", FastTravel => "fast_travel", _ => $"unknown-{k}" };
 }
 
 /// <summary>

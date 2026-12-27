@@ -355,7 +355,6 @@ $PakMarkers = @(
     @{ Marker = 'function KCD2MP_W151SceneResume'; Owner = "WO-151 3.4 the scene guard's resume (mod half)" },
     @{ Marker = 'function KCD2MP_W151PlayEmote';   Owner = 'WO-151 3.5 the whistle at the avatar (mod half)' },
     @{ Marker = 'function KCD2MP_W151DoorInstall'; Owner = 'WO-151 3.9 doors (mod half)' },
-    @{ Marker = 'function KCD2MP_W151JointRaise';  Owner = 'WO-151 5.1 joint responsibility for crimes (mod half)' },
     @{ Marker = 'function KCD2MP_W151Forget';      Owner = "WO-151 5.3 a cleared record is forgotten (mod half)" },
     @{ Marker = 'waiting for the game';            Owner = "WO-148 an avatar's pick-up waits for the game's CanGrabCorpse (the live race fix)" },
     @{ Marker = 'attached to the right hand';      Owner = "WO-148 the sack on the carrier's avatar's hand (the live fix)" },

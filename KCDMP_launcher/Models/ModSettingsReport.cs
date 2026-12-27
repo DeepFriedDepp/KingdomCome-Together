@@ -11,7 +11,7 @@ namespace KCDMP_launcher.Models
     /// <summary>
     /// WO-154: what of the mod menu's mod-settings.json (beside the agent) goes into a bug report -- the
     /// menu's own choices only: the keys it remembers (KcdMp.Client.Wo154MenuRules.Settings; a test keeps the
-    /// two lists equal), each with a JSON bool or "joint"/"individual". Anything else in the file -- a key or
+    /// two lists equal), each with a JSON bool. Anything else in the file -- a key or
     /// a value typed by hand, which could be a name, a path, an id or an address -- is left out and only
     /// counted. Null: no file, or not one JSON object.
     /// </summary>
@@ -19,7 +19,7 @@ namespace KCDMP_launcher.Models
     {
         public static readonly string[] KnownKeys =
         {
-            "NameBadges", "PingLine", "CleanScreen", "FriendlyFire", "CrimeMode",
+            "NameBadges", "PingLine", "CleanScreen", "FriendlyFire",
             "FastTravel", "Leash", "SleepVote", "Whistle", "PartnerHerbs", "PartnerMarker", "PartnerMarkerArt", "Quicksave",
             "PlayerDuels", "LocalFights",   // WO-226: the two host settings of the mod menu
         };
@@ -45,7 +45,6 @@ namespace KCDMP_launcher.Models
                     {
                         JsonValueKind.True => JsonValue.Create(true),
                         JsonValueKind.False => JsonValue.Create(false),
-                        JsonValueKind.String when p.Value.GetString() is "joint" or "individual" => JsonValue.Create(p.Value.GetString()),
                         _ => null,
                     };
                     if (known && v is not null) o[p.Name] = v;

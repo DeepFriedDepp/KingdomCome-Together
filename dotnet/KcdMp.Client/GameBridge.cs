@@ -6141,9 +6141,6 @@ public partial class GameBridge(ClientConfig config)
             case "w151":             // WO-151: mp_fault_status, mp_fault_test
                 _ = Wo151OnEventAsync(arg);
                 return;
-            case "w151_crime":       // WO-151 Phase 5: joint responsibility (the host's own crime, its resolution)
-                _ = Wo151OnCrimeAsync(arg);
-                return;
             case "w151_door":        // WO-151 3.9: a door of the host's world changed / this joiner used one
                 _ = Wo151OnDoorLocalAsync(arg);
                 return;

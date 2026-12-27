@@ -12,10 +12,9 @@
 --   (e) 3.6: a hold is block-only by default (no pause): the host's own talk to that NPC is refused with a
 --       toast; a partner who leaves gives his holds back
 --   (f) 5.2: one pick is one theft (the same item entity reported once)
---   (g) Phase 5: joint responsibility -- the host reports its own crimes (judged here, w151_crime own), the
---       joiner's witnessed crime is planted in the host's witnesses, the host's own resolution clears the
---       partner (w151_crime resolved), a cleared record is forgotten (crime:forgetCrimesData; a paused
---       guard copy woken for it), mp_crime_mode individual = WO-139
+--   (g) Phase 5: each player answers for his own -- the host reports no crime of his own, a joiner's witnessed
+--       crime plants nothing on the host's Henry, a cleared record is forgotten (crime:forgetCrimesData; a paused
+--       guard copy woken for it)
 --   (i) 3.4: the scene guard's Lua half -- the scene's paused copies resumed and held until the release; a
 --       dialogue the game forces on a paused copy resumes it (the twins' 20 s wait)
 --   (h) 3.9: doors -- the host's world owns them: its real changes go out (never a load's restore), a joiner's
@@ -119,13 +118,13 @@ end
 do
     local b = lastLog("WO151-BUILD") or ""
     check("a: WO151-BUILD logged once", logCount("WO151-BUILD") == 1, logCount("WO151-BUILD"))
-    for _, kv in ipairs({ "copy_fight=on", "npc_reactions=on", "hold_freeze=off", "ride_owner=on", "crime_mode=joint", "fault_switchoff=on", "main_cost=off", "door_sync=on", "scene_guard=on", "whistle=on", "carry_living=on", "minigame_align=off", "quest_catchup=on" }) do
+    for _, kv in ipairs({ "copy_fight=on", "npc_reactions=on", "hold_freeze=off", "ride_owner=on", "fault_switchoff=on", "main_cost=off", "door_sync=on", "scene_guard=on", "whistle=on", "carry_living=on", "minigame_align=off", "quest_catchup=on" }) do
         check("a: the build line says " .. kv, b:find(kv, 1, true) ~= nil, b)
     end
     local cfg = evts("w151_cfg")[1] or ""
     check("a: w151_cfg mirrors the defaults to the agent", cfg:find("copy_fight=on", 1, true) and cfg:find("npc_reactions=on", 1, true)
-        and cfg:find("crime_mode=joint", 1, true) and cfg:find("scene_guard=on", 1, true) and cfg:find("minigame_align=off", 1, true) ~= nil, cfg)
-    for _, c in ipairs({ "mp_copy_fight", "mp_npc_reactions", "mp_ride_owner", "mp_crime_mode", "mp_hold_freeze", "mp_fault_switchoff",
+        and cfg:find("scene_guard=on", 1, true) and cfg:find("minigame_align=off", 1, true) ~= nil, cfg)
+    for _, c in ipairs({ "mp_copy_fight", "mp_npc_reactions", "mp_ride_owner", "mp_hold_freeze", "mp_fault_switchoff",
                          "mp_main_cost", "mp_fault_status", "mp_fault_test", "mp_test_takedamage", "mp_test_row", "mp_test_copyfight", "mp_door_sync",
                          "mp_scene_guard", "mp_whistle", "mp_carry_living", "mp_minigame_align" }) do
         check("a: " .. c .. " is registered", CCMDS[c] ~= nil)
@@ -181,7 +180,7 @@ local function reset()
     KCD2MP.ghosts = {}; KCD2MP.horseGhosts = {}
     KCD2MP.w136.ridden = {}
     KCD2MP.w151.localMount = nil; KCD2MP.w151.mountingName = nil; KCD2MP.w151.fight = {}
-    KCD2MP.w151.copyFight = true; KCD2MP.w151.rideOwner = true; KCD2MP.w151.crimeJoint = true; KCD2MP.w151.holdFreeze = false
+    KCD2MP.w151.copyFight = true; KCD2MP.w151.rideOwner = true; KCD2MP.w151.holdFreeze = false
     KCD2MP._mountedHorseName = nil
     MOUNTED = false; HORSE_WUID = nil; WRONG_ENTITY = nil; WUIDS = {}
     ENTS = {}; SPHERE = {}; TIMERS = {}; ERRS = {}; CMDS = {}; MSGS = {}; TOASTS = {}
@@ -366,23 +365,16 @@ do
     check("f: no Lua errors", #ERRS == 0, ERRS[1])
 end
 
--- ---------------------------------------------------------------- (g) Phase 5 joint responsibility
+-- ---------------------------------------------------------------- (g) Phase 5 each player answers for his own
 do
-    -- the host reports its own crime: judged here (a witness near the host), w151_crime own
+    -- the host's own crime is the game's: nothing of it is reported by the mod
     reset(); NOW = 1100
     KCD2MP_W139Session(true, false, true)
-    check("g: the host reports crimes in joint mode", KCD2MP_W151CrimeReports() == "host")
     local wit = mkEntity("g_witness", 2, 0, 0)
     SPHERE = { wit }
-    KCD2MP_W139Report("theft", 0, 0, 0, "-", "-", "stash")
-    local own = evts("w151_crime")
-    check("g: the host's own seen crime goes to the agent (w151_crime own)", (own[#own] or ""):find("^own theft 1 0 ") ~= nil, own[#own])
-    check("g: ...not as a joiner report (no w139_crime)", #evts("w139_crime") == 0)
-    KCD2MP.w151.crimeJoint = false
-    check("g: individual -> the host reports nothing (WO-139)", KCD2MP_W151CrimeReports() == nil and KCD2MP_W139Report("theft", 0, 0, 0, "-", "-", "stash") == false)
-    KCD2MP.w151.crimeJoint = true
+    check("g: the host reports nothing (WO-139)", KCD2MP_W151CrimeReports() == nil and KCD2MP_W139Report("theft", 0, 0, 0, "-", "-", "stash") == false)
 
-    -- the joiner's witnessed crime is planted in the host's own witness (the guard among them)
+    -- the joiner's witnessed crime plants nothing on the host's own Henry
     reset(); NOW = 1200
     KCD2MP_W139Session(true, false, true)
     local guard = mkEntity("g_guard", 3, 0, 0)
@@ -390,21 +382,7 @@ do
     guard.GetDirectionVector = function() return { x = -1, y = 0, z = 0 } end   -- WO-195B: the rule has the NPC's own field of view: it faces the spot
     SPHERE = { guard }
     KCD2MP_W139HostJudge(1, 7, "lockpick", 0, 0, 0, "-", "-", "lock")
-    local planted = 0
-    for _, m in ipairs(MSGS) do if m.id == guard.this.id and m.kind == "switch:stimulus:disturbance" then planted = planted + 1 end end
-    check("g: the joiner's witnessed crime is planted in the host's guard (the host's Henry too)", planted == 1, #MSGS)
-    check("g: ...logged", logCount("WO151-CRIME joint lockpick raised in this world: planted in 1 of 1") == 1, lastLog("WO151-CRIME"))
-    KCD2MP.w151.crimeJoint = false; MSGS = {}
-    KCD2MP_W139HostJudge(1, 8, "lockpick", 0, 0, 0, "-", "-", "lock")
-    check("g: individual -> nothing planted in the host's world", #MSGS == 0, #MSGS)
-    KCD2MP.w151.crimeJoint = true
-
-    -- the host's own crime dialogue: a fine clears the partner too
-    reset(); NOW = 1300
-    KCD2MP_W139Session(true, false, true)
-    KCD2MP_W139Resolved({}, 0)   -- action 0 = paid
-    local rs = evts("w151_crime")
-    check("g: the host paid -> the partner's record clears too (w151_crime resolved paid)", rs[#rs] == "resolved paid", rs[#rs])
+    check("g: a joiner's witnessed crime plants nothing on the host's Henry", KCD2MP_W151JointRaise == nil and #MSGS == 0, #MSGS)
 
     -- a cleared record is forgotten here: a running NPC directly, a paused guard copy woken for it
     reset(); NOW = 1400
@@ -424,8 +402,6 @@ do
     NOW = NOW + 1.6; runTimers()
     check("g: ...and paused again after", cmdCount("wh_ai_PauseNPC g_gcopy") == 1)
     check("g: logged", logCount("WO151-CRIME forget why=cleared:paid npcs=2 woke_guard_copies=1") == 1, lastLog("WO151-CRIME forget"))
-    check("g: mp_crime_mode individual|joint toggles", KCD2MP_W151SetCrimeMode("individual") and KCD2MP.w151.crimeJoint == false
-        and KCD2MP_W151SetCrimeMode("joint") and KCD2MP.w151.crimeJoint == true)
     check("g: no Lua errors", #ERRS == 0, ERRS[1])
 end
 

@@ -212,7 +212,6 @@ public partial class GameBridge
         if (r.Stealth.Length == 0 && Wo195StealthForReport() is { Length: > 0 } st) r = r with { Stealth = st };   // WO-195 2b: his stealth goes with it
         await Wo139SendAsync(Protocol.CrimeAskUp, Protocol.JoinTargetHost, Protocol.CrimeAskReport, tok, Wo139Rules.ReportText(r));
         Interlocked.Increment(ref _w139Reports);
-        Wo211NoteOwnCrime(r.Crime);   // WO-211 D: a stop for a kind he never reported is his partner's (joint)
         Console.WriteLine(FormattableString.Invariant($"MP-W139 joiner -> host crime #{tok}: {r.Crime} {r.Where} at ({r.X:F1}, {r.Y:F1}, {r.Z:F1}) victim={(r.Victim.Length > 0 ? r.Victim : "-")} stealth={(r.Stealth.Length > 0 ? r.Stealth : "-")} ({why}) -- the host's world judges it"));
     }
 
@@ -381,7 +380,6 @@ public partial class GameBridge
                 foreach (var (g, p) in _w139Pursuits.ToArray()) if (p.Peer == src) await Wo139EndPursuitAsync(g, "the record is cleared");
                 await Wo139SendAsync(Protocol.CrimeHostUp, src, Protocol.CrimeHostCleared, tok, Wo139Rules.ClearedText(result, settlement));
                 Console.WriteLine($"MP-W139 host: ghost {src}'s stop by {(guard.Length > 0 ? guard : "-")}: {result}{(fine > 0 ? $" ({fine / 10.0:F1} groschen)" : "")} -- {n} crime(s) cleared in {(settlement.Length > 0 ? settlement : "every settlement")}");
-                await Wo151OnJoinerClearedAsync(src, result);   // WO-151 joint: the host's Henry is cleared with him
                 break;
             case Wo139Rules.OutcomeEffect.Resist when Wo154GuardsBlocked(src) is string blocked:
                 // WO-154 3.3: he went down (or is just up again): a death is no sentence, and no resist either
@@ -507,7 +505,6 @@ public partial class GameBridge
                     }
                     Console.WriteLine($"MP-W139 joiner: stop #{m.Tok} by {guard} for {string.Join(",", crimes.Select(c => $"{c.Crime}:{c.Count}"))} (the crime table's fine {fine / 10.0:F1} groschen) -- the game's own arrest runs here");
                     _w139StoppedHere[guard] = true;
-                    Wo211OnStop(crimes.Select(c => c.Crime));   // WO-211 D: the partner's crime under the joint mode, told plainly
                     await ExecLuaAsync($"if KCD2MP_W139Stop then KCD2MP_W139Stop({m.Tok}, \"{guard}\", \"{string.Join(",", crimes.Select(c => $"{c.Crime}:{c.Count}"))}\") end");
                     return;
                 case Protocol.CrimeHostPursue when Wo139Rules.TryParsePursue(m.Text, out bool on, out string pg):
@@ -550,7 +547,6 @@ public partial class GameBridge
                     return;
                 case Protocol.CrimeHostCleared when Wo139Rules.TryParseCleared(m.Text, out string why, out string cst):
                     Console.WriteLine($"MP-W139 joiner: the host cleared my record in {(cst.Length > 0 ? cst : "every settlement")} ({why})");
-                    Wo211CrimesCleared();
                     await ExecLuaAsync($"if KCD2MP_W139Cleared then KCD2MP_W139Cleared(\"{why}\") end");
                     return;
                 case Protocol.CrimeHostMode when Wo139Rules.TryParseMode(m.Text, out bool mon, out string mwhy):

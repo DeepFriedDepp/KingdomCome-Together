@@ -494,7 +494,7 @@ end
 -- (F) Phase 3: one shared fast travel ---------------------------------------------------------------------------------------
 local M154 = KCD2MP.w154menu
 local function session154(role, partner, ft)
-    KCD2MP_W154MenuSession(role, partner, ft, nil, nil, "connected", "0.48.5", false, false)
+    KCD2MP_W154MenuSession(role, partner, ft, nil, "connected", "0.48.5", false, false)
 end
 do
     ERRS = {}

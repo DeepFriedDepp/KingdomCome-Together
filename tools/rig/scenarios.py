@@ -2974,7 +2974,7 @@ FWD_Q = ('local p = player:GetWorldPos(); local d = {x = 0, y = 1}; pcall(functi
 def s_w210_ff(r, secs=float(os.environ.get('KCDMP_RIG_FF_S', '40'))):
     """WO-210 E.8 smoke (recorded, the testers' session settings): friendly fire OFF -- the host's player stands 1.3 m in front of the
     joiner, who swings for <secs>; the host's health before and after, and every player-on-player line on both (the joiner's DLL saw his
-    blow land on the figure: PIPE PvP lines; the agents: MP-FF / pvp). Then crime shared (joint): the joiner swings at a townsperson by
+    blow land on the figure: PIPE PvP lines; the agents: MP-FF / pvp). Then crime: the joiner swings at a townsperson by
     the inn for 15 s; both agents' WO-139 / WO-151 crime counters after. The host's health is not kept up in the first phase."""
     def fn():
         for c in (r.a, r.b): c.lua('KCD2MP_Wo121SetFriendlyFire("off")')
@@ -3149,11 +3149,11 @@ def s_w211_link(r, cut_s):
 
 
 def s_w211_ffhits(r, n=int(os.environ.get('KCDMP_RIG_FF_N', '10'))):
-    """WO-211 D: friendly fire off, crime shared (joint) -- in the bench town by a guard, each player hits the other <n> times (the
+    """WO-211 D: friendly fire off -- in the bench town by a guard, each player hits the other <n> times (the
     joiner with his own swings at the host's Henry, then the host's swings at the joiner's figure). Pass: 0 fines and 0 crime entries on
     both machines (the WO-139/151 lines, the engine's own crime lines)."""
     def fn():
-        for c in (r.a, r.b): c.lua('KCD2MP_Wo121SetFriendlyFire("off")'); c.lua('if KCD2MP_W151SetCrimeMode then KCD2MP_W151SetCrimeMode("joint") end')
+        for c in (r.a, r.b): c.lua('KCD2MP_Wo121SetFriendlyFire("off")')
         t = r.a.ask(FIND_INN % os.environ.get('KCDMP_RIG_INN', 'ttkc_woman_2'), 'W207I', 6)
         if t and t != 'none':
             p = t.split(); cx, cy = float(p[1]), float(p[2])
@@ -3177,7 +3177,7 @@ def s_w211_ffhits(r, n=int(os.environ.get('KCDMP_RIG_FF_N', '10'))):
             out[who + '_swings'] = sw
             time.sleep(4)
         time.sleep(15)
-        # the mod's own crime lines (the ledger, the joint mode, the stops) -- never the town's ambient crime barks
+        # the mod's own crime lines (the ledger, the stops) -- never the town's ambient crime barks
         crime = lambda c, m: [l.strip()[:220] for l in (c.lines(c.alog, m['a']) + c.lines(c.klog, m['k']))
                               if re.search(r'MP-W139|MP-W151|WO139-|WO151-CRIME|WO211-CRIME|WO154-JUDGE|stop #', l)
                               and not re.search(r'w139_shops|w151_cfg|STATS|ready to sell|trespass level|native: WO139-NATIVE|wrapped', l)]
@@ -3185,7 +3185,7 @@ def s_w211_ffhits(r, n=int(os.environ.get('KCDMP_RIG_FF_N', '10'))):
         hits = [l.strip()[:200] for c, m in ((r.a, ma), (r.b, mb)) for l in (c.lines(c.alog, m['a']) + c.lines(c.nlog, m['n']))
                 if re.search(r'pvp|PvP|MP-FF|friendly', l)]
         out['hit_lines'] = hits[-12:]
-        stops = [l for l in out['host_lines'] + out['joiner_lines'] if re.search(r'stop #|crime #|joint|JUDGE', l)]
+        stops = [l for l in out['host_lines'] + out['joiner_lines'] if re.search(r'stop #|crime #|JUDGE', l)]
         out['stops_or_fines'] = stops
         for c in (r.a, r.b): c.lua('KCD2MP_Wo121SetFriendlyFire("on")')
         return not stops, '0 fines, 0 crime entries' if not stops else '%d crime line(s)' % len(stops), out

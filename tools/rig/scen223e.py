@@ -101,7 +101,7 @@ def s_ff(r, n=10):
         at = inn(r)
         if at: r.a.teleport(at[1] + 3.0, at[2] + 3.0); r.b.teleport(at[1] + 3.0, at[2] + 1.7)
         time.sleep(6)
-        for c in (r.a, r.b): c.keep_up(); c.lua('if KCD2MP_W151SetCrimeMode then KCD2MP_W151SetCrimeMode("joint") end')
+        for c in (r.a, r.b): c.keep_up()
         det = {}
         for ff in ('off', 'on'):
             for c in (r.a, r.b): c.lua('KCD2MP_Wo121SetFriendlyFire("%s")' % ff)
@@ -192,7 +192,7 @@ VILLAGER_Q = ('local p = player:GetWorldPos(); local best, bd; for _, e in ipair
 
 def s_crime(r, n=3):
     """The joiner punches a villager by the inn (others in sight), by day; 40 s after. The host's footprint and both agents' crime lines:
-    the crime counts as today (joint, judged by the host's world), the guards react as today."""
+    the crime counts as today (the joiner's own, judged by the host's world), the guards react as today."""
     def fn():
         import scen217
         S = _S()
@@ -201,7 +201,7 @@ def s_crime(r, n=3):
         if not at: return False, 'no-inn', None
         r.a.teleport(at[1] + 9.0, at[2] + 4.0); r.b.teleport(at[1] + 3.0, at[2] + 2.0)
         time.sleep(6)
-        for c in (r.a, r.b): c.keep_up(); c.lua('if KCD2MP_W151SetCrimeMode then KCD2MP_W151SetCrimeMode("joint") end')
+        for c in (r.a, r.b): c.keep_up()
         v = r.b.ask(VILLAGER_Q, 'W223V', 6)
         if not v or v == 'none':
             for c in (r.a, r.b): c.stop_keep()

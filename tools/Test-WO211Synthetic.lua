@@ -2,7 +2,7 @@
 -- GPLv3 section 7 additional terms: NOTICE. This project's own code only; Kingdom Come: Deliverance II and its
 -- content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
 -- WO-211 synthetic test: the Lua halves of WO-211 (the switches, the link hold, the co-op menu's Leave, the "reconnecting" badge,
--- the flight gate, the joint crime notice), against the real kdcmp.lua under MoonSharp (engine stubbed).
+-- the flight gate), against the real kdcmp.lua under MoonSharp (engine stubbed).
 
 NOW = 0
 os.clock = function() return NOW end
@@ -160,7 +160,7 @@ do
     LOG = {}; TOASTS = {}
     local fly = { mode = 0 }
     player.player = { GetFlyMode = function(self) return fly.mode end, SetFlyMode = function(self, m) fly.mode = m end }
-    KCD2MP_W154MenuSession("host", true, nil, nil, nil, "connected", "0.63.9", "", false)
+    KCD2MP_W154MenuSession("host", true, nil, nil, "connected", "0.63.9", "", false)
     fly.mode = 1; NOW = NOW + 1
     KCD2MP_W211FlyCheck()
     check("d: in a session the flight is set back to off", fly.mode == 0 and logCount("WO211-FLY the debug flight") == 1)
@@ -176,7 +176,7 @@ do
     NOW = NOW + 0.2
     KCD2MP_W211FlyCheck()
     check("d: and set back on the next check", fly.mode == 0)
-    KCD2MP_W154MenuSession("none", false, nil, nil, nil, "connected", "0.63.9", "", false)
+    KCD2MP_W154MenuSession("none", false, nil, nil, "connected", "0.63.9", "", false)
     fly.mode = 1; NOW = NOW + 1
     KCD2MP_W211FlyCheck()
     check("d: outside a session the game's own flight is left alone", fly.mode == 1)

@@ -7,7 +7,7 @@ using Xunit;
 
 namespace KcdMp.Client.Tests;
 
-/// <summary>WO-211: the link hold, the seat release, the over-full queue line, the joint crime's notice, the build id.</summary>
+/// <summary>WO-211: the link hold, the seat release, the over-full queue line, the build id.</summary>
 public class Wo211Tests
 {
     private const ulong Seat = 0x0D0221C02B7B7F08UL, OtherSeat = 0x00170223B5E192CAUL, Work = 0x44ECDF3725428A2BUL;
@@ -60,15 +60,6 @@ public class Wo211Tests
         Assert.Contains("reconnecting", Wo211Rules.HoldText(42));
         Assert.Contains("(42 s)", Wo211Rules.HoldText(42));
         Assert.Contains("couldn't be saved (the game refused)", Wo211Rules.SnapshotLostText("the game refused"));
-    }
-
-    [Fact]
-    public void A_stop_over_the_partners_crime_says_so()
-    {
-        var own = new HashSet<string>(StringComparer.Ordinal) { "theft" };
-        Assert.Equal(new[] { "lockpick" }, Wo211Rules.PartnerKinds(new[] { "lockpick", "theft", "lockpick" }, own));
-        Assert.Empty(Wo211Rules.PartnerKinds(new[] { "theft" }, own));
-        Assert.Equal("Shared crime is on: the guard holds you to account for your partner's lockpicking.", Wo211Rules.JointStopText(new[] { "lockpick" }));
     }
 
     [Fact]
