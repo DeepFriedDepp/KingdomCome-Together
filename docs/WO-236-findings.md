@@ -1,32 +1,33 @@
-**Nothing on this page has been seen on a running game.** The bench's save check found 25 saves in the real save folder that its list
-of 2026-12-15 does not hold (none changed, none gone), and its own rule is that no run starts until the maintainer has looked. So every
-fix below rests on the cause read in the last field session's logs or in the code, and on offline tests, each with a case that must fail.
+The bench stood still for the first hours: its save check found 25 saves in the real save folder that its list did not hold, and no run
+starts until the maintainer has looked. They were the maintainer's own; the list was made anew (1,229 files) and the runs began.
+A row says **bench** only where the fix was seen on two running games and its twin (the same games, the one switch off) failed.
 
 # WO-236 — everything still open
 
 Roles only: "the host", "the joiner", "the maintainer". Footing marks: [field] read in the last session's logs, [code] read in this
-repository, [offline] checked by the project's tests, [bench] measured on two running games — there is none of the last here.
+repository, [offline] checked by the project's tests, [bench] measured on two running games.
 
 ## 1. The list
 
-State: **offline** = the cause is known, the fix is written, offline tests pass, no game has run it. **open** = not done, with the reason.
+State: **bench** = seen on two running games, twin failed. **offline** = the cause is known, the fix is written, offline tests pass, no
+game has shown it. **open** = not done, with the reason.
 
 | row | what a player sees | state |
 |---|---|---|
-| P1 | people stay frozen on the joiner's screen after his game stood still for some seconds | offline (`pipe_heal`) |
-| P2 | the joiner's arrest replayed in the host's world: a black screen that never ends | offline (`own_crime`) |
+| P1 | people stay frozen on the joiner's screen after his game stood still for some seconds | **bench** (`pipe_heal`): the connection cut on purpose: 73 people taken up again in 8 ms and walking; twin: 4 of 6 stand still. The field's own cause, a message too long for the pipe, is skipped and the connection stays |
+| P2 | the joiner's arrest replayed in the host's world: a black screen that never ends | **bench** (`own_crime`): the field's own arrest step sent again: it stays with the joiner, the host runs nothing; twin: the host's game starts the arrest scene |
 | P3 | a scene on the host's game that never gets its end signal | offline (`scene_end`): ended 20 s after its content. Not known: whether a quest sends its own signal later than that |
 | P4 | the host's Windows account and computer name inside the save sent to a joiner | offline: blanked in the copy that is sent; the host's file is not written |
 | P5 | a name from the network could carry script into the other game | offline: letters, digits and underscores only; a row with another name is left out, the rows beside it are taken |
 | P6 | uninstalling deleted the co-op characters | offline: kept, and the uninstaller says where |
-| P7 | loot granted to a partner whose game then dropped out was lost | offline (`loot_back`) |
+| P7 | loot granted to a partner whose game then dropped out was lost | **bench** (`loot_back`): gone at 15 s, back at 40 s; twin: gone for good |
 | P8 | a player's own save moved away as "a save of the host's world" | offline (`own_saves`) |
-| P9 | both players dead: each woke into the same fight | offline (`both_dead`): the host's last save loads, the joiner follows |
-| S1 | the listener left 112 m from the conversation [field] | offline (`place`): one owner of the joiner's place, the wish is kept until it can be done |
+| P9 | both players dead: each woke into the same fight | **bench** (`both_dead`): one load, the joiner follows and stands beside the host (whoever died first); one player dead alone, or both 9 s apart: nothing loads; twin: nothing loads |
+| S1 | the listener left 112 m from the conversation [field] | **bench** (`place`): 112 m -> 1.6 m within 3 s, he listens on; twin: 112 m away for the whole talk |
 | S2 | the listener reported for trespass where the partner talks | offline (`own_crime`) |
 | S3 | a crime of one player held against the other | offline: the shared crime mode is deleted |
-| S4 | a recorded horse that is gone in the host's world, and the joiner not told | open: nothing in the code tells "gone" from "not loaded"; the bench scene `w236horse` reads the three lookups; a wrong guess would take a horse away |
-| C1 | the speaker pulled away during his talk | offline (`speaker`) |
+| S4 | a recorded horse that is gone in the host's world, and the joiner not told | the game answers for a horse 900 m away by name and by id, and with nothing once it is gone [bench]: the joiner is told when his recorded horse is not in this world. The message itself: offline |
+| C1 | the speaker pulled away during his talk | offline (`speaker`). On the bench a speaker pushed aside goes back to his place with the switch on and off alike, so the bench did not make the field's pull happen |
 | C2 | riders on foot beside or in their horses | offline (`riders`) |
 | C3 | a man lifted right after a choke hidden instead of carried | offline (`carry_again`) |
 | R1 | a bench run could pass while the players were apart, attacked for nothing, or left behind | done: `tools/rig/judge.py` judges every run; the last field session fails it, as it should |

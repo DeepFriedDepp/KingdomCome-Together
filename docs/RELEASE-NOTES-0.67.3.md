@@ -7,9 +7,9 @@ releases. Every build says which it is: the launcher's status line, the in-game 
 Unofficial and free. Not affiliated with or endorsed by Warhorse Studios or PLAION. Kingdom Come: Deliverance II, its assets and its
 content belong to Warhorse Studios and PLAION; this project's copyright covers only its own code.
 
-**Read this first: nothing below has been seen on a running game yet.** The causes were found in your last session's logs and in the
-code, the fixes are checked by the project's offline tests, and the two-game bench was not free to try them. Save before you play,
-and press `.` when something looks wrong. `docs/WO-236-findings.md` says for each one what was checked and what was not.
+**What was tried on two running games, and what was not.** The points marked (seen) were made to happen on our two-game bench, with the
+fix on and with it off. The others rest on your last session's logs, the code and the project's offline tests. Save before you play,
+and press `.` when something looks wrong. `docs/WO-236-findings.md` says for each one what was checked.
 
 **Both players must install the same build.**
 
@@ -19,27 +19,28 @@ Everything below is **on** by default; `mp_w236_status` lists the switches and `
 
 ### You no longer get stuck, and nothing of yours is lost
 
-- **People frozen on the joiner's screen after a stutter.** When the joiner's game stood still for some seconds, the mod's line to it
+- **People frozen on the joiner's screen after a stutter** (seen)**.** When the joiner's game stood still for some seconds, the mod's line to it
   was dropped and the people it had been moving stayed where they were. The line now survives the stutter, and if it is ever made
   again, everyone is taken up again (`pipe_heal`).
-- **Both of you dead at the same moment:** the host's last save loads and the joiner follows. Before, each woke by himself into the
+- **Both of you dead at the same moment** (seen)**:** the host's last save loads and the joiner follows. Before, each woke by himself into the
   same fight (`both_dead`). One of you dying alone is as before.
 - **A scene on the host's game that never ends** because its end signal got lost is ended by the mod after 20 seconds (`scene_end`).
-- **Loot a partner asked for but never got**, because his game dropped out, goes back into the body after half a minute (`loot_back`).
+- **Loot a partner asked for but never got** (seen), because his game dropped out, goes back into the body after half a minute (`loot_back`).
 - **Your own saves are never moved.** The clean-up of saves of the host's world now touches only those that carry the host's world
   in them (`own_saves`).
 - **Uninstalling keeps your co-op characters** and tells you where they are.
+- **The joiner is told when his horse is not in this world**: "Your horse is not in this world now. A whistle will not bring it."
 
 ### Each of you answers for his own crimes
 
-- **The joiner's arrest, fine or jail stays in his game.** It was replayed in the host's world, where it could leave the host on a
+- **The joiner's arrest, fine or jail stays in his game** (seen)**.** It was replayed in the host's world, where it could leave the host on a
   black screen (`own_crime`).
 - **The shared crime mode is gone**, with its setting. It put one player's crime on the other.
 - **A partner who listens to your talk is not reported as a trespasser** where you talk.
 
 ### Conversations and scenes
 
-- **A listener far away is brought beside the host**, also when he was busy at the moment the talk began: the wish is kept until it can
+- **A listener far away is brought beside the host** (seen), also when he was busy at the moment the talk began: the wish is kept until it can
   be done (`place`).
 - **The one who speaks stays where he stands** while the talk runs, on both screens (`speaker`).
 - **Riders sit on their horses** on the joiner's screen when the horse arrives late (`riders`).

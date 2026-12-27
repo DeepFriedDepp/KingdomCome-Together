@@ -416,6 +416,42 @@ def rider(r, npc=None, twin=TWIN):
     return fn
 
 
+# ---------------------------------------------------------------- a man lifted right after he was choked
+
+UNCONSCIOUS = 'f8d60fe4-e2c1-420a-946a-213e1cd09264'   # the game's own buff (60 s)
+BODY = ('local e = System.GetEntityByName("%s"); local s = "gone"; if e then local ko, hid = false, false; pcall(function() ko = e.actor:IsUnconscious() == true end); '
+        'pcall(function() hid = e:IsHidden() == true end); s = tostring(ko) .. " " .. tostring(hid) end; System.LogAlways("[W236B] " .. s)')
+
+
+def carry(r, npc=None, twin=TWIN):
+    """The host chokes a man (the game's own unconscious buff), stands beside him and lifts him two seconds later. On the joiner's screen the
+    host's figure carries him within a few seconds and he is never hidden; the twin refuses the lift and hides him."""
+    def fn():
+        who = npc or os.environ.get('KCDMP_RIG_W236_CARRY', 'ttkc_man_2')
+        at = _xyz(r.a.ask(NPC_AT % who, 'W236T', 5))
+        if not at: return False, 'no-npc', who
+        r.b.teleport(at[0] + 12, at[1] + 4); r.a.teleport(at[0] + 3, at[1]); time.sleep(8)
+        at = _xyz(r.a.ask(NPC_AT % who, 'W236T', 5)) or at
+        r.a.teleport(at[0] + 0.8, at[1]); time.sleep(1)
+        ma, mb = r.a.mark(), r.b.mark()
+        r.a.lua('local e = System.GetEntityByName("%s"); if e then e.soul:AddBuff("%s") end' % (who, UNCONSCIOUS)); time.sleep(2)
+        r.a.lua('KCD2MP_W148Test("grab %s")' % who); t0 = time.time()
+        shown, seen = None, []
+        while time.time() - t0 < 25:
+            seen.append((round(time.time() - t0, 1), r.b.ask(BODY % who, 'W236B', 3)))
+            if shown is None and count(r.b, mb['a'], r'MP-CARRY shown here: \d+ grab %s ok' % who): shown = round(time.time() - t0, 1)
+            time.sleep(1)
+        hid = sum(1 for _, s in seen if s and s.endswith(' true'))
+        row = {'npc': who, 'host': r.a.ask(BODY % who, 'W236B', 4), 'shown_s': shown, 'hidden_samples': hid, 'of': len(seen), 'seen': seen[:12],
+               'host_carries': [l.strip()[-120:] for l in r.a.lines(r.a.klog, ma['k']) if 'mp_carry_test grab' in l][:1],
+               'refused': count(r.b, mb['a'], r'MP-CARRY shown here: \d+ grab %s refused' % who)}
+        r.a.lua('KCD2MP_W148Test("put")'); time.sleep(6)
+        if not row['refused'] and shown is None: return False, 'not-staged', row
+        ok = shown is not None and shown <= 8 and hid == 0
+        return (not ok if twin else ok), ('twin-' if twin else '') + ('ok' if ok else 'hidden-or-late'), row
+    return fn
+
+
 def plans(r, name, args):
     import scenarios as S
     J = ('join', S.s_join(r))
@@ -430,5 +466,6 @@ def plans(r, name, args):
         'w236talk': [J, ('talk-far', talk_far(r))],
         'w236scene': [J, ('scene-end', scene_end(r))],
         'w236rider': [J, ('rider', rider(r))],
+        'w236carry': [J, ('carry', carry(r))],
         'w236speaker': [J, ('speaker', speaker(r))],
     }.get(name)
