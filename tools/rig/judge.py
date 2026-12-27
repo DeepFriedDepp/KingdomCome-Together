@@ -27,6 +27,7 @@ Both logs are taken to run on the same clock (one PC, or two in one time zone).
 import bisect, gzip, json, math, os, re, sys, time
 
 MIN_OVERLAP_S = 60
+MAX_CUT_S = 60            # a session record may end this much before its log; more is a record cut short
 ENEMY_NAMES = re.compile(r'bandit|poacher|robber|ambush|enemy|cuman', re.I)
 BAD_LINES = re.compile(r'dropping the connection|lost the connection to KCDMP\.dll|is NOT moved|not moved beside|W231-TALK not moved|NOT placed|'
                        r'REFUSED|NOT finished:')
@@ -167,8 +168,11 @@ class Logs:
                     m = COPIES.search(line)
                     if m: self.copies.append((t, (int(m[1]), int(m[2]))))
         if self.start is None: raise CannotJudge('an empty agent.log in ' + _side(d))
+        self.scene += [(t, last) for t in open_scenes.values()]      # a scene that never ended ran to the end of the log
+        self.last = last
         # a quit only ends the session when nothing of weight follows it (a game started again is judged)
         self.quit = quit_t - 5 if quit_t is not None and last - quit_t <= 120 else None
+        if self.quit is not None: self.last = self.quit
         keep = lambda t: self.quit is None or t < self.quit
         self.bad = [b for b in bad if keep(b[0])]
         self.queue = [r for r in self.queue if keep(r[0])]
@@ -318,6 +322,11 @@ def judge(host_dir, joiner_dir, utc_offset=None, expect=()):
     checks = {k: [s for s in v if not any(e.search(s) for e in expect)] for k, v in checks.items()}
     checks['lines'] = check_lines(hl, jl, expect)
     failed = [k for k, v in checks.items() if v]
+    # a record that stops while its machine's session goes on: what came after was never looked at
+    for d, a, l in ((host_dir, h, hl), (joiner_dir, j, jl)):
+        if not failed and l.last - a.t[-1] > MAX_CUT_S:
+            res['reason'] = 'the session record of %s stops %d s before its log' % (_side(d), l.last - a.t[-1])
+            return res
     res.update(verdict='FAIL' if failed else 'PASS', code=1 if failed else 0, failed=failed, checks=checks)
     return res
 

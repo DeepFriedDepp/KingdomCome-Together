@@ -105,9 +105,14 @@ public class Wo236Tests
     {
         byte[] n = Encoding.ASCII.GetBytes(name);
         byte[] body = [Protocol.ExtraKindMount, 1, (byte)n.Length, .. n, 0];
-        Assert.Equal(ok, ExtraCodec.TryDecode(body, out _, out _));
+        Assert.True(ExtraCodec.TryDecode(body, out _, out var rows));
+        Assert.Equal(ok ? 1 : 0, rows.Count);
         byte[] horse = [Protocol.ExtraKindMount, 1, 1, (byte)'a', (byte)n.Length, .. n];
-        Assert.Equal(ok, ExtraCodec.TryDecode(horse, out _, out _));
+        Assert.True(ExtraCodec.TryDecode(horse, out _, out rows));
+        Assert.Equal(ok ? 1 : 0, rows.Count);
+        byte[] two = [Protocol.ExtraKindMount, 2, (byte)n.Length, .. n, 0, 1, (byte)'b', 0];   // one bad name never takes the others with it
+        Assert.True(ExtraCodec.TryDecode(two, out _, out rows));
+        Assert.Contains(rows, r => r.Name == "b");
     }
 
     [Fact]
@@ -134,6 +139,21 @@ public class Wo236Tests
         var a = Wo236Rules.CarryAnswer(answer);
         Assert.Equal(shown, a?.Shown);
         if (a is { } x) Assert.Equal("man_3", x.Body);
+    }
+
+    [Fact]
+    public void A_left_over_death_loads_nothing()
+    {
+        Assert.True(Wo236Rules.JustDown(50_000, 40_000));
+        Assert.False(Wo236Rules.JustDown(50_000, -1));            // never seen to go down (a partner who came back under the same number)
+        Assert.False(Wo236Rules.JustDown(500_000, 40_000));       // a flag that stayed after its player was gone
+        Assert.True(Wo236Rules.LoadDue(Protocol.RespawnReasonDeath, 9_000));
+        Assert.True(Wo236Rules.LoadDue(Protocol.RespawnReasonExecution, 9_000));
+        Assert.False(Wo236Rules.LoadDue(Protocol.RespawnReasonKnockdown, 9_000));   // a fist fight's end, whenever it comes
+        Assert.False(Wo236Rules.LoadDue(Protocol.RespawnReasonDeath, 3_600_000));
+        Assert.True(Wo236Rules.InHostsWorld(Protocol.LeashFlagInWorld | Protocol.LeashFlagDowned));
+        Assert.False(Wo236Rules.InHostsWorld(Protocol.LeashFlagInWorld | Protocol.LeashFlagSeparate));
+        Assert.False(Wo236Rules.InHostsWorld(Protocol.LeashFlagDowned));
     }
 
     [Fact]

@@ -26227,6 +26227,7 @@ function KCD2MP_W200RiderHeld(name, p, e, horse)
     if r and r.mounted and r.horse == horse then
         if not (KCD2MP_W236RiderSeat and KCD2MP_W236RiderSeat(name, e, r, horse)) then return true end   -- the horse's writer carries him
         r.mounted = false   -- WO-236: the game says he does not sit: put up again below
+        r.waitSince, r.nextTry = nil, nil   -- a new wait: the first mount's old one would give him up at once
     end
     if r and r.mounted and r.horse ~= horse then
         pcall(function() e.human:ForceDismount() end)

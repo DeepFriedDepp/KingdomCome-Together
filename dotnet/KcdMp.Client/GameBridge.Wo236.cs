@@ -180,37 +180,65 @@ public partial class GameBridge
 
     // ---------------------------------------------------------------- both dead: the host's last save (the maintainer's rule)
 
-    private volatile bool _w236BothDead;
-    private long _w236BothDeadLoads;
+    private readonly ConcurrentDictionary<byte, long> _w236PeerDownMs = new();   // when each partner went down (the edge, not the flag: a flag can outlive him)
+    private long _w236DownMs = -1, _w236BothDeadMs = -1, _w236BothDeadLoads;
+    private volatile string? _w236BothDeadSave;                                  // the save to load, read at the moment both were dead
 
-    /// <summary>Host, at either player's death: both down at the same moment is noted here; the load is made when this player's own death is
-    /// over (the mod's black, the grave), so nothing of it runs on in the loaded world.</summary>
+    /// <summary>Either machine: this player went down or is up again.</summary>
+    private void Wo236OnLocalDowned(bool on)
+    {
+        Volatile.Write(ref _w236DownMs, on ? Environment.TickCount64 : -1);
+        if (!on) return;
+        _w236BothDeadSave = null;   // a new death: an older one's load was never made and is not made now
+        Wo236BothDeadCheck();
+    }
+
+    private void Wo236OnPeerDown(byte ghost)
+    {
+        _w236PeerDownMs[ghost] = Environment.TickCount64;
+        Wo236BothDeadCheck();
+    }
+
+    /// <summary>A partner is gone, or the relay is: what he last said of himself is no news of whoever comes next under that number.</summary>
+    private void Wo236ForgetPeer(byte? id)
+    {
+        if (id is byte p) { _w132PeerFlags.TryRemove(p, out _); _w236PeerDownMs.TryRemove(p, out _); }
+        else { _w132PeerFlags.Clear(); _w236PeerDownMs.Clear(); }
+    }
+
+    /// <summary>Host, at either player's death: both down at the same moment is noted here, with the last save of that moment; the load is
+    /// made when this player's own death is over (the mod's black, the grave), so nothing of it runs on in the loaded world.</summary>
     private void Wo236BothDeadCheck()
     {
-        if (_w236BothDead || !W236On("both_dead")) return;
-        var partners = LivePartners().Select(p => _w132PeerFlags.TryGetValue(p, out byte f)
-            ? Wo155Rules.BodyOf((f & Protocol.PlayerStateFlagUnconscious) != 0, (f & Protocol.PlayerStateFlagKnockedDown) != 0) : Wo155Rules.Body.Up).ToList();
-        if (!Wo236Rules.BothDead(W137Host, _localDowned, _localDownedKind, partners)) return;
-        _w236BothDead = true;
-        Console.WriteLine("W236-WIPE both players are dead: the host's last save is loaded when this death is over");
+        if (!W137Host || _w236BothDeadSave is not null || !W236On("both_dead")) return;
+        long now = Environment.TickCount64;
+        // a partner in his own world, or not in this one yet, neither dies with the host nor keeps him from it
+        var partners = LivePartners().Where(p => !_leashJoinerState.TryGetValue(p, out var l) || Wo236Rules.InHostsWorld(l.S.Flags)).Select(p =>
+            _w132PeerFlags.TryGetValue(p, out byte f) && Wo236Rules.JustDown(now, _w236PeerDownMs.TryGetValue(p, out long at) ? at : -1)
+                ? Wo155Rules.BodyOf((f & Protocol.PlayerStateFlagUnconscious) != 0, (f & Protocol.PlayerStateFlagKnockedDown) != 0) : Wo155Rules.Body.Up).ToList();
+        if (!Wo236Rules.BothDead(true, _localDowned && Wo236Rules.JustDown(now, Volatile.Read(ref _w236DownMs)), _localDownedKind, partners)) return;
+        string? rel = null;
+        if (BranchNewestFirst(1) is [var head]) lock (_branchGate) rel = BranchMap().TryGetValue(head, out var n) ? n.Name : null;
+        Volatile.Write(ref _w236BothDeadMs, now);
+        _w236BothDeadSave = rel;
+        Console.WriteLine(rel is null ? "W236-WIPE both players are dead, and no save of this world is known here: each player wakes by himself, as before"
+                                      : $"W236-WIPE both players are dead: the host's last save ({rel}) is loaded when this death is over");
     }
 
     /// <summary>Host, his death is over. True: the last save of this world is being loaded, and the joiner follows as after any load of the host's.</summary>
-    private async Task<bool> Wo236BothDeadLoadAsync()
+    private async Task<bool> Wo236BothDeadLoadAsync(byte reason)
     {
-        if (!_w236BothDead) return false;
-        _w236BothDead = false;
-        if (!W137Host) return false;
-        string? rel = null;
-        if (BranchNewestFirst(1) is [var head]) lock (_branchGate) rel = BranchMap().TryGetValue(head, out var n) ? n.Name : null;
-        if (rel is null || WorldSaved.ParsePath(rel.Replace('/', Path.DirectorySeparatorChar)) is not { } id || (_savesDir ?? ResolveSavesDir()) is not string root
+        string? rel = _w236BothDeadSave;
+        _w236BothDeadSave = null;
+        if (rel is null || !W137Host || !Wo236Rules.LoadDue(reason, Environment.TickCount64 - Volatile.Read(ref _w236BothDeadMs))) return false;
+        if (WorldSaved.ParsePath(rel.Replace('/', Path.DirectorySeparatorChar)) is not { } id || (_savesDir ?? ResolveSavesDir()) is not string root
             || !File.Exists(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar))))
         {
-            Console.WriteLine($"W236-WIPE no save of this world is known here ({rel ?? "-"}): each player wakes by himself, as before");
+            Console.WriteLine($"W236-WIPE the save {rel} is not there any more: each player wakes by himself, as before");
             return false;
         }
-        await ExecLuaAsync("if KCD2MP_ShowInteractionMsg then KCD2MP_ShowInteractionMsg(\"You both died. Your last save is loaded.\") end");
         if (!await Wo177WaitQuietAsync("both-dead")) { Console.WriteLine("W236-WIPE a fight never ended: not loaded"); return false; }
+        await ExecLuaAsync("if KCD2MP_ShowInteractionMsg then KCD2MP_ShowInteractionMsg(\"You both died. Your last save is loaded.\") end");
         Interlocked.Increment(ref _w236BothDeadLoads);
         Console.WriteLine($"W236-WIPE loading {rel}");
         await ExecLuaAsync($"if KCD2MP_Wo124LoadGame then KCD2MP_Wo124LoadGame({id.Playline}, \"{Path.GetFileNameWithoutExtension(rel)}\", \"both-dead\") end");

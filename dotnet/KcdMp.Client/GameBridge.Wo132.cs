@@ -228,7 +228,7 @@ public partial class GameBridge
         bool down = (flags & Protocol.PlayerStateFlagUnconscious) != 0;
         bool was = _w132PeerFlags.TryGetValue(ghost, out byte f0) && (f0 & Protocol.PlayerStateFlagUnconscious) != 0;
         _w132PeerFlags[ghost] = flags;
-        if (down && !was) Wo236BothDeadCheck();
+        if (down && !was) Wo236OnPeerDown(ghost);
         // WO-154 2: a knockdown is shown lying where he fell (the avatar falls on the Downed bit); only a death hides it
         Wo197OnPeerVitals(ghost, flags);   // WO-197 B4: the engine-knockout bit's edges (his figure falls and stands up the game's way)
         bool knockedDown = (flags & Protocol.PlayerStateFlagKnockedDown) != 0;

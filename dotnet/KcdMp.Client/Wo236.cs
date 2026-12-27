@@ -73,6 +73,17 @@ public static class Wo236Rules
         host && down && kind is Protocol.RespawnReasonDeath or Protocol.RespawnReasonExecution && host && down && partners.Count > 0
         && partners.All(b => b == Wo155Rules.Body.Death);
 
+    /// <summary>A death counts for "at the same moment" this long after it began: longer than any waking, far shorter than a left-over flag.</summary>
+    public const long JustDownMs = 120_000;
+
+    public static bool JustDown(long nowMs, long downAtMs) => downAtMs >= 0 && nowMs - downAtMs <= JustDownMs;
+
+    public static bool InHostsWorld(ushort leashFlags) => (leashFlags & Protocol.LeashFlagInWorld) != 0 && (leashFlags & Protocol.LeashFlagSeparate) == 0;
+
+    /// <summary>The load is made at the end of that very death: never at a knockout's end, never at a later one's.</summary>
+    public static bool LoadDue(byte reason, long sinceBothDeadMs) =>
+        reason is Protocol.RespawnReasonDeath or Protocol.RespawnReasonExecution && sinceBothDeadMs is >= 0 and <= 300_000;
+
     // ---------------------------------------------------------------- saves, carried bodies
 
     /// <summary>Is a save written while joined one of the host's world? Only its own world number says so.</summary>

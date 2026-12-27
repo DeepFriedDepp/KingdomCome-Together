@@ -792,10 +792,11 @@ public partial class GameBridge
         }
         if (Wo184TakeLateFile(path)) return true;   // WO-184: a snapshot whose wait ended still pairs (0.50.9 moved it out as a "leak")
         if (!_joinedWorld) return false;
-        // WO-236: only a save of the host's world is moved. A save whose own world number says another world, or cannot be read, is the player's.
+        // WO-236: only a save of the host's world is moved (the world being joined, the one joined, the one the host says he is in: a save can
+        // land before the join has settled which). A save whose own world number says another world, or cannot be read, is the player's.
         uint? fileSeed = null;
         try { fileSeed = WhsSave.ReadSeedFromFile(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { }
-        if (W236On("own_saves") && !Wo236Rules.IsSaveOfWorld(fileSeed, _joinedTag is { } jt ? _henry.BaseTagOf(jt) : null))
+        if (W236On("own_saves") && !new[] { _jj?.WorldTag, _joinedTag, _peerTag }.Any(t => t is not null && Wo236Rules.IsSaveOfWorld(fileSeed, _henry.BaseTagOf(t))))
         {
             Console.WriteLine($"MP-SAVELOCK {SaveDisplay(path)} was written while joined, but its world is {(fileSeed is uint fs ? WhsSave.SeedTag(fs) : "not readable")}, not the host's: this player's own save, left where it is");
             return true;

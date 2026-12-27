@@ -94,12 +94,14 @@ public partial class GameBridge
         _leashJoinerState.TryRemove(id, out _);
         _leashByJoiner.TryRemove(id, out _);
         _w141PeerRows.TryRemove(id, out _);
+        Wo236ForgetPeer(id);
     }
 
     private void Wo144OnRelayLost()
     {
         _peers.Clear();
         _w144DropTold.Clear();
+        Wo236ForgetPeer(null);
         Wo144ReleaseClock("relay-lost");
     }
 

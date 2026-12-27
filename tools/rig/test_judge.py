@@ -65,6 +65,16 @@ class Case(unittest.TestCase):
                (50, 'MP-CUTSCENE side=local state=end type=Ingame name=a_scene peers=- acted=0')]
         self.fails('apart', join_pos=lambda i: [100, 0, 0], agent=cut)
 
+    def test_apart_during_a_scene_that_never_ends(self):
+        cut = [(20, 'MP-CUTSCENE side=local state=start type=Ingame name=a_scene peers=- acted=0')]
+        self.fails('apart', join_pos=lambda i: [100, 0, 0], agent=cut)
+        self.passes(agent=cut)                                                # side by side
+
+    def test_record_cut_short(self):
+        r = self.judge(join_agent=[(SECS + 300, 'still going')])
+        self.assertEqual(r['code'], 2, r)
+        self.passes(join_agent=[(SECS + 30, 'still going')])
+
     def test_aggro(self):
         def guard(swing, name='ttro_man_80'):
             return lambda i: ([body(name, [1, 0, 0], 'npc', 1, 'Dude')] if 60 <= i < 80 else []) + \

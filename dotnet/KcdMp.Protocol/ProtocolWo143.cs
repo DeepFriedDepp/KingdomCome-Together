@@ -167,7 +167,8 @@ public static class ExtraCodec
         int o = 2;
         for (int i = 0; i < count; i++)
         {
-            if (!GetText(body, ref o, Protocol.MaxNpcNameLen, false, out var name) || !IsName(name)) return false;
+            if (!GetText(body, ref o, Protocol.MaxNpcNameLen, false, out var name)) return false;
+            bool named = IsName(name);   // a row whose names are no names is left out; the rows beside it are taken
             switch (kind)
             {
                 case Protocol.ExtraKindHands:
@@ -195,7 +196,8 @@ public static class ExtraCodec
                     if (o >= body.Length) return false;
                     byte tk = body[o++];
                     if (tk > Protocol.LookNpc) return false;
-                    if (!GetText(body, ref o, Protocol.MaxNpcNameLen, true, out var target) || (target.Length > 0 && !IsName(target))) return false;
+                    if (!GetText(body, ref o, Protocol.MaxNpcNameLen, true, out var target)) return false;
+                    named &= target.Length == 0 || IsName(target);
                     rows.Add(new ExtraRow { Name = name, TargetKind = tk, Target = target });
                     break;
                 }
@@ -210,7 +212,8 @@ public static class ExtraCodec
                 }
                 case Protocol.ExtraKindMount:
                 {
-                    if (!GetText(body, ref o, Protocol.MaxNpcNameLen, true, out var horse) || (horse.Length > 0 && !IsName(horse))) return false;
+                    if (!GetText(body, ref o, Protocol.MaxNpcNameLen, true, out var horse)) return false;
+                    named &= horse.Length == 0 || IsName(horse);
                     rows.Add(new ExtraRow { Name = name, Target = horse });
                     break;
                 }
@@ -226,6 +229,7 @@ public static class ExtraCodec
                 }
                 default: return false;
             }
+            if (!named) rows.RemoveAt(rows.Count - 1);
         }
         return o == body.Length;
     }

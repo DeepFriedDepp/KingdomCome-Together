@@ -1328,7 +1328,7 @@ begin
       FindClose(Rec);
     end;
     for I := 0 to Names.Count - 1 do
-      DelTree(Base + '\' + Names[I], True, True, True);
+      DelTree(Base + '\' + Names[I], DirExists(Base + '\' + Names[I]), True, True);
   finally
     Names.Free;
   end;

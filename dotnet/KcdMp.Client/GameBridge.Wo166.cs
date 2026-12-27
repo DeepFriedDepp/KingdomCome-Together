@@ -223,7 +223,7 @@ public partial class GameBridge
     /// <summary>Either role: this player woke after a death. Host: the NPCs still fighting where he fell stop. Joiner: his copies let go.</summary>
     private async Task Wo166OnLocalRespawnedAsync(byte reason)
     {
-        if (await Wo236BothDeadLoadAsync()) return;
+        if (await Wo236BothDeadLoadAsync(reason)) return;
         if (reason != Protocol.RespawnReasonDeath) return;
         long now = Environment.TickCount64;
         if (W137Host || (!W137JoinerSession && _isDamageAuthority))
