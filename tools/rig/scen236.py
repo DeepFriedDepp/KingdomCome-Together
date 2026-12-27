@@ -309,6 +309,42 @@ def talk_far(r, away=112.0, twin=TWIN, npc=None):
     return fn
 
 
+# ---------------------------------------------------------------- a scene of the host's that nobody ends
+
+SCENE = os.environ.get('KCDMP_RIG_W236_SCENE', 'Barbora.trosecko.svatba.hibernovana_cast.prichod_strazi.cutscenehandler1 svatba_guardsArrival')
+
+
+def scene_end(r, twin=TWIN, scene=SCENE):
+    """The host's game plays a scene that waits for its quest's end signal, outside that quest's step, so the signal never comes (agents
+    with KCDMP_TEST_W228=1). Its content over, the mod ends it 20 s later and the host has his game back; the twin sits in it."""
+    path, name = scene.split()
+
+    def view():
+        m = r.a.mark(); r.a.lua('KCD2MP_EmitEvent("w228_test", "scene")')
+        x = r.a.wait('a', m['a'], r'W228-TEST scene (.*)', 8)
+        return x.group(1).strip()[:200] if x else None
+
+    def fn():
+        m = r.a.mark()
+        r.a.lua('KCD2MP_EmitEvent("w228_test", "enqueue %s %s")' % (path, name))
+        q = r.a.wait('a', m['a'], r'W228-TEST enqueue .*', 20)
+        row = {'enqueue': q.group(0)[-160:] if q else None, 'views': []}
+        t0, closed = time.time(), None
+        while time.time() - t0 < 300 and not closed:
+            row['views'].append((round(time.time() - t0), view()))
+            closed = r.a.wait('a', m['a'], r"W228-CLOSE .*%s.*" % re.escape(name), 10)
+            v = row['views'][-1][1] or ''
+            if len(row['views']) > 6 and 'active=1' not in v and not closed: break
+        time.sleep(5)
+        row.update(closed=closed.group(0)[:220] if closed else None, after=view(), secs=round(time.time() - t0))
+        played = any(v and 'active=1' in v for _, v in row['views'])
+        row['views'] = row['views'][:3] + row['views'][-3:]
+        if not played: return False, 'not-staged', row
+        ok = bool(closed) and 'active=1' not in (row['after'] or 'active=1')
+        return (not ok if twin else ok), ('twin-' if twin else '') + ('ok' if ok else 'host-sits-in-the-scene'), row
+    return fn
+
+
 def plans(r, name, args):
     import scenarios as S
     J = ('join', S.s_join(r))
@@ -321,4 +357,5 @@ def plans(r, name, args):
         'w236loot': [J, ('loot-back', loot_back(r))],
         'w236arrest': [J, ('arrest', arrest(r))],
         'w236talk': [J, ('talk-far', talk_far(r))],
+        'w236scene': [J, ('scene-end', scene_end(r))],
     }.get(name)
