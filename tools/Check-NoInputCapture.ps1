@@ -393,7 +393,7 @@ function Get-Ext([string]$name) {
 
 # ---- the run --------------------------------------------------------------------------------------------------------
 $results = New-Object System.Collections.ArrayList   # @{ kind; name; hits; exempt; note }
-$counts = @{ binaries = 0; scripts = 0; archives = 0; archiveEntries = 0; peImports = 0; peDelay = 0 }
+$counts = @{ missing = 0; binaries = 0; scripts = 0; archives = 0; archiveEntries = 0; peImports = 0; peDelay = 0 }
 
 function Add-Result($kind, $name, $hits, $exempt, $note) {
     # an empty list returned from a function arrives as $null: keep only real hit lines
@@ -447,7 +447,7 @@ function Invoke-OneFile([string]$path, [string]$want) {
 }
 
 function Invoke-Root([string]$root, [string]$want) {
-    if (-not (Test-Path -LiteralPath $root)) { Write-Output ("MISSING  {0} (nothing to check there)" -f $root); return }
+    if (-not (Test-Path -LiteralPath $root)) { $counts.missing++; Write-Output ("MISSING  {0} (nothing to check there)" -f $root); return }
     if (Test-Path -LiteralPath $root -PathType Leaf) { Invoke-OneFile (Resolve-Path -LiteralPath $root).Path $want; return }
     Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -notmatch '[\\/](obj|\.git|\.vs|node_modules|__pycache__)[\\/]' } |
@@ -604,6 +604,9 @@ foreach ($r in $results) {
 Write-Output ('checked: {0} binaries ({1} imports, {2} delay-load imports parsed), {3} scripts, {4} archives ({5} script entries)' -f `
     $counts.binaries, $counts.peImports, $counts.peDelay, $counts.scripts, $counts.archives, $counts.archiveEntries)
 if (-not $selfOk) { Write-Output 'RESULT: FAIL (the self-test failed)'; exit 2 }
+# WO-236: a gate that looked at nothing has passed nothing
+if ($counts.missing -gt 0) { Write-Output ("RESULT: FAIL -- {0} path(s) to check do not exist" -f $counts.missing); exit 3 }
+if (($counts.binaries + $counts.scripts) -eq 0) { Write-Output 'RESULT: FAIL -- nothing was checked (give -Repo, -Binaries or -Scripts)'; exit 3 }
 if ($bad -gt 0) { Write-Output ("RESULT: FAIL -- {0} file(s) can read input" -f $bad); exit 1 }
 Write-Output 'RESULT: PASS -- nothing checked can read what a person types or clicks'
 exit 0
