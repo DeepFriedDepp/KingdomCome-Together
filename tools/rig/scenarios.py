@@ -61,7 +61,7 @@ class Copy:
         saveguard.check_send(self.port, '#' + code, log=lambda m: rig.say(m))   # WO-233: never a save or a quit to an unverified copy
         enc = urllib.parse.quote('#' + code, safe='')
         try:
-            with urllib.request.urlopen('http://localhost:%d/api/System/Console/ExecuteString?command=%s' % (self.port, enc), timeout=1.5) as resp:
+            with urllib.request.urlopen('http://127.0.0.1:%d/api/System/Console/ExecuteString?command=%s' % (self.port, enc), timeout=1.5) as resp:
                 resp.read(1 << 16)
             return True
         except (OSError, ValueError): return False
