@@ -26,7 +26,9 @@ FIRST = os.environ.get('KCDMP_RIG_W236_FIRST', 'joiner')
 STALL_S = float(os.environ.get('KCDMP_RIG_W236_STALL_S', '12'))
 HORSE = os.environ.get('KCDMP_RIG_W236_HORSE', '')
 
-DIE = 'pcall(function() player.soul:SetState("health", 0) end)'
+# the guard's own floor: a health of 1 is a death with its grave and its wake; a scripted 0 is ignored by the game (seen: health stays 100)
+DIE = 'pcall(function() player.soul:SetState("health", 1) end)'
+DOWNED = r'\[respawn\] local player DOWNED kind=death'
 ME = ('local h, d = -1, "?"; pcall(function() h = player.soul:GetState("health") end); pcall(function() d = tostring(player.actor:IsDead()) end); '
       'local p = player:GetWorldPos(); System.LogAlways(string.format("[W236M] %.0f %s %.2f %.2f %.2f", h or -1, d, p.x, p.y, p.z))')
 BODIES = ('local o = {}; for _, e in ipairs(System.GetEntitiesInSphere(player:GetWorldPos(), 45) or {}) do local n = e.GetName and e:GetName() or ""; '
@@ -102,9 +104,10 @@ def wait_alive(c, secs):
 def one_death(r, who):
     def fn():
         c = r.b if who == 'joiner' else r.a
-        m = r.a.mark()
+        m, mc = r.a.mark(), c.mark()
         c.stop_keep(); c.lua_nowait(DIE)
         time.sleep(4)
+        if not count(c, mc['a'], DOWNED): return False, 'not-staged', {'who': who}
         me = wait_alive(c, 120)
         loads = count(r.a, m['a'], r'W236-WIPE (loading|both players)')
         return bool(me) and loads == 0, 'ok' if me and not loads else ('loaded-for-one' if loads else 'never-woke'), {'who': who, 'woke': me, 'wipe_lines': loads}
@@ -118,6 +121,8 @@ def both_dead(r, first=FIRST, gap=GAP_S):
         x, y = (r.b, r.a) if first == 'joiner' else (r.a, r.b)
         x.stop_keep(); y.stop_keep()
         x.lua_nowait(DIE); time.sleep(gap); y.lua_nowait(DIE)
+        for c, k in ((r.a, m), (r.b, mb)):
+            if not c.wait('a', k['a'], DOWNED, 10): return False, 'not-staged', {'who': c.id, 'first': first, 'gap_s': gap}
         noted = r.a.wait('a', m['a'], r'W236-WIPE both players are dead', 20)
         loaded = r.a.wait('a', m['a'], r'W236-WIPE loading (\S+)', 180) if noted else None
         followed = None
