@@ -3905,6 +3905,8 @@ def run(name, args):
     if plan is None: plan = scen232.plans(r, name, args)
     import scen233   # WO-233: duels fought as two people fight them (late draws, a wall, moving, the lock's recovery)
     if plan is None: plan = scen233.plans(r, name, args)
+    import scen236   # WO-236: both dead, a game that stood still, a recorded horse
+    if plan is None: plan = scen236.plans(r, name, args)
     if plan is None: raise SystemExit('unknown scenario ' + name)
     for nm, fn in plan:
         # 'long' runs independent checks: one failing does not stop the next (a failed join does)
