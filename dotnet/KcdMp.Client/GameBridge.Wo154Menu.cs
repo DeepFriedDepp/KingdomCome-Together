@@ -74,7 +74,7 @@ public partial class GameBridge
         // No session any more: the mod gives fast travel back at once (its own backstop would after 10 s).
         try
         {
-            await _transport.ExecuteNowAsync(Wo154MenuRules.SessionLua("none", false, null, null, null,
+            await _transport.ExecuteNowAsync(Wo154MenuRules.SessionLua("none", false, null, null,
                 Wo154MenuRules.LinkWord(AgentConnectionStatus.State), ReleaseVersionInfo.Current, Wo154MenuGameScreenNow(), false));
         }
         catch { }

@@ -657,14 +657,14 @@ do
     local st = lastLog("MP-MENU status") or ""
     local n = 0
     for _ in st:gmatch("%d+:[%w_]+=") do n = n + 1 end
-    check("j: the status line has every item with its whose", n == 27 and st:find("1:name_badges=on(own)", 1, true) ~= nil
-        and st:find("fast_travel=off(host)", 1, true) ~= nil and st:find("22:unstuck=action(help)", 1, true) ~= nil
+    check("j: the status line has every item with its whose", n == 26 and st:find("1:name_badges=on(own)", 1, true) ~= nil
+        and st:find("fast_travel=off(host)", 1, true) ~= nil and st:find("21:unstuck=action(help)", 1, true) ~= nil
         and st:find("4:partner_marker=on(own)", 1, true) ~= nil and st:find("5:marker_style=on(own)", 1, true) ~= nil
-        and st:find('26:version="0.45.0"(info)', 1, true) ~= nil and st:find("27:connection=", 1, true) ~= nil and st:find("23:leave_world=action(help)", 1, true) ~= nil
+        and st:find('25:version="0.45.0"(info)', 1, true) ~= nil and st:find("26:connection=", 1, true) ~= nil and st:find("22:leave_world=action(help)", 1, true) ~= nil
         and st:find("6:player_duels=on(host)", 1, true) ~= nil and st:find("7:duel_ask=action(help)", 1, true) ~= nil
         and st:find("8:duel_yield=action(help)", 1, true) ~= nil and st:find("9:local_fights=off(host)", 1, true) ~= nil   -- WO-226: near the top of Gameplay
-        and st:find("24:repair_combat=action(help)", 1, true) ~= nil and st:find("14:quicksave=on(host)", 1, true) ~= nil
-        and st:find("19:quicksave_key=home(own)", 1, true) ~= nil and st:find("21:save_now=action(help)", 1, true) ~= nil, st)
+        and st:find("23:repair_combat=action(help)", 1, true) ~= nil and st:find("13:quicksave=on(host)", 1, true) ~= nil
+        and st:find("18:quicksave_key=home(own)", 1, true) ~= nil and st:find("20:save_now=action(help)", 1, true) ~= nil, st)
     check("j: a bad verb shows the usage", KCD2MP_W154Menu("dance") == false and lastLog("mp_menu: expected open|close|up|down|change|status|select") ~= nil)
     check("j: mp_menu close", KCD2MP_W154Menu("close") == true and M.menu.open == false and logCount("MP-MENU close (by console)", mark) == 1)
     check("j: no Lua errors", #ERRS == 0, ERRS[1])
