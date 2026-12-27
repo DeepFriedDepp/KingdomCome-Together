@@ -108,6 +108,7 @@ def one_death(r, who):
         c.stop_keep(); c.lua(DIE)
         time.sleep(4)
         if not count(c, mc['a'], DOWNED): return False, 'not-staged', {'who': who}
+        c.wait('a', mc['a'], r'\[respawn\] local player back up', 60); time.sleep(12)   # his health is full again while he still lies there
         me = wait_alive(c, 120)
         loads = count(r.a, m['a'], r'W236-WIPE (loading|both players)')
         return bool(me) and loads == 0, 'ok' if me and not loads else ('loaded-for-one' if loads else 'never-woke'), {'who': who, 'woke': me, 'wipe_lines': loads}
@@ -227,30 +228,17 @@ def loot_back(r, npc=None, twin=TWIN):
 # ---------------------------------------------------------------- the joiner's arrest
 
 def arrest(r, twin=TWIN):
-    """The joiner's game starts its own punishment (the test file's `punish set`: the state the arrest's sequence sets). The host's world must
-    not run it: his own state stays false, and no black screen comes up there."""
-    def ask(c, cmd):
-        f = os.path.join(os.path.dirname(c.klog), 'kcdmp-respawn-test.txt')
-        m = c.mark()
-        with open(f, 'w') as h: h.write('%s\n%.3f' % (cmd, time.time()))   # a changed content is a new command
-        x = c.wait('n', m['n'], r'MP-RESPAWN-TEST punish \w+ -> (.*)', 8)
-        return x.group(1).strip() if x else None
-
+    """The arrest step the field's joiner sent (12-17), from the joiner's agent through the same checks as a real one: it stays in his game and
+    the host's punishment quest never starts. The twin (both switches off): the host runs it, his arrest scene and its black come up."""
     def fn():
         ma, mb = r.a.mark(), r.b.mark()
-        row = {'host_before': ask(r.a, 'punish read'), 'joiner_before': ask(r.b, 'punish read')}
-        try:
-            row['set'] = ask(r.b, 'punish set'); time.sleep(20)
-            row['joiner'], row['host'] = ask(r.b, 'punish read'), ask(r.a, 'punish read')
-            row['kept'] = count(r.b, mb['a'], r'W236-CRIME joiner:'); row['refused'] = count(r.a, ma['a'], r'W236-CRIME host:')
-            row['host_steps'] = [l.strip()[-160:] for l in r.a.lines(r.a.alog, ma['a']) if 'nextnextgenpunishment' in l.lower()][:6]
-        finally:
-            for c in (r.b, r.a): ask(c, 'punish reset')
-            for c in (r.a, r.b):
-                try: os.remove(os.path.join(os.path.dirname(c.klog), 'kcdmp-respawn-test.txt'))
-                except OSError: pass
-        if row['joiner'] != 'true': return False, 'not-staged', row
-        ok = row['host'] == 'false'
+        r.b.lua('KCD2MP_EmitEvent("w236_fault", "arrest")')
+        if not r.b.wait('a', mb['a'], r'W236-FAULT arrest: ', 15): return False, 'not-staged', None
+        time.sleep(30)
+        ran = [l.strip()[-200:] for l in r.a.lines(r.a.alog, ma['a']) if 'MP-W200 host: replay' in l and 'nextnextgenpunishment' in l]
+        lines = [l.strip()[-170:] for l in r.a.lines(r.a.nlog, ma['n']) + r.a.lines(r.a.klog, ma['k']) if 'second_arrest' in l.lower()]
+        row = {'kept': count(r.b, mb['a'], r'W236-CRIME joiner:'), 'host_ran': ran[:3], 'host_arrest_lines': len(lines), 'first': lines[:3], 'host': r.a.ask(ME, 'W236M', 5)}
+        ok = not ran and not lines
         return (not ok if twin else ok), ('twin-' if twin else '') + ('ok' if ok else 'runs-on-the-host'), row
     return fn
 
@@ -345,6 +333,47 @@ def scene_end(r, twin=TWIN, scene=SCENE):
     return fn
 
 
+# ---------------------------------------------------------------- a rider who does not stay up
+
+RIDE = ('local h, hd, q = nil, 1e9, nil; local e = System.GetEntityByName("%s"); if e then q = e:GetWorldPos(); for _, x in ipairs(System.GetEntitiesByClass("Horse") or {}) do local p = x:GetWorldPos(); '
+        'local k = (p.x-q.x)^2 + (p.y-q.y)^2; if k < hd then h, hd = x, k end end end; '
+        'if h then h:SetWorldPos({ x = q.x + 1.5, y = q.y, z = q.z + 0.1 }); W236RH = h; Script.SetTimer(1500, function() pcall(function() e.human:ForceMount(h.id) end) end) end; '
+        'System.LogAlways("[W236R] " .. (h and h:GetName() or "none"))')
+SITS = ('local e = System.GetEntityByName("%s"); local s = "gone"; if e then local ok, v = pcall(function() return e.human:IsMounted() end); s = ok and tostring(v) or "?" end; '
+        'System.LogAlways("[W236S] " .. s)')
+
+
+def rider(r, npc=None, twin=TWIN):
+    """One of the host's people is put on a horse; he sits on the joiner's screen too. There he is taken off it by hand (the field's mount
+    that did not hold): the mod puts him up again within a few seconds; the twin leaves him standing."""
+    def fn():
+        who = npc or os.environ.get('KCDMP_RIG_W236_RIDER', 'ttkc_drozd')
+        at = _xyz(r.a.ask(NPC_AT % who, 'W236T', 5))
+        if not at: return False, 'no-npc', who
+        r.a.teleport(at[0] + 4, at[1]); r.b.teleport(at[0] + 14, at[1] + 6); time.sleep(12)   # his copy is within the mod's 80 m
+        row = {'npc': who, 'horse': r.a.ask(RIDE % who, 'W236R', 8)}
+        if row['horse'] in (None, 'none'): return False, 'no-horse', row
+        def until(c, want, secs):
+            t0 = time.time()
+            while time.time() - t0 < secs:
+                if c.ask(SITS % who, 'W236S', 4) == want: return round(time.time() - t0, 1)
+                time.sleep(0.5)
+            return None
+        row['host_sits_s'] = until(r.a, 'true', 15); row['joiner_sits_s'] = until(r.b, 'true', 30)
+        if row['host_sits_s'] is None or row['joiner_sits_s'] is None: return False, 'not-staged', row
+        time.sleep(5); m = r.b.mark()
+        r.b.lua('local e = System.GetEntityByName("%s"); if e then e.human:ForceDismount() end' % who)
+        row['off_s'] = until(r.b, 'false', 8)
+        if row['off_s'] is None: return False, 'not-staged', row
+        row['up_again_s'] = until(r.b, 'true', 20)
+        row['host_still'] = r.a.ask(SITS % who, 'W236S', 4)
+        row['lines'] = [l.strip()[-140:] for l in r.b.lines(r.b.klog, m['k']) if 'W236-RIDER' in l][:4]
+        ok = row['up_again_s'] is not None
+        r.a.lua('local e = System.GetEntityByName("%s"); if e then e.human:ForceDismount() end' % who); time.sleep(8)
+        return (not ok if twin else ok), ('twin-' if twin else '') + ('ok' if ok else 'stays-on-foot'), row
+    return fn
+
+
 def plans(r, name, args):
     import scenarios as S
     J = ('join', S.s_join(r))
@@ -358,4 +387,5 @@ def plans(r, name, args):
         'w236arrest': [J, ('arrest', arrest(r))],
         'w236talk': [J, ('talk-far', talk_far(r))],
         'w236scene': [J, ('scene-end', scene_end(r))],
+        'w236rider': [J, ('rider', rider(r))],
     }.get(name)

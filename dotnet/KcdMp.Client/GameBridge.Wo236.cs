@@ -36,6 +36,15 @@ public partial class GameBridge
         switch (name)
         {
             case "w236_status": Console.WriteLine(Wo236StatsLine()); return;
+            case "w236_fault" when Environment.GetEnvironmentVariable("KCDMP_TEST_W221") == "1" && arg == "arrest" && W137Joiner:
+            {   // the bench only: the step the field's joiner sent when a guard arrested him, through the same checks as a real one
+                const string path = "Barbora.open_world.nextnextgenpunishment.arrestdialogue.straze__zatykaci_dialog", port = "normalarrestentered";
+                uint closure = 0x8000FE00u + (uint)(Environment.TickCount64 / 1000 % 250);
+                bool kept = Wo236OwnArrest(path, port, "not replayed");
+                if (!kept) _ = Wo137SendAsync(Protocol.QuestAskUp, Protocol.JoinTargetHost, Protocol.QuestAskOutPortReplay, closure, Wo200Rules.ReplayText(closure, closure & 0x7FFFFFFF, port, path));
+                Console.WriteLine($"W236-FAULT arrest: {(kept ? "kept here" : "sent to the host")}");
+                return;
+            }
             case "w236_fault" when Environment.GetEnvironmentVariable("KCDMP_TEST_W221") == "1" && arg is "long" or "drop":   // the bench only
                 _ = Task.Run(async () => Console.WriteLine($"W236-FAULT {arg}: {await _combat.BenchFaultAsync(arg)}, {_nativeBound.Count} bodies believed bound"));
                 return;
