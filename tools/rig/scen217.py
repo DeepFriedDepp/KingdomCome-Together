@@ -349,12 +349,20 @@ def p0_role(r, who, sale_keys=os.environ.get('KCDMP_RIG_SALE_KEYS', 'a,wait1.5,e
             for ent in [e for e in shops0.split(';') if '@' in e][1:4]:   # not the first: the trade step's
                 npc, at = ent.split('@'); x, y, z = (float(v) for v in at.split(','))
                 row['fallback'] = 'merchant-goodbye'
+                m_t = c.mark()
                 cid, st, origin, det = talk_once(c, npc, x, y, z)
                 row.update(det)
                 if not cid: row.setdefault('refused', []).append(npc); continue
                 row.update(cid=cid, start_s=st, origin=origin)
                 end, chosen, _ = play_out(c, cid, prefer=r'(?i)nashledanou|sbohem|rozlouc|goodbye|konec')
                 row.update(ended=end, decisions=len(chosen), chosen=chosen[-3:])
+                # WO-236: a merchant's only line can be his shop: the screen this talk opened is closed the player's way (left open, every later
+                # key of this copy went into it: the trade, the forced talk and the host's drops of that run all failed behind it)
+                row['shop_opened'] = bool(_wait_any(c, m_t['k'], SCREEN_IN, 5)[0])
+                if row['shop_opened']:
+                    import keys
+                    k = keys.Keys(_S().rec_of(c), 'wo236-shop'); time.sleep(2.0)
+                    row['frame_shop'] = shot(r, c, 'p0-%s-talk-shop' % who); row['esc'] = esc(c, k); k.release()
                 break
         row['ok'] = bool(row.get('cid')) and (99 if row.get('start_s') is None else row['start_s']) <= 2.0 and bool(row.get('ended'))
         rows.append(row); note(r, 'w217-p0', role=who, **row)
