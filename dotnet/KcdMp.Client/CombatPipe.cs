@@ -2392,6 +2392,16 @@ public sealed partial class CombatPipe : IAsyncDisposable
         if (myPipe is not null && ReferenceEquals(_pipe, myPipe)) Drop();
     }
 
+    /// <summary>WO-236, the bench only (the caller checks): "long" = one message past the DLL's 1,024 bytes (the field's was a camera batch
+    /// of 1,827); "drop" = the connection is cut, as the DLL cut it then.</summary>
+    internal async Task<string> BenchFaultAsync(string what)
+    {
+        if (what == "long") return await SendAsync(0x6F, new byte[1827], default) ? "accepted" : "answered as failed or not sent";
+        if (what != "drop") return "unknown";
+        _pipe?.Dispose();
+        return "cut";
+    }
+
     private async Task<bool> SendAsync(byte type, byte[] payload, CancellationToken ct)
         => (await SendForResultAsync(type, payload, ct)).Ok;
 

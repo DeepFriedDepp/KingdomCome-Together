@@ -36677,6 +36677,8 @@ do
             if (h.notHereAt or -1e9) < os.clock() - 60 then
                 h.notHereAt = os.clock()
                 mp_log("WO221-HORSE joiner: the record's horse " .. rec .. " is not in this game now (far from this player): set when it is")
+                -- WO-236: the bench found a horse 900 m off by its name, so one that is not found is not merely far: he is told, once
+                if h.told ~= rec and KCD2MP_ShowInteractionMsg then h.told = rec; KCD2MP_ShowInteractionMsg("Your horse is not in this world now. A whistle will not bring it.") end
             end
             return localName
         end

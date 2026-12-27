@@ -36,6 +36,9 @@ public partial class GameBridge
         switch (name)
         {
             case "w236_status": Console.WriteLine(Wo236StatsLine()); return;
+            case "w236_fault" when Environment.GetEnvironmentVariable("KCDMP_TEST_W221") == "1" && arg is "long" or "drop":   // the bench only
+                _ = Task.Run(async () => Console.WriteLine($"W236-FAULT {arg}: {await _combat.BenchFaultAsync(arg)}, {_nativeBound.Count} bodies believed bound"));
+                return;
             case "w236_cfg":
                 if (!Wo236Rules.TryParseCfg(arg, out string k, out bool on)) { Console.WriteLine($"MP-W236 cfg refused: '{arg}'"); return; }
                 _w236On[k] = on;

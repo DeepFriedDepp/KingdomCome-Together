@@ -22,6 +22,7 @@ the tick is live (the launcher's VerifyInjectionAsync); then the agent starts wi
     python tools/rig/pair.py collect <tag>               both bundles (LogPack) into the run folder
     python tools/rig/pair.py down                        agents, relay, both games (recorded processes only)
 """
+from concurrent.futures import ThreadPoolExecutor
 import glob, json, os, re, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -515,8 +516,7 @@ def start_agent(cid, role, port, twin=False):
 
 def collect(tag):
     """Both copies' files into <run>\\bundles\\<tag>-<id>\\ (the launcher's bundle layout), then LogPack's bundle."""
-    out = {}
-    for cid in ('A', 'B'):
+    def one(cid):
         p = plan(cid)
         d = os.path.join(rig.run_dir(), 'bundles', '%s-%s' % (tag, cid))
         if os.path.isdir(d): shutil.rmtree(d)
@@ -540,8 +540,10 @@ def collect(tag):
         if os.path.exists(tool):
             r = subprocess.run([tool, d, packed, '--no-verify'], capture_output=True, text=True)
             rig.note('pack', copy=cid, out=r.stdout[-400:])
-        out[cid] = d
         rig.say('bundle', cid, d)
+        return d
+    # WO-236: both copies at the same time (each took up to 4 minutes, one after the other, with both games still up)
+    with ThreadPoolExecutor(2) as ex: out = dict(zip(('A', 'B'), ex.map(one, ('A', 'B'))))
     judge_run(tag, out)
     return out
 
