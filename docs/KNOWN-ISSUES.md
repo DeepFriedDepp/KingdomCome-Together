@@ -481,6 +481,23 @@ New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Be
 - **The game's combat debug keys** still work in a session when the game runs with developer mode (the Modding Tools build):
   Ctrl+Shift with a number-pad key forces fighters into attacks, blocks or zones. Only the debug **text** is turned off. Do not press them in co-op.
 
+## Fixed in 0.67.3
+
+"Seen" = made to happen on our two-game bench, with the fix on and with it off. The rest rests on the last session's logs and offline tests.
+
+- **People frozen on the joiner's screen after his game stood still for some seconds** (`mp_w236 pipe_heal`; seen).
+- **The joiner's arrest played in the host's world too**, which could leave the host on a black screen (`own_crime`; seen).
+- **Both players dead woke one by one into the same fight**: the host's last save loads and the joiner follows (`both_dead`; seen). One
+  player dead alone wakes as before.
+- **A partner's loot lost when his game dropped out between the asking and the getting** (`loot_back`; seen).
+- **The listener left up to 112 m away from the conversation he listens to** (`place`; seen).
+- **A scene on the host's game waiting for ever for its end signal** (`scene_end`), **a speaker pulled back and forth while he talks**
+  (`speaker`), **riders on foot beside their horses** (`riders`), **a man lifted right after a choke hidden instead of carried**
+  (`carry_again`): written from the logs and the code; press `.` if you see one of them.
+- **A save of your own moved away as "a save of the host's world"** (`own_saves`).
+- **Your co-op characters deleted by the uninstaller.**
+- **The host's Windows account and computer name inside the world a joiner receives.**
+
 ## Fixed in 0.67.2
 
 - **A story conversation the joiner started played on the joiner's game only** (or the host's world played its own copy as well),
