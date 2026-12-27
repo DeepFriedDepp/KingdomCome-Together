@@ -398,6 +398,7 @@ public static class Wo216Rules
             int nl = body[o];
             if (nl == 0 || nl > 64 || o + 1 + nl + 2 > body.Length) return false;
             string name = Encoding.ASCII.GetString(body.Slice(o + 1, nl));
+            if (!ExtraCodec.IsName(name)) return false;   // WO-236: the name goes into script lines
             o += 1 + nl;
             int nrec = body[o + 1];
             o += 2;

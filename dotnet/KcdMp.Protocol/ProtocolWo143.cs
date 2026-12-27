@@ -137,6 +137,13 @@ public static class ExtraCodec
     public static byte[] BuildUp(byte target, byte kind, IReadOnlyList<ExtraRow> rows)
         => Protocol.BuildJoinUp(Protocol.ActivityExtraUp, target, 0, BuildBody(kind, rows));
 
+    /// <summary>WO-236: a body's name goes into script lines on the other side: letters, digits and underscores, nothing else.</summary>
+    public static bool IsName(string s)
+    {
+        foreach (char c in s) if (!char.IsAsciiLetterOrDigit(c) && c != '_') return false;
+        return s.Length > 0;
+    }
+
     static bool GetText(ReadOnlySpan<byte> b, ref int o, int max, bool allowEmpty, out string s)
     {
         s = "";
@@ -160,7 +167,7 @@ public static class ExtraCodec
         int o = 2;
         for (int i = 0; i < count; i++)
         {
-            if (!GetText(body, ref o, Protocol.MaxNpcNameLen, false, out var name)) return false;
+            if (!GetText(body, ref o, Protocol.MaxNpcNameLen, false, out var name) || !IsName(name)) return false;
             switch (kind)
             {
                 case Protocol.ExtraKindHands:
@@ -188,7 +195,7 @@ public static class ExtraCodec
                     if (o >= body.Length) return false;
                     byte tk = body[o++];
                     if (tk > Protocol.LookNpc) return false;
-                    if (!GetText(body, ref o, Protocol.MaxNpcNameLen, true, out var target)) return false;
+                    if (!GetText(body, ref o, Protocol.MaxNpcNameLen, true, out var target) || (target.Length > 0 && !IsName(target))) return false;
                     rows.Add(new ExtraRow { Name = name, TargetKind = tk, Target = target });
                     break;
                 }
@@ -203,7 +210,7 @@ public static class ExtraCodec
                 }
                 case Protocol.ExtraKindMount:
                 {
-                    if (!GetText(body, ref o, Protocol.MaxNpcNameLen, true, out var horse)) return false;
+                    if (!GetText(body, ref o, Protocol.MaxNpcNameLen, true, out var horse) || (horse.Length > 0 && !IsName(horse))) return false;
                     rows.Add(new ExtraRow { Name = name, Target = horse });
                     break;
                 }
