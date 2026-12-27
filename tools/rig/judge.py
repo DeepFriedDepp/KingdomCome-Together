@@ -153,6 +153,8 @@ class Logs:
                 if self.start is None: self.start = t
                 if QUIT_LINE.search(line): quit_t = t
                 if BAD_LINES.search(line): bad.append((t, 'agent.log', line.strip()))
+                # the host loads: he sends nothing, and the age of his last word (act_lag_ms) grows with nothing waiting here
+                if 'the host started a load' in line: loading = t if loading is None else loading
                 if 'MP-JOIN joiner:' in line:
                     if ' requested from the host' in line: loading = t if loading is None else loading
                     elif 'ready sent for join' in line and loading is not None: loads.append((loading, t)); loading = None

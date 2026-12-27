@@ -95,6 +95,9 @@ class Case(unittest.TestCase):
         self.passes(join_agent=[(20, ask), (33, ready)] + q)
         self.fails('queue', join_agent=[(10, ask), (25, ready)] + q)     # behind after the load
         self.fails('queue', join_agent=[(20, ask)] + q)                  # a load that never ended
+        hl = (28, 'MP-HENRY joiner: the host started a load -- this game\'s progress from here on is NOT kept')
+        self.passes(join_agent=[hl, (40, ask), (45, ready)] + q)         # the host loads: he is silent, nothing waits here
+        self.fails('queue', join_agent=[hl] + q)                         # and the joiner never followed
 
     def test_moved_alone(self):
         jump = lambda i: [200, 0, 0] if i >= 60 else [0, 0, 0]
