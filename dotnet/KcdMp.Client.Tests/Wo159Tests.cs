@@ -57,6 +57,22 @@ public class Wo159Tests : IDisposable
     // ------------------------------------------------------------------ re-key
 
     [Fact]
+    public void A_save_sent_to_a_joiner_names_nobody_and_is_otherwise_the_same()
+    {
+        var src = WithGameHeader(WhsSaveTests.File(new Spec { Seed = StartSeed, Pristine = true }));
+        var o = WhsSave.WithDescription(src, Wo159.ScrubNames);
+        Assert.True(WhsSave.Verify(o).Ok);
+        Assert.Equal(WhsSave.Inflate(src).Raw, WhsSave.Inflate(o).Raw);
+        string before = WhsSave.Inflate(src).Desc, d = WhsSave.Inflate(o).Desc;
+        Assert.Contains("someaccount", before);   // the twin: the file as it was sent until now
+        Assert.DoesNotContain("someaccount", d);
+        Assert.Contains("UserName=\"\"", d);
+        Assert.Contains("BuildComputer=\"\"", d);
+        Assert.Contains("S_ModInfo", d);          // everything else in the header stands
+        Assert.Same(o, WhsSave.WithDescription(o, Wo159.ScrubNames));
+    }
+
+    [Fact]
     public void Rekey_changes_only_the_seed_and_clears_the_account_name_and_the_mods_list()
     {
         var src = WithGameHeader(WhsSaveTests.File(new Spec { Seed = StartSeed, Pristine = true }));

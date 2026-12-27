@@ -250,16 +250,14 @@ public class Wo123Tests : IDisposable
     }
 
     [Fact]
-    public void A_valid_save_that_is_not_the_offered_world_is_refused()
+    public void The_offers_md5_is_the_hosts_own_files_and_the_sha256_is_the_sent_ones()
     {
         var save = WhsSaveTests.SyntheticSave();
         var other = Md5Of(WhsSaveTests.SyntheticSave("another-world"));
         var tx = new WorldSender(save, 0x52, 1, 3, other, chunkSize: 8192, windowBytes: 32768);
         var (ok, reason, why, _, _, _) = Transfer(tx);
-        Assert.False(ok);
-        Assert.Equal(Protocol.JoinAbortVerifyFailed, reason);
-        Assert.Contains("offered world", why);
-        Assert.Empty(Directory.GetFiles(_dir));
+        // WO-236: the names are cleared from what is sent, so its md5 is another than the one the records are kept by
+        Assert.True(ok, $"{reason} {why}");
     }
 
     [Fact]

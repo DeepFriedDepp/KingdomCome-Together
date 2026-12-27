@@ -500,6 +500,16 @@ public partial class GameBridge
                 Console.WriteLine($"MP-JOIN host: join 0x{j.JoinId:x8}: {save.Display} failed WhsSave.Verify before sending ({(v.Ok ? "md5 changed since it was announced" : v.Reason)}) -- abort");
                 return;
             }
+            // WO-236: the save's header holds this PC's account and computer name; they never leave it. The offer still names the save by its
+            // own md5 (the key both games pair their records by); what is sent is held to the offer's sha256 and its own signature.
+            bytes = WhsSave.WithDescription(bytes, Wo159.ScrubNames);
+            var sv = WhsSave.Verify(bytes);
+            if (!sv.Ok)
+            {
+                abortReason = Protocol.JoinAbortSaveFailed; resumeReason = "failed";
+                Console.WriteLine($"MP-JOIN host: join 0x{j.JoinId:x8}: the save without this PC's names does not verify ({sv.Reason}) -- abort");
+                return;
+            }
             if (bytes.Length > Protocol.WorldMaxBytes) { abortReason = Protocol.JoinAbortTooBig; resumeReason = "failed"; return; }
             if (_hostWorldHenry == false)   // WO-125: only reachable when the world was unknown until this save
             {

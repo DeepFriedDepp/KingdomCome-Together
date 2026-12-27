@@ -187,8 +187,8 @@ public sealed class WorldReceiver : IDisposable
                 $"sha256 {Convert.ToHexString(Sha256)[..16].ToLowerInvariant()} does not match the offer's {Convert.ToHexString(Offer.Sha256)[..16].ToLowerInvariant()}");
         var v = WhsSave.VerifyFile(PartPath);
         if (!v.Ok) return Fail(Protocol.JoinAbortVerifyFailed, "WhsSave.Verify: " + v.Reason);
-        if (!string.Equals(v.Md5, Convert.ToHexString(Offer.Md5), StringComparison.OrdinalIgnoreCase))
-            return Fail(Protocol.JoinAbortVerifyFailed, $"the save's md5 {v.Md5[..8].ToLowerInvariant()} is not the offered world's {Convert.ToHexString(Offer.Md5)[..8].ToLowerInvariant()}");
+        // WO-236: the offer's md5 is the host's own file's (the records' key); the file sent has the host's names cleared, so its md5 is another.
+        // The sha256 above is of what was sent.
         try
         {
             if (File.Exists(FinalPath)) File.Delete(FinalPath);

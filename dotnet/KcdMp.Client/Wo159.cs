@@ -128,6 +128,9 @@ public static class Wo159
     public static string ScrubDescription(string desc) =>
         UsedModsRx.Replace(NamesRx.Replace(desc, m => m.Groups[1].Value + "=\"\""), "<UsedMods>\n\t</UsedMods>");
 
+    /// <summary>WO-236: only the account's and the PC's name cleared (a joiner needs the rest as it is).</summary>
+    public static string ScrubNames(string desc) => NamesRx.Replace(desc, m => m.Groups[1].Value + "=\"\"");
+
     /// <summary>A copy of <paramref name="file"/> with playthrough seed <paramref name="seed"/> (body 0x01FB) and a scrubbed description; re-signed.</summary>
     public static byte[] Rekey(byte[] file, uint seed)
     {

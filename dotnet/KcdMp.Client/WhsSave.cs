@@ -208,6 +208,28 @@ public static partial class WhsSave
         return outBytes;
     }
 
+    /// <summary>
+    /// WO-236: the same save with another description: every data block stays byte for byte, only the header and the footer's md5 change.
+    /// </summary>
+    public static byte[] WithDescription(byte[] file, Func<string, string> change)
+    {
+        var c = Inflate(file);
+        byte[] desc = Encoding.UTF8.GetBytes(change(Encoding.UTF8.GetString(c.DescBytes)));
+        if (desc.AsSpan().SequenceEqual(c.DescBytes)) return file;
+        int blocks = 8 + c.DescBytes.Length, tail = file.Length - FooterLen;
+        var body = new byte[8 + desc.Length + (tail - blocks)];
+        BinaryPrimitives.WriteUInt32LittleEndian(body, 0xFFFFFFFFu);
+        BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(4), desc.Length);
+        desc.CopyTo(body, 8);
+        file.AsSpan(blocks, tail - blocks).CopyTo(body.AsSpan(8 + desc.Length));
+        var o = new byte[body.Length + FooterLen];
+        body.CopyTo(o, 0);
+        "0XBP"u8.CopyTo(o.AsSpan(body.Length));
+        FooterMd5(body, c.FooterTail).CopyTo(o, body.Length + 4);
+        c.FooterTail.CopyTo(o, body.Length + 20);
+        return o;
+    }
+
     /// <summary>Only the non-identifying header fields (the description also carries machine and account names).</summary>
     public static SortedDictionary<string, string> DescriptionSummary(string desc)
     {
