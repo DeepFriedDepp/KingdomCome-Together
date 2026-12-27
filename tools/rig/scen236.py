@@ -377,8 +377,8 @@ def scene_end(r, twin=TWIN, scene=SCENE):
 
 # ---------------------------------------------------------------- a rider who does not stay up
 
-RIDE = ('local h, hd, q = nil, 1e9, nil; local e = System.GetEntityByName("%s"); if e then q = e:GetWorldPos(); for _, x in ipairs(System.GetEntitiesByClass("Horse") or {}) do local p = x:GetWorldPos(); '
-        'local k = (p.x-q.x)^2 + (p.y-q.y)^2; if k < hd then h, hd = x, k end end end; '
+RIDE = ('local h, hd, q = nil, 1e9, nil; local e = System.GetEntityByName("%s"); if e then q = e:GetWorldPos(); for _, x in ipairs(System.GetEntitiesByClass("Horse") or {}) do local p = x:GetWorldPos(); if not x:GetName():find("[^%%w_]") then '   # a shared horse: a plain name
+        'local k = (p.x-q.x)^2 + (p.y-q.y)^2; if k < hd then h, hd = x, k end end end end; '
         'if h then h:SetWorldPos({ x = q.x + 1.5, y = q.y, z = q.z + 0.1 }); W236RH = h; Script.SetTimer(1500, function() pcall(function() e.human:ForceMount(h.id) end) end) end; '
         'System.LogAlways("[W236R] " .. (h and h:GetName() or "none"))')
 SITS = ('local e = System.GetEntityByName("%s"); local s = "gone"; if e then local ok, v = pcall(function() return e.human:IsMounted() end); s = ok and tostring(v) or "?" end; '
