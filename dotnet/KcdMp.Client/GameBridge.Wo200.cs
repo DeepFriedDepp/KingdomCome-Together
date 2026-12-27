@@ -344,6 +344,7 @@ public partial class GameBridge
         // the talk's -- not "own", never sent, and its game start went unseen: no dice order, the table refused. With w232_dice_npc the
         // start is seen in whatever dialogue this joiner's game runs (Wo232DiceStart still asks only for a copy in his conversation)
         if ((send || (W137Joiner && W232On("w232_dice_npc"))) && W231On("w231_dice_own") && Wo231Rules.IsMinigameStart(path, port)) { send = false; Wo231DiceNotSent(closure, path, port); }
+        if (send && Wo236OwnArrest(path, port, "not replayed")) send = false;
         var g = Wo200Graph();
         if (g is not null)
         {
@@ -458,6 +459,7 @@ public partial class GameBridge
             _ = Wo137SendAsync(Protocol.QuestHostUp, src, Protocol.QuestHostReplayAck, tok, Wo200Rules.AckText(closure, "refused-minigame", -1, path));
             return;
         }
+        if (Wo236RefuseArrest(src, tok, closure, path, port)) return;   // WO-236: a partner's arrest is his own
         if (Wo231StepRefuse(src, tok, closure, path, port)) return;   // WO-231 Phase 3.A: a step is taken once
         if (!W200("s1_replay"))
         {

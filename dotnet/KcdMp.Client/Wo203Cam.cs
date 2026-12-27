@@ -148,8 +148,20 @@ public static class Wo203CamRules
 
     public const int MaxSamplesPerMessage = 3;
 
-    /// <summary>The most samples one op 94 call carries to the DLL (its ring keeps 48; the newest are what plays).</summary>
-    public const int MaxSamplesPerCall = 32;
+    /// <summary>The most samples one op 94 call carries to the DLL: 17 of 57 bytes stay under the pipe's 1,024 bytes. (32 until WO-236:
+    /// after 0.6 s without a call the message was too long, the DLL closed the pipe and every copy lost its mover -- 40 of 329 bench runs.)</summary>
+    public const int MaxSamplesPerCall = 17;
+    /// <summary>Waiting samples beyond the DLL's own ring (48) are older than anything it can play.</summary>
+    public const int MaxSamplesWaiting = 48;
+
+    /// <summary>What goes out now: the newest <see cref="MaxSamplesWaiting"/>, in order, in calls of at most <paramref name="perCall"/>.</summary>
+    public static List<List<T>> Calls<T>(IReadOnlyList<T> waiting, int perCall = MaxSamplesPerCall)
+    {
+        var calls = new List<List<T>>();
+        for (int i = Math.Max(0, waiting.Count - MaxSamplesWaiting); i < waiting.Count; i += perCall)
+            calls.Add([.. waiting.Skip(i).Take(perCall)]);
+        return calls;
+    }
 
     private static string F(float v, string fmt) => v.ToString(fmt, Inv);
 

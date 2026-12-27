@@ -49,6 +49,7 @@
 #include "instance.h"
 #include "wo206.h"
 #include "wo218_rules.h"
+#include "wo236_rules.h"
 #include "wo224.h"
 #include "log.h"
 
@@ -846,9 +847,26 @@ void serve(HANDLE h) {
         // Bound the payload before allocating: the pipe is local, but a
         // malformed length should not turn into a huge allocation. WO-118:
         // the sample batch alone may run to kNpcSamplesMaxLen.
-        if (len > 1024 && !((type == kNpcSamples || type == wo218rules::kBatch) && len <= kNpcSamplesMaxLen)) {
+        // WO-236: a message too long is read to its end, thrown away and answered as failed; the connection (and every body bound on it) stays.
+        static const bool s_heal = !wo236rules::twin_off(std::getenv("KCDMP_TEST_W236_OFF"), "pipe_heal");
+        const auto take = wo236rules::frame(len, type == kNpcSamples || type == wo218rules::kBatch, kNpcSamplesMaxLen, s_heal);
+        if (take == wo236rules::Frame::HangUp) {
             logf("PIPE: payload of %u bytes is out of range; dropping the connection", len);
             break;
+        }
+        if (take == wo236rules::Frame::Skip) {
+            BYTE junk[1024];
+            uint16_t left = len;
+            while (left) {
+                const uint16_t n = left < sizeof junk ? left : static_cast<uint16_t>(sizeof junk);
+                if (!read_all(h, junk, n)) break;
+                left = static_cast<uint16_t>(left - n);
+            }
+            if (left) break;
+            const uint8_t sseq = g_seq++;
+            logf("PIPE: a message of type 0x%02X with %u bytes is too long: skipped and answered as failed, the connection stays", type, len);
+            send_result(h, false, sseq);
+            continue;
         }
         BYTE body[kNpcSamplesMaxLen];
         if (len && !read_all(h, body, len)) break;

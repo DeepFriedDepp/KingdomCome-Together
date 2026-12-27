@@ -3,6 +3,7 @@
 // content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
 #include "wo202.h"
 #include "wo202_rules.h"
+#include "wo236_rules.h"
 #include "npc_drive.h"
 #include "wo225.h"
 #include "carry_out.h"
@@ -265,7 +266,7 @@ struct InSample {
     bool     haveSt2 = false;      // WO-121: pipe flag 0x80 -- a peer's avatar sample carries its v8 state block
     motion::State2 st2{};
 };
-struct InHold { char name[64]{}; uint16_t ms = 0; };
+struct InHold { char name[64]{}; uint16_t ms = 0; bool talk = false; };   // WO-236: talk = a speaker of a conversation
 
 std::mutex            g_inboxMutex;
 std::vector<InSample> g_inSamples;
@@ -367,6 +368,7 @@ struct Puppet {
     double   lateApplied = 0;       // the jitter allowance in use (slewed toward late_target)
     double   playout = -1;          // WO-213 E.1: the applied play-out delay (s; -1 = not started), slewed toward playoutTarget
     double   playoutTarget = 0, playoutAt = -1e9;
+    double   talkUntil = 0;         // WO-236: a speaker of a conversation, held for it until then
     double   holdUntil = 0;
     double   holdStartedAt = 0;     // WO-166 C4: when this stretch of holds began
     double   holdCooldownUntil = 0; // WO-166 C4: no new hold before this (the writer catches up)
@@ -780,7 +782,7 @@ bool write_one(Puppet& p, void* e, const float pose[4], bool* wrote) {
             const double nowP = now_s();
             if (nowP - p.bigPullAt <= 30.0) {
                 if (nowP - p.engineHoldEndedAt > 600.0) p.engineHoldS = 60.0;
-                p.engineHoldUntil = nowP + p.engineHoldS;
+                p.engineHoldUntil = nowP + wo236rules::engine_hold_s(nowP < p.talkUntil, p.engineHoldS);
                 p.engineHoldHost[0] = pose[0]; p.engineHoldHost[1] = pose[1]; p.engineHoldHost[2] = pose[2];
                 const uint32_t k = c_engineHolds.fetch_add(1, std::memory_order_relaxed) + 1;
                 if (k <= 200 || k % 50 == 0)
@@ -1023,6 +1025,8 @@ uint8_t on_hold(const uint8_t* body, size_t len) {
     if (len < 4) return kBadRequest;
     InHold h{};
     std::memcpy(&h.ms, body, 2);
+    h.talk = (h.ms & wo236rules::kTalkHoldBit) != 0;
+    h.ms = static_cast<uint16_t>(h.ms & ~wo236rules::kTalkHoldBit);
     const uint8_t nl = body[2];
     if (nl == 0 || nl > 63 || static_cast<size_t>(3 + nl) != len) return kBadRequest;
     std::memcpy(h.name, body + 3, nl); h.name[nl] = 0;
@@ -1263,6 +1267,23 @@ void tick() {
         if (it != g_bound.end()) {
             Puppet& hp = it->second;
             double until = now + h.ms / 1000.0;
+            // WO-236: a speaker is brought to his host NPC's place first and stands then (field 12-17: this hold and the 80 cm rule below
+            // undid each other once a second for the whole talk)
+            if (h.talk) {
+                auto ts = g_streams.find(hp.key);
+                void* te = engine::entity_by_id(hp.eid);
+                float tp[3];
+                if (te && ts != g_streams.end() && ts->second.n > 0 && read_pos(te, tp)) {
+                    const RingSample& a = ts->second.ring[ts->second.n - 1];
+                    const float off = std::sqrt((a.x - tp[0]) * (a.x - tp[0]) + (a.y - tp[1]) * (a.y - tp[1]));
+                    const bool held = now < hp.talkUntil && now < hp.holdUntil;
+                    if (!wo236rules::talk_hold_starts(held, off)) {
+                        hp.talkUntil = until;   // still a speaker (the engine-hold rule reads it), but the writer moves him
+                        continue;
+                    }
+                }
+                hp.talkUntil = until;
+            } else if (now >= hp.holdUntil) hp.talkUntil = 0;
             // WO-187 B2: a copy whose host NPC runs keeps following its stream through the swing (the swing still plays)
             if (wo187::chase_follow_on()) {
                 auto cs = g_streams.find(hp.key);
@@ -1475,7 +1496,7 @@ void tick() {
                 const RingSample& a = s.ring[s.n - 1];
                 const float dx = a.x - bp[0], dy = a.y - bp[1];
                 const float d = std::sqrt(dx * dx + dy * dy);
-                if (d * 100.0f > s_driftCm) {
+                if (d * 100.0f > wo236rules::hold_end_cm(now < p.talkUntil, s_driftCm)) {
                     p.holdUntil = now;
                     static uint32_t s_n = 0;
                     if (++s_n <= 40 || s_n % 200 == 0)

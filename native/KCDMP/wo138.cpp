@@ -367,7 +367,7 @@ void read_attrs(Tracked& t) {
         if (!rttr::soul_state(soul, "health", &hp)) hp = -1.0f;
         rttr::soul_bool(soul, "IsDead", &dead);
         rttr::soul_bool(soul, "IsUnconscious", &ko);
-        if (!t.notHuman) rttr::combat_bool(soul, "HasWeaponInHand", &drawn);
+        if (!t.notHuman) rttr::weapon_in_hand(soul, &drawn);   // WO-236: the old property read failed on every call: "drawn" was always false
     }
     t.s.hp = hp; t.s.dead = dead; t.s.ko = ko; t.s.drawn = drawn;
     t.haveAttr = true;

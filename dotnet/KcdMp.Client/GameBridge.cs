@@ -1862,6 +1862,7 @@ public partial class GameBridge(ClientConfig config)
         Wo231OnConnect(cts.Token);           // WO-231: the switches
         Wo232OnConnect(cts.Token);           // WO-232: the switches
         Wo233OnConnect(cts.Token);           // WO-233: the switches
+        Wo236OnConnect();                    // WO-236: the switches
         Wo147OnConnect(cts.Token);           // WO-147: the joiner fights hostile copies, destructive quest steps checked, the leash's stats
         Wo148OnConnect(cts.Token);           // WO-148: carrying on the other screen (the carrier owns the body; the host's world decides)
         Wo154MenuOnConnect(cts.Token);       // WO-154 7b: the mod menu (the saved choices, the host's levers, fast travel)
@@ -6410,6 +6411,9 @@ public partial class GameBridge(ClientConfig config)
             case string w232 when w232.StartsWith("w232_", StringComparison.Ordinal):   // WO-232: the switches, the status
                 Wo232OnEvent(name, arg);
                 return;
+            case string w236 when w236.StartsWith("w236_", StringComparison.Ordinal):   // WO-236: the switches, the status
+                Wo236OnEvent(name, arg);
+                return;
             case string w233 when w233.StartsWith("w233_", StringComparison.Ordinal):   // WO-233: the switches, the status
                 Wo233OnEvent(name, arg);
                 return;
@@ -7269,8 +7273,10 @@ public partial class GameBridge(ClientConfig config)
             }
             case "npc_native_hold":
             {
-                if (p.Length != 2 || !NpcNamePattern.IsMatch(p[0]) || p[0].Length > NativeNpcCodec.MaxNameLen
+                bool talk = p.Length == 3 && p[2] == "talk";   // WO-236: a speaker of a conversation
+                if ((p.Length != 2 && !talk) || !NpcNamePattern.IsMatch(p[0]) || p[0].Length > NativeNpcCodec.MaxNameLen
                     || !ushort.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out ushort ms)) return;
+                ms = Wo236Rules.HoldWord(ms, talk);
                 Interlocked.Increment(ref _nativeHolds);
                 string holdName = p[0];
                 // PR11: a swing's hold is due now -- at the pipe's gate it goes before the background polls
@@ -7393,6 +7399,7 @@ public partial class GameBridge(ClientConfig config)
             if (!_combat.IsConnected && !await _combat.EnsureConnectedAsync(ct)) return;
             var st = await _combat.NpcStatusAsync(ct);
             if (st is not { } s) return;
+            await Wo236CheckBindsAsync(s.Bound);   // WO-236: the DLL's word on what it moves against this agent's
             await ExecLuaAsync(FormattableString.Invariant(
                 $"if KCD2MP_NpcNativeAlive then KCD2MP_NpcNativeAlive({(s.Armed ? 1 : 0)}, {(s.NativeOn ? 1 : 0)}, {s.Bound}, {s.Writing}) end"));
             if ((++_nativeHeartbeats % 10) == 0)

@@ -59,6 +59,7 @@ public partial class GameBridge
         Wo231Tick(n);                                     // WO-231: the switches, the stats, the partner's word (Phase 1)
         Wo232Tick(n);                                     // WO-232: the switches, the stats
         Wo233Tick(n);                                     // WO-233: the switches, the stats
+        Wo236Tick(n);                                     // WO-236: the switches, the stats, the owner of the joiner's place
         Wo224Tick(n);                                     // WO-224: the native word, the status, a clinch nobody speaks of any more
     }
 

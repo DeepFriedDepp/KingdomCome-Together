@@ -403,6 +403,10 @@ public sealed partial class CombatPipe : IAsyncDisposable
 
     public bool IsConnected => _pipe?.IsConnected == true;
 
+    /// <summary>WO-236: counts the connections made; another number means the DLL has forgotten what the last one bound.</summary>
+    public int Generation => Volatile.Read(ref _generation);
+    private int _generation;
+
     /// <summary>
     /// Connect if not already connected. Returns false when the DLL is absent,
     /// which is a normal state rather than an error.
@@ -435,6 +439,7 @@ public sealed partial class CombatPipe : IAsyncDisposable
             }
 
             _warnedUnavailable = false;
+            Interlocked.Increment(ref _generation);
             Console.WriteLine("[combat] connected to KCDMP.dll");
             _reader = Task.Run(ReadLoopAsync);
             return true;

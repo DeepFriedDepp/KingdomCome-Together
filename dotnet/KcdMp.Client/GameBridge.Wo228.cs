@@ -747,6 +747,7 @@ public partial class GameBridge
             if (!W137Joiner)
             {
                 if (_w228Held) await Wo228HoldAsync(null, "this game is no joiner in a host's world");
+                if (W137Host && W228On("w228_scene_close") && W236On("scene_end")) await Wo228FinishTickAsync(now);   // WO-236: the host's too
                 if (W137Host && W230On("w230_scene_both"))
                 {
                     // WO-230 (run p1b-on1): the host hears what his partner's scene leads into -- the listen is asked again while
@@ -772,11 +773,11 @@ public partial class GameBridge
     {
         W151Scene? ended = null;
         foreach (var s in _w151Scenes.Values)
-            if (s.EndAtMs > 0 && now - s.EndAtMs >= Wo228Rules.FinishAfterMs && (ended is null || s.EndAtMs < ended.EndAtMs)) ended = s;
+            if (s.EndAtMs > 0 && now - s.EndAtMs >= Wo236Rules.FinishAfterMs(W137Host) && (ended is null || s.EndAtMs < ended.EndAtMs)) ended = s;
         if (ended is null) return;
         if (_w228FinishTried.TryGetValue(ended.Name, out long last) && now - last < Wo228Rules.FinishRetryMs) return;
         if (await Wo228SceneReadAsync() is not { } v) return;
-        bool hostRuns = Wo228HostRuns(ended.Name, now);
+        bool hostRuns = !W137Host && Wo228HostRuns(ended.Name, now);   // WO-236: the host waits for nobody's game but his own
         var act = Wo228Rules.Finish(v.Active && v.Name == ended.Name, v, hostRuns);
         if (act == Wo228Rules.FinishAct.None) return;   // the engine is positioning or releasing it itself
         _w228FinishTried[ended.Name] = now;
@@ -799,7 +800,7 @@ public partial class GameBridge
         if (res == 1) Interlocked.Increment(ref _w228Finishes); else Interlocked.Increment(ref _w228FinishRefused);
         bool hostHadIt = _w228Host.Get(ended.Name, now) is not null;
         Console.WriteLine(FormattableString.Invariant(
-            $"W228-CLOSE '{ended.Name}' ended here {since:F1} s ago; its quest's finish signal never came and the host's game {(hostHadIt ? "is out of that scene" : "does not run it")} -- {(res == 1 ? "FINISHED through" : "NOT finished:")} {how} (handler={v.Handler} state={v.HandlerState})"));
+            $"W228-CLOSE '{ended.Name}' ended here {since:F1} s ago; its quest's finish signal never came{(W137Host ? "" : hostHadIt ? " and the host's game is out of that scene" : " and the host's game does not run it")} -- {(res == 1 ? "FINISHED through" : "NOT finished:")} {how} (handler={v.Handler} state={v.HandlerState})"));
     }
 
     /// <summary>Item 3: a scene ready here and waiting for a play signal that the host's game already runs (or ran) is played.</summary>
@@ -1330,7 +1331,8 @@ public partial class GameBridge
     {
         long now = Environment.TickCount64;
         long placed = Volatile.Read(ref _w228PlacedMs);
-        string? why = Wo228Rules.TrespassExempt(W228On("w228_trespass"), _w228Held, _w179Faded, placed < 0 ? -1 : now - placed, _w228Mine.Content(now) is not null, _w228PutInside);
+        string? why = Wo228Rules.TrespassExempt(W228On("w228_trespass"), _w228Held, _w179Faded, placed < 0 ? -1 : now - placed, _w228Mine.Content(now) is not null, _w228PutInside,
+                                                W236On("own_crime") && _w3cListen is { Listening: true });
         if (why is not null) Interlocked.Increment(ref _w228TrespassExempt);
         // a scene put him inside this area (placed, in his own copy of a scene, or black): his until he has left it
         if (why is not null && !why.StartsWith("held", StringComparison.Ordinal)) _w228PutInside = true;

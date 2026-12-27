@@ -231,6 +231,7 @@ public partial class GameBridge
         if (!Wo137Active(W151MirrorHolding)) { Wo137Veto("inactive"); return; }
         if (W137Host)
         {
+            if (W236On("own_crime") && Wo236Rules.IsPunishmentPath(c.Path)) { Wo137Veto("host-own-arrest"); return; }   // WO-236: each player's arrest is his own
             if (Wo137Rules.HostSendVeto(c) is { } veto) { Interlocked.Increment(ref _w137Vetoed); Wo137Veto("host-" + veto); return; }
             // WO-154 1: this world put back a value a joiner's request had put here -- the State is each world's own
             if (!c.Mirror && !c.Cascade && _w154Contest.NoteLocal(c.Path, c.Old, c.New, Environment.TickCount64, out string cwhy))
@@ -265,6 +266,7 @@ public partial class GameBridge
                 Console.WriteLine(FormattableString.Invariant($"MP-W154 joiner: {c.Path} is CONTESTED -- {jwhy}; this copy keeps its own value from now on (a per-player trigger): not applied, asked or corrected"));
             }
             if (_w154Contest.IsContested(c.Path)) { Wo137Veto("joiner-contested"); return; }
+            if (Wo236OwnArrest(c.Path, c.Port, "not asked of the host")) { Wo137Veto("joiner-own-arrest"); return; }
             if (Wo200HoldLocal(c)) { Wo137Veto("joiner-in-replay"); return; }   // WO-200 I.1: inside a conversation the host replays (or parked a moment)
             if (Wo137Rules.JoinerAskVeto(c) is { } veto)
             {

@@ -1,0 +1,127 @@
+// Copyright (C) 2026 the Kingdom Come: Together contributors (AUTHORS). SPDX-License-Identifier: GPL-3.0-only
+// GPLv3 section 7 additional terms: NOTICE. This project's own code only; Kingdom Come: Deliverance II and its
+// content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
+using System.Text;
+using KcdMp.Client;
+using KcdMp.Wire;
+using Xunit;
+
+namespace KcdMp.Client.Tests;
+
+public class Wo236Tests
+{
+    private static Wo203CamRules.CamSample Cam(int i) => new(i, i, 1, 2, 3, 0, 0, 0, 1, 1f, false, 0, 0, 0, 0);
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(17, 1)]
+    [InlineData(18, 2)]
+    [InlineData(32, 2)]
+    [InlineData(48, 3)]
+    [InlineData(500, 3)]   // a long stall: the DLL's ring keeps the newest 48
+    public void A_stall_of_the_listeners_game_never_makes_a_message_too_long(int waiting, int calls)
+    {
+        var all = Enumerable.Range(0, waiting).Select(i => ((long)i, Cam(i))).ToList();
+        var cut = Wo203CamRules.Calls(all);
+        Assert.Equal(calls, cut.Count);
+        foreach (var c in cut) Assert.True(1 + Wo203CamRules.EncodeSamples(c).Length <= 1024);   // with the op's own byte
+        Assert.Equal(all.TakeLast(48).Select(x => x.Item1), cut.SelectMany(c => c).Select(x => x.Item1));   // none lost, in order
+    }
+
+    [Fact]
+    public void The_twin_the_old_cap_is_over_the_pipes_limit()
+    {
+        var cut = Wo203CamRules.Calls(Enumerable.Range(0, 32).Select(i => ((long)i, Cam(i))).ToList(), 32);
+        Assert.True(Wo203CamRules.EncodeSamples(Assert.Single(cut)).Length > 1024);
+    }
+
+    [Fact]
+    public void Bodies_are_bound_again_when_the_game_moves_nobody()
+    {
+        int beats = 0;
+        Assert.False(Wo236Rules.HealDue(0, 118, beats, out beats));
+        Assert.False(Wo236Rules.HealDue(0, 118, beats, out beats));
+        Assert.True(Wo236Rules.HealDue(0, 118, beats, out beats));
+        Assert.False(Wo236Rules.HealDue(136, 136, 2, out beats));
+        Assert.Equal(0, beats);
+        Assert.False(Wo236Rules.HealDue(0, 1, 9, out _));   // one body: a bind on its way is no loss
+    }
+
+    [Theory]
+    [InlineData("Barbora.open_world.nextnextgenpunishment.arrestdialogue.straze__zatykaci_dialog", true)]
+    [InlineData("Barbora.open_world.nextnextgenpunishment.second_arrest_before_new_punishment.cutscenehandler3", true)]
+    [InlineData("Barbora.trosecko.cesta_na_semin.tour_na_semin.samotny_tour", false)]
+    [InlineData("Barbora.open_world.shop.nextnextgenpunishment_x", false)]
+    [InlineData(null, false)]
+    public void An_arrest_is_known_by_its_quest_module(string? path, bool arrest) => Assert.Equal(arrest, Wo236Rules.IsPunishmentPath(path));
+
+    [Fact]
+    public void A_refused_arrest_step_is_never_asked_again_as_a_request()
+    {
+        Assert.False(Wo200Rules.FallsBack(Wo236Rules.OwnCrimeVerdict));
+        Assert.Contains(Wo236Rules.OwnCrimeVerdict, Wo200Rules.AckVerdicts);
+        Assert.True(Wo200Rules.FallsBack("refused-noport"));   // the twin: any other refusal goes out as requests
+    }
+
+    [Fact]
+    public void A_listener_is_no_trespasser()
+    {
+        Assert.NotNull(Wo228Rules.TrespassExempt(true, false, false, 60_000, false, listening: true));
+        Assert.Null(Wo228Rules.TrespassExempt(true, false, false, 60_000, false, listening: false));
+    }
+
+    [Fact]
+    public void The_host_waits_longer_for_his_own_quests_finish_signal()
+    {
+        Assert.Equal(Wo228Rules.FinishAfterMs, Wo236Rules.FinishAfterMs(host: false));
+        Assert.Equal(20_000, Wo236Rules.FinishAfterMs(host: true));
+    }
+
+    [Fact]
+    public void A_listener_left_far_away_is_brought()
+    {
+        // field 12-17 18:50:08: 112 m from the host for 321 s, listening, nothing wanted any more (the one follow had been refused)
+        Assert.Equal(Wo236Rules.PlaceAct.None, Wo236Rules.Decide(true, -1, 112, 1, null, -1));    // one tick: it may be a stale position
+        Assert.Equal(Wo236Rules.PlaceAct.Place, Wo236Rules.Decide(true, -1, 112, 2, null, -1));
+        Assert.Equal(Wo236Rules.PlaceAct.Wait, Wo236Rules.Decide(true, -1, 112, 9, null, 4000));   // just placed
+        Assert.Equal(Wo236Rules.PlaceAct.None, Wo236Rules.Decide(true, -1, 12, 0, null, -1));
+        Assert.Equal(Wo236Rules.PlaceAct.None, Wo236Rules.Decide(false, -1, 900, 99, null, -1));   // nobody asked, no talk: he is free
+    }
+
+    [Fact]
+    public void A_blocked_move_waits_and_is_made_when_it_may()
+    {
+        Assert.Equal(Wo236Rules.PlaceAct.Wait, Wo236Rules.Decide(false, 5_000, 111, 5, "in a conversation of his own", -1));
+        Assert.Equal(Wo236Rules.PlaceAct.Place, Wo236Rules.Decide(false, 60_000, 111, 60, null, -1));
+        Assert.Equal(Wo236Rules.PlaceAct.Drop, Wo236Rules.Decide(false, 60_000, 6, 0, null, -1));    // he walked there himself
+        Assert.Equal(Wo236Rules.PlaceAct.Drop, Wo236Rules.Decide(false, 200_000, 111, 99, null, -1)); // long ago: the players have gone on
+    }
+
+    [Theory]
+    [InlineData("ttro_bergov", true)]
+    [InlineData("a\");os.exit()--", false)]
+    [InlineData("a b", false)]
+    public void A_name_from_the_network_is_letters_digits_and_underscores(string name, bool ok)
+    {
+        byte[] n = Encoding.ASCII.GetBytes(name);
+        byte[] body = [Protocol.ExtraKindMount, 1, (byte)n.Length, .. n, 0];
+        Assert.Equal(ok, ExtraCodec.TryDecode(body, out _, out _));
+        byte[] horse = [Protocol.ExtraKindMount, 1, 1, (byte)'a', (byte)n.Length, .. n];
+        Assert.Equal(ok, ExtraCodec.TryDecode(horse, out _, out _));
+    }
+
+    [Fact]
+    public void A_speakers_hold_says_so_in_its_top_bit()
+    {
+        Assert.Equal(2000, Wo236Rules.HoldWord(2000, false));
+        Assert.Equal(0x8000 | 2000, Wo236Rules.HoldWord(2000, true));
+        Assert.Equal(0x7FFF, Wo236Rules.HoldWord(60_000, false));
+    }
+
+    [Theory]
+    [InlineData("place=off", true)]
+    [InlineData("place=maybe", false)]
+    [InlineData("other=on", false)]
+    [InlineData(null, false)]
+    public void The_switches_are_checked(string? arg, bool ok) => Assert.Equal(ok, Wo236Rules.TryParseCfg(arg, out _, out _));
+}

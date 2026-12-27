@@ -330,7 +330,7 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
         std::string how;
         View v;
         if (!g_vftCfg || !g_vftHandler) { res = 2; how = g_why; }
-        else if (g_role.load() != 2 || !on(kBitSceneClose)) { res = 5; how = g_role.load() != 2 ? "only a joiner's ended scene is finished here" : "mp_w228_scene_close is off"; }
+        else if (g_role.load() == 0 || !on(kBitSceneClose)) { res = 5; how = g_role.load() == 0 ? "no shared session" : "mp_w228_scene_close is off"; }   // WO-236: the host's own too (the agent waits 20 s there)
         else {
             v = view();
             if (!v.active || v.name != want) how = "not the active scene";

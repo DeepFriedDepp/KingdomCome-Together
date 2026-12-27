@@ -417,18 +417,22 @@ public partial class GameBridge
         {
             while (true)
             {
-                List<(long, Wo203CamRules.CamSample)> batch;
+                List<List<(long, Wo203CamRules.CamSample)>> calls;
                 lock (_w3cToDll)
                 {
                     if (_w3cToDll.Count == 0) { _w3cDllBusy = false; return; }
-                    batch = _w3cToDll.Count > Wo203CamRules.MaxSamplesPerCall ? _w3cToDll.GetRange(_w3cToDll.Count - Wo203CamRules.MaxSamplesPerCall, Wo203CamRules.MaxSamplesPerCall) : [.. _w3cToDll];
+                    calls = Wo203CamRules.Calls(_w3cToDll, W236On("pipe_heal") ? Wo203CamRules.MaxSamplesPerCall : 32);   // the twin: 32, as before
                     _w3cToDll.Clear();
                 }
-                Interlocked.Increment(ref _w3cDllCalls);
-                await W3cNativeAsync(Protocol.Wo203OpConvView, Wo203CamRules.EncodeSamples(batch));
-                if (W228On("w228_cam_probe"))
-                    foreach (var (_, s) in batch)
-                        if (s.Cut) Console.WriteLine($"W228-CUT r=D cid={src}:{cid} seq={s.Seq} in_dll={QpcMs()}");
+                if (calls.Count > 1) Interlocked.Increment(ref _w236CamSplits);
+                foreach (var batch in calls)
+                {
+                    Interlocked.Increment(ref _w3cDllCalls);
+                    await W3cNativeAsync(Protocol.Wo203OpConvView, Wo203CamRules.EncodeSamples(batch));
+                    if (W228On("w228_cam_probe"))
+                        foreach (var (_, s) in batch)
+                            if (s.Cut) Console.WriteLine($"W228-CUT r=D cid={src}:{cid} seq={s.Seq} in_dll={QpcMs()}");
+                }
             }
         });
     }

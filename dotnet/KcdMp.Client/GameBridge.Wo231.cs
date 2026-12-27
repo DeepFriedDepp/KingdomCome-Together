@@ -408,6 +408,12 @@ public partial class GameBridge
     private bool Wo231KeepStill(string what)
     {
         if (!W231On("w231_story_talk") || !Wo231InTalk()) return false;
+        if (W236On("place"))
+        {
+            if (!Wo236Later(what)) return false;   // WO-236: a listener is moved; a talk of his own is waited for, the move is not dropped
+            Interlocked.Increment(ref _w231MovesSkipped);
+            return true;
+        }
         Interlocked.Increment(ref _w231MovesSkipped);
         Console.WriteLine($"W231-TALK not moved: {what} -- this player is in a conversation or listens to one");
         return true;

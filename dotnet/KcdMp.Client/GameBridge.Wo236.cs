@@ -1,0 +1,180 @@
+// Copyright (C) 2026 the Kingdom Come: Together contributors (AUTHORS). SPDX-License-Identifier: GPL-3.0-only
+// GPLv3 section 7 additional terms: NOTICE. This project's own code only; Kingdom Come: Deliverance II and its
+// content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
+using System.Collections.Concurrent;
+using KcdMp.Wire;
+
+namespace KcdMp.Client;
+
+// WO-236 (docs/WO-236-findings.md): the switches (mp_w236 <name> on|off), the healed pipe, a player's own arrest, one owner of the
+// joiner's place. The rules are Wo236Rules. Log tags: W236-PIPE, W236-CRIME, W236-PLACE, MP-W236-STATS.
+public partial class GameBridge
+{
+    private readonly ConcurrentDictionary<string, bool> _w236On = new(StringComparer.Ordinal);
+    private bool W236On(string name) => (!_w236On.TryGetValue(name, out bool v) || v) && !Wo236Rules.TwinOff(name);
+
+    private long _w236Heals, _w236HealedBodies, _w236ArrestLocal, _w236ArrestRefused, _w236PlaceWaits, _w236Placed, _w236PlaceDropped, _w236CamSplits;
+
+    private Task Wo236TellModAsync() =>
+        ExecLuaAsync($"if KCD2MP_W236Cfg then KCD2MP_W236Cfg(\"{string.Join(',', Wo236Rules.Names.Select(n => n + "=" + (W236On(n) ? "on" : "off")))}\") end");
+
+    private void Wo236OnConnect() => _ = Wo236TellModAsync();
+
+    private string Wo236StatsLine() => FormattableString.Invariant(
+        $"MP-W236-STATS {string.Join(' ', Wo236Rules.Names.Select(n => $"{n}={(W236On(n) ? "on" : "off")}"))} | pipe_heals={_w236Heals} healed_bodies={_w236HealedBodies} cam_splits={_w236CamSplits} | arrest_steps_kept_here={_w236ArrestLocal} arrest_steps_refused={_w236ArrestRefused} | place_waits={_w236PlaceWaits} placed={_w236Placed} place_no_longer_needed={_w236PlaceDropped}");
+
+    /// <summary>The 4 Hz session tick.</summary>
+    private void Wo236Tick(long n)
+    {
+        if (n % 240 == 171) _ = Wo236TellModAsync();
+        if (n % 120 == 113 && (W137Host || W137Joiner)) Console.WriteLine(Wo236StatsLine());
+        if (n % 4 == 3) Wo236PlaceTick();
+    }
+
+    private void Wo236OnEvent(string name, string? arg)
+    {
+        switch (name)
+        {
+            case "w236_status": Console.WriteLine(Wo236StatsLine()); return;
+            case "w236_cfg":
+                if (!Wo236Rules.TryParseCfg(arg, out string k, out bool on)) { Console.WriteLine($"MP-W236 cfg refused: '{arg}'"); return; }
+                _w236On[k] = on;
+                Console.WriteLine($"MP-W236 cfg {arg}");
+                _ = Wo236TellModAsync();
+                return;
+        }
+    }
+
+    // ---------------------------------------------------------------- pipe_heal
+
+    private int _w236Generation, _w236LostBeats;
+
+    /// <summary>
+    /// Once a second, with the DLL's own count: a new connection of a running session, or a DLL that moves nobody while this agent believes
+    /// in many -- every belief about bound bodies is dropped here and in the script, which binds each of them again on its next tick.
+    /// </summary>
+    private async Task Wo236CheckBindsAsync(int dllBound)
+    {
+        if (!W236On("pipe_heal")) return;
+        int gen = _combat.Generation, before = _w236Generation;
+        _w236Generation = gen;
+        bool again = before != 0 && gen != before;
+        bool lost = Wo236Rules.HealDue(dllBound, _nativeBound.Count, _w236LostBeats, out _w236LostBeats);
+        if (!again && !lost) return;
+        _w236LostBeats = 0;
+        int had = _nativeBound.Count;
+        _nativeBound.Clear();
+        Interlocked.Increment(ref _w236Heals);
+        Interlocked.Add(ref _w236HealedBodies, had);
+        Console.WriteLine($"W236-PIPE {(again ? "the connection to the game was made again" : $"the game moves nobody while {had} bodies are believed bound")}: every body is bound again ({had}), the native switches are sent again");
+        bool on = _nativeWriteOn, sc = _nativeSenderClock;
+        await _combat.NpcConfigAsync(on, sc, default, _w154BindFar);
+        await ExecLuaAsync("if KCD2MP_W236Rebind then KCD2MP_W236Rebind() end");
+        if (again) await Wo200PushConfigAsync();
+    }
+
+    // ---------------------------------------------------------------- own_crime
+
+    /// <summary>The joiner: a step of his own arrest, fine or jail -- it stays in his game (never replayed, never asked of the host).</summary>
+    private bool Wo236OwnArrest(string path, string port, string what)
+    {
+        if (!W236On("own_crime") || !Wo236Rules.IsPunishmentPath(path)) return false;
+        long k = Interlocked.Increment(ref _w236ArrestLocal);
+        if (k <= 40 || k % 50 == 0) Console.WriteLine($"W236-CRIME joiner: {path} :: {port} stays in this player's game ({what}): his arrest is his own");
+        return true;
+    }
+
+    /// <summary>The host: a partner's arrest step (a partner whose switch is off, an older one) is not run in this world.</summary>
+    private bool Wo236RefuseArrest(byte src, uint tok, uint closure, string path, string port)
+    {
+        if (!W236On("own_crime") || !Wo236Rules.IsPunishmentPath(path)) return false;
+        Interlocked.Increment(ref _w236ArrestRefused);
+        Console.WriteLine($"W236-CRIME host: ghost {src}'s arrest step {path} :: {port} is not run in this world (own_crime)");
+        _ = Wo137SendAsync(Protocol.QuestHostUp, src, Protocol.QuestHostReplayAck, tok, Wo200Rules.AckText(closure, Wo236Rules.OwnCrimeVerdict, -1, path));
+        return true;
+    }
+
+    // ---------------------------------------------------------------- place: one owner of "beside the host"
+
+    private readonly object _w236PlaceLock = new();
+    private (string Why, long AtMs)? _w236Want;
+    private int _w236FarTicks, _w236Placing;
+    private long _w236PlacedMs;
+    private string _w236WaitSaid = "";
+
+    /// <summary>This player listens to the host's conversation (his own talk is not that: he is never pulled out of it).</summary>
+    private bool Wo236ListensToHost() => W137Joiner && _w3cListen is { Listening: true } l && l.Starter == Wo228HostId();
+
+    /// <summary>
+    /// A path wants this player beside the host while he talks or listens. With this switch: a listener may be moved (the picture is the
+    /// host's camera, not his body), a talk of his own is waited for -- the wish is kept, not dropped. True = not now.
+    /// </summary>
+    private bool Wo236Later(string why)
+    {
+        bool own = LuaBusyFresh(out bool dialogue, out _) && dialogue;
+        if (!own && Wo236ListensToHost()) return false;
+        lock (_w236PlaceLock) _w236Want = (why, Environment.TickCount64);
+        Console.WriteLine($"W236-PLACE waits: {why} -- this player is in a conversation of his own; he is brought when it is over, if he still stands far off");
+        return true;
+    }
+
+    /// <summary>Once a second on the joiner: where should he be, may he be moved now, move.</summary>
+    private void Wo236PlaceTick()
+    {
+        if (!W137Joiner || !W236On("place") || Volatile.Read(ref _w236Placing) != 0) return;
+        long now = Environment.TickCount64;
+        (string Why, long AtMs)? want;
+        lock (_w236PlaceLock) want = _w236Want;
+        bool listening = Wo236ListensToHost();
+        if (want is null && !listening) { _w236FarTicks = 0; return; }
+        if (!_ghostLastPos.TryGetValue(Wo228HostId(), out var hp) || W179NotInWorld) return;
+        float mx = _w179HavePos ? _w179X : _lastX, my = _w179HavePos ? _w179Y : _lastY;
+        float d = Wo179Rules.Dist2D(mx, my, hp.X, hp.Y);
+        _w236FarTicks = d > Wo236Rules.FarM ? _w236FarTicks + 1 : 0;
+        LuaBusyFresh(out bool talk, out bool mounted);
+        string? blocked = talk && !listening ? "in a conversation of his own" : mounted ? "on a horse"
+            : _w228Mine.Content(now) is { } c ? $"his own scene plays ({c})" : Wo231SelfInScene() ? "his own scene runs"
+            : Volatile.Read(ref _w228Placing) != 0 ? "being placed" : null;
+        long last = Volatile.Read(ref _w236PlacedMs);
+        var act = Wo236Rules.Decide(listening, want is { } w ? now - w.AtMs : -1, d, _w236FarTicks, blocked, last == 0 ? -1 : now - last);
+        switch (act)
+        {
+            case Wo236Rules.PlaceAct.Drop:
+                lock (_w236PlaceLock) if (_w236Want == want) _w236Want = null;
+                Interlocked.Increment(ref _w236PlaceDropped);
+                Console.WriteLine(FormattableString.Invariant($"W236-PLACE no longer needed: {want?.Why} ({d:F1} m from the host)"));
+                return;
+            case Wo236Rules.PlaceAct.Wait:
+                Interlocked.Increment(ref _w236PlaceWaits);
+                if (blocked is not null && blocked != _w236WaitSaid)
+                {
+                    _w236WaitSaid = blocked;
+                    Console.WriteLine(FormattableString.Invariant($"W236-PLACE {d:F0} m from the host and not moved yet: {blocked}"));
+                }
+                return;
+            case Wo236Rules.PlaceAct.Place:
+                break;
+            default:
+                return;
+        }
+        string why = want?.Why ?? "this player listens to the host's conversation from far away";
+        lock (_w236PlaceLock) if (_w236Want == want) _w236Want = null;
+        _w236WaitSaid = "";
+        Volatile.Write(ref _w236PlacedMs, now);
+        Volatile.Write(ref _w236Placing, 1);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Wo228PlaceAtHostAsync(why, force: true, quick: true);
+                await Task.Delay(1000);   // the 10 Hz read of the new place
+                if (!_ghostLastPos.TryGetValue(Wo228HostId(), out var h2) || !_w179HavePos) return;
+                float after = Wo179Rules.Dist2D(_w179X, _w179Y, h2.X, h2.Y);
+                Interlocked.Increment(ref _w236Placed);
+                Console.WriteLine(FormattableString.Invariant($"W236-PLACE {why}: {d:F0} m -> {after:F1} m from the host, read a second later{(listening ? " (he listens on)" : "")}"));
+            }
+            catch (Exception ex) { Console.WriteLine($"W236-PLACE failed: {ex.GetType().Name}: {ex.Message}"); }
+            finally { Volatile.Write(ref _w236Placing, 0); }
+        });
+    }
+}

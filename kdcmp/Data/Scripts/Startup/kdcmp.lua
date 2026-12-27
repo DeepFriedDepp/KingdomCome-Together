@@ -3100,11 +3100,13 @@ end
 
 -- A one-shot animation owns the body: the native writer holds too (WO-39's
 -- lesson -- a per-frame write stomps a swing exactly like the Lua one did).
-function KCD2MP_NpcNativeHold(name, seconds)
+function KCD2MP_NpcNativeHold(name, seconds, talk)
     local p = KCD2MP.npcPuppets[name]
     if not (p and (p.nativeOwned or p.nativeSent)) then return end
     KCD2MP._npcNative.holds = KCD2MP._npcNative.holds + 1
-    KCD2MP_EmitEvent("npc_native_hold", string.format("%s %d", name, math.floor((seconds or 1) * 1000 + 0.5)))
+    -- WO-236: a speaker's hold says so (the DLL brings him to his host NPC's place first, then he stands; the fights' 80 cm rule is not his)
+    local sp = talk and KCD2MP_W236On and KCD2MP_W236On("speaker") and " talk" or ""
+    KCD2MP_EmitEvent("npc_native_hold", string.format("%s %d%s", name, math.floor((seconds or 1) * 1000 + 0.5), sp))
 end
 
 -- WO-118 Phase 2b: the peer's ghost on the same native writer. WO-116 s14's
@@ -21841,7 +21843,7 @@ function KCD2MP_W160Conversation(on, name)
     local pos = nil
     pcall(function() pos = e:GetWorldPos() end)
     w.conv[name] = { since = now, x = pos and pos.x, y = pos and pos.y, z = pos and pos.z, holdAt = now }
-    KCD2MP_NpcNativeHold(name, 2.0)
+    KCD2MP_NpcNativeHold(name, 2.0, true)
     mp_log(string.format("WO160-CONV copy-held npc=%s at %.2f %.2f %.2f -- the host talks to it: its copy stands until that ends", name,
         pos and pos.x or 0, pos and pos.y or 0, pos and pos.z or 0))
     return true
@@ -21860,7 +21862,7 @@ function KCD2MP_W160ConvHeld(name, p, e)
     end
     if (now - c.holdAt) >= 1.0 then
         c.holdAt = now
-        KCD2MP_NpcNativeHold(name, 2.0)
+        KCD2MP_NpcNativeHold(name, 2.0, true)
     end
     return true
 end
@@ -26237,7 +26239,10 @@ function KCD2MP_W200RiderHeld(name, p, e, horse)
         if not (p.dead or p.ko) and KCD2MP_W201RideDisagree and KCD2MP_W201RideDisagree(name, p, e) then return true end
         return false
     end
-    if r and r.mounted and r.horse == horse then return true end   -- the horse's writer carries him
+    if r and r.mounted and r.horse == horse then
+        if not (KCD2MP_W236RiderSeat and KCD2MP_W236RiderSeat(name, e, r, horse)) then return true end   -- the horse's writer carries him
+        r.mounted = false   -- WO-236: the game says he does not sit: put up again below
+    end
     if r and r.mounted and r.horse ~= horse then
         pcall(function() e.human:ForceDismount() end)
         mp_log(string.format("WO200-RIDER change rider=%s from=%s to=%s -- the host's rider changed horses", name, tostring(r.horse), horse))
@@ -39208,6 +39213,63 @@ do
         local fname = "KCD2MP_W232Set_" .. k
         _G[fname] = function(arg) return KCD2MP_W232Set(k, arg) end
         System.AddCCommand("mp_" .. k, fname .. "(%line)", "WO-232 " .. W232.HELP[k] .. " (default on): mp_" .. k .. " on|off")
+    end
+end
+
+-- ===== WO-236: the healed pipe, the riders' seat (docs/WO-236-findings.md) =====
+-- One command for every switch: mp_w236 <name> on|off; mp_w236 alone lists them. The agent holds them and tells this file (KCD2MP_W236Cfg).
+do
+    W236 = W236 or { on = {} }
+    function KCD2MP_W236On(name) return W236.on[tostring(name)] ~= false end
+    function KCD2MP_W236Cfg(list)
+        for k, v in string.gmatch(tostring(list or ""), "([%w_]+)=(%a+)") do W236.on[k] = (v == "on") end
+        return true
+    end
+    function KCD2MP_W236Set(line)
+        local k, v = string.match(tostring(line or ""), "([%w_]+)%s+(%a+)")
+        if k and (v == "on" or v == "off") then KCD2MP_EmitEvent("w236_cfg", k .. "=" .. v) else KCD2MP_EmitEvent("w236_status", "") end
+        return true
+    end
+    System.AddCCommand("mp_w236", "KCD2MP_W236Set([==[%line]==])", "WO-236: mp_w236 <pipe_heal|own_crime|scene_end|place|speaker|riders> on|off; alone: the numbers, in the agent's log")
+
+    -- The agent: the DLL has forgotten its bodies (a new pipe, or it moves nobody). Every copy and every player's figure is asked for
+    -- again on its next tick, a few a tick (the retry time is spread over two seconds).
+    function KCD2MP_W236Rebind()
+        local n, now = 0, os.clock()
+        local function again(p)
+            if type(p) ~= "table" or not (p.nativeOwned or p.nativeSent) then return end
+            n = n + 1
+            p.nativeOwned, p.nativeSent, p.nativeRefused = false, nil, nil
+            p.nativeRetryAt = now + (n % 20) * 0.1
+            p.lastWroteX, p.lastWroteY, p.lastWroteZ = nil, nil, nil
+        end
+        for _, p in pairs(KCD2MP.npcPuppets or {}) do again(p) end
+        for _, g in pairs(KCD2MP.ghosts or {}) do again(g and g.istate) end
+        mp_log("W236-PIPE " .. n .. " bodies are bound again")
+        return n
+    end
+
+    -- A rider the mod put up: the game is asked once a second whether he sits (field 12-17: eight riders stood at saddle height; the one
+    -- mount had not held and nobody asked again). true = he does not sit, twice in a row: put him up again. After six tries he is left.
+    function KCD2MP_W236RiderSeat(name, e, r, horse)
+        if not KCD2MP_W236On("riders") or r.left236 then return false end
+        local now = os.clock()
+        if now < (r.seatAt236 or 0) then return false end
+        r.seatAt236 = now + 1.0
+        local ok, sits = pcall(function() return e.human:IsMounted() end)
+        if not ok or sits == nil then return false end
+        if sits then r.miss236 = 0; return false end
+        r.miss236 = (r.miss236 or 0) + 1
+        if r.miss236 < 2 then return false end
+        r.miss236 = 0
+        r.tries236 = (r.tries236 or 0) + 1
+        if r.tries236 > 6 then
+            r.left236 = true
+            mp_log(string.format("W236-RIDER npc=%s horse=%s does not stay up after 6 tries -- left", name, tostring(horse)))
+            return false
+        end
+        mp_log(string.format("W236-RIDER npc=%s is not on %s though the mod put him up: again (try %d)", name, tostring(horse), r.tries236))
+        return true
     end
 end
 

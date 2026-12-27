@@ -365,11 +365,12 @@ public static class Wo228Rules
     }
 
     /// <summary>Item 5: a held, black or just-placed player is not judged for trespass; null = judged as ever.</summary>
-    public static string? TrespassExempt(bool on, bool held, bool black, long sincePlacedMs, bool sceneHere, bool putHere = false)
+    public static string? TrespassExempt(bool on, bool held, bool black, long sincePlacedMs, bool sceneHere, bool putHere = false, bool listening = false)
     {
         if (!on) return null;
         if (held) return "held for the partner's scene";
         if (sceneHere) return "in a scene";
+        if (listening) return "listening to the partner's conversation";   // WO-236 (field 12-17 19:18: reported, and the arrest took him out of it)
         if (black) return "the screen is black";
         if (sincePlacedMs >= 0 && sincePlacedMs < PlacedExemptMs) return FormattableString.Invariant($"placed by a scene {sincePlacedMs / 1000.0:F1} s ago");
         // bench p1b-on1: the prison -- the scene put him in the cell beside the host; ten seconds later he was reported every 8 s

@@ -63,7 +63,7 @@ public static class Wo200Rules
     }
 
     public static readonly string[] AckVerdicts = { "ran", "refused-notloaded", "refused-notdialogue", "refused-noport", "fault", "off", "queued", "unarmed",
-                                                         "refused-minigame", "refused-step-once" };   // WO-231: P4 item 1, P3.A
+                                                         "refused-minigame", "refused-step-once", Wo236Rules.OwnCrimeVerdict };   // WO-231: P4 item 1, P3.A
 
     /// <summary>The DLL's op 73 result -> the ack's verdict word.</summary>
     public static string VerdictOf(byte dllResult) => dllResult switch
@@ -89,7 +89,7 @@ public static class Wo200Rules
     }
 
     /// <summary>A replay the host refused falls back to today's requests for that closure; one it ran makes them redundant.</summary>
-    public static bool FallsBack(string verdict) => verdict is not ("ran" or "queued");
+    public static bool FallsBack(string verdict) => verdict is not ("ran" or "queued" or Wo236Rules.OwnCrimeVerdict);
 
     public static string ItemCountText(int count, Guid itemClass) => string.Create(CultureInfo.InvariantCulture, $"{count} {itemClass:D}");
 
