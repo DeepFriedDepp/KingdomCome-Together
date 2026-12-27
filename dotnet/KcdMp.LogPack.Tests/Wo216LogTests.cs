@@ -62,19 +62,14 @@ public class Wo216LogTests
             "[10:00:00.000] t1 WO215-CENSUS npc=a dormant (full body empty, physics none, brain not running state=1): not streamed until it wakes dist_host_m=120 [n=1]",
             "[10:00:01.000] t1 WO215-CENSUS npc=b dormant (full body empty, physics none, brain not running state=1): not streamed until it wakes dist_host_m=300 [n=2]",
             "[10:01:00.000] t1 WO210-KD fall npc=x (its host NPC is down: the engine's own ragdoll) [n=1]",
-            "[10:02:00.000] t1 WO216-STATUS w216 bits=0x7F twin_off=0x0 configured=1 | A.0 read=armed (armed) set=0 ticks=0 | A.1 lines_in=500 replay_orders=40 exact=10 " +
-            "replay_frames=900 replay_body_s=300 fallback_frames=10 (no_line=1 no_goal=0 rest=0) host_end_cancels=0 arrived=2 ended_near=0 ended_seen=0 stall_holds=0 " +
-            "route_corrections=5 (drift=4 refused=0 no_path=1 stall=0) per_body_min=1.00 | A.2 routes=30 parity_mean_m=0.40 p50_bin=3 p90_bin=6 (10 cm) | A.3 replay_gait windows=9 within15=8 " +
-            "| stalls moving_frames=1 | E horse_replay_frames=77 | B no_brains=on role=2 active=1 (armed; spawn watch armed) samples=600 nonzero=0 max_running=0 sweep_paused=400 " +
+            "[10:02:00.000] t1 WO216-STATUS w216 bits=0x7E twin_off=0x0 configured=1 " +
+            "| B no_brains=on role=2 active=1 (armed; spawn watch armed) samples=600 nonzero=0 max_running=0 sweep_paused=400 " +
             "sweep_hidden=380 local_spawns=3 last=- | D outfits=on reads=0 | F.4/G owner_rows played=12 refused=1 held_frames=40",
         };
-        var agent = new List<string> { "10:02:00.000 m=1 MP-W216-STATS route_replay=on dressed=20 dress_checked=20 dress_matched=19 line_activity_applied=7 line_hands_applied=3 rows_retired=9" };
+        var agent = new List<string> { "10:02:00.000 m=1 MP-W216-STATS no_brains=on dressed=20 dress_checked=20 dress_matched=19 line_activity_applied=7 line_hands_applied=3 rows_retired=9" };
         string s = W216Section.Lines(native, agent);
-        Assert.Contains("own movement request 40 time(s)", s);
-        Assert.Contains("1 a body-minute", s);
         Assert.Contains("brains running here: none", s);
         Assert.Contains("19 of 20 checked matched", s);
-        Assert.Contains("77 frames", s);
         Assert.Contains("played through the owner 12", s);
         Assert.Contains("falls 1", s);
         Assert.Contains("2, from the host 300 m p50", s);

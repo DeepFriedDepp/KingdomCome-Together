@@ -309,41 +309,4 @@ public sealed partial class GameBridge
     }
 
     private string Wo221BagStats() => $" bags: lists={_w221BagLists} bases={_w221BagBases} takes={_w221BagTakes} answers={_w221BagAnswers} refused={_w221BagRefused}";
-
-    // ---------------------------------------------------------------- F: the route lines only for who reads them (mp_route_quiet)
-
-    private readonly ConcurrentDictionary<byte, (bool On, long AtMs)> _w221RouteUse = new();   // host: each joiner's last word
-    private long _w221RouteQuietTicks, _w221RouteUseIn, _w221RouteUseOut;
-
-    /// <summary>Joiner: says whether anything here reads the host's route lines (the replay, WO-215's mp_route).</summary>
-    private void Wo221SayRouteUse()
-    {
-        if (!W221On("route_quiet")) return;
-        Interlocked.Increment(ref _w221RouteUseOut);
-        _ = Wo137SendAsync(Protocol.QuestAskUp, Protocol.JoinTargetHost, Protocol.QuestAskRouteUse, 0, W215On("route") ? "1" : "0");
-    }
-
-    private void Wo221OnRouteUse(byte src, bool on)
-    {
-        if (!W137Host) return;
-        Interlocked.Increment(ref _w221RouteUseIn);
-        bool had = _w221RouteUse.TryGetValue(src, out var was);
-        _w221RouteUse[src] = (on, Environment.TickCount64);
-        if (!had || was.On != on) Console.WriteLine($"MP-W221 route: ghost {src} {(on ? "reads" : "does not read")} the route lines");
-    }
-
-    /// <summary>Host: the joiners the route lines go to. With the switch off, or a joiner that has not said (an older build says nothing),
-    /// everybody as before; a joiner whose last word (within 45 s) was "no" gets none; with nobody left the host's read is not made.</summary>
-    private IReadOnlyList<byte> Wo221RouteReaders(IReadOnlyList<byte> peers)
-    {
-        if (!W221On("route_quiet") || peers.Count == 0) return peers;
-        long now = Environment.TickCount64;
-        var keep = Wo221Rules.RouteReaders(peers, g => _w221RouteUse.TryGetValue(g, out var u) && now - u.AtMs < 45_000 ? u.On : null);
-        if (keep.Count == 0) Interlocked.Increment(ref _w221RouteQuietTicks);
-        if (_w221RouteUse.Count > peers.Count)
-            foreach (byte g in _w221RouteUse.Keys.Where(p => !peers.Contains(p)).ToList()) _w221RouteUse.TryRemove(g, out _);
-        return keep;
-    }
-
-    private string Wo221RouteStats() => $" route_quiet: said={_w221RouteUseOut} heard={_w221RouteUseIn} quiet_ticks={_w221RouteQuietTicks}";
 }

@@ -1517,155 +1517,9 @@ def s_village(r, secs=float(os.environ.get('KCDMP_RIG_VILLAGE_S', '300'))):
     return fn
 
 
-# ---------------------------------------------------------------- WO-215 A.0: the engine's movement request on one copy
-
 W215_HERE = ('local e = System.GetEntityByName("%s"); if not e then System.LogAlways("[W215HERE] none") return end; '
              'local q = e:GetWorldPos(); local a = e:GetWorldAngles(); '
              'System.LogAlways(string.format("[W215HERE] %%.3f %%.3f %%.3f %%.4f", q.x, q.y, q.z, a and a.z or 0))')
-
-
-def s_w215_a0(r):
-    """WO-215 A.0: on the joiner, one copy near the joiner (its brain paused by the mod, bound to the native writer) is given the engine's
-    own movement request through the DLL (op 152, built the way the debug door's worker builds it): a walk, a walk back, a jog, a sprint,
-    the exact stop facing a heading, a line followed at walking pace with a new target every frame, and a stop mid-walk. The DLL's
-    WO215-PROBE lines (10 a second) and the animation probe (kcdmp-anim.jsonl) record the body; the WO's own analysis reads them.
-    The targets are the copy's own spot and the joiner's (both on the street: walkable)."""
-    def fn():
-        t = r.a.ask(FIND_INN % os.environ.get('KCDMP_RIG_INN', 'ttkc_woman_2'), 'W207I', 6)
-        if not t or t == 'none': return False, 'no-town', t
-        parts = t.split()
-        x, y = float(parts[1]), float(parts[2])
-        r.a.lua('local now = Calendar.GetWorldTime(); local d = math.floor(now / 86400) * 86400 + 10 * 3600; '
-                'if d < now then d = d + 86400 end; Calendar.SetWorldTime(d)')
-        time.sleep(25)
-        r.a.teleport(x + 6.0, y + 6.0)
-        for _ in range(4):
-            r.b.teleport(x + 7.0, y + 6.5)
-            time.sleep(3)
-            q = r.b.pos()
-            if q and ((q[0] - x - 7.0) ** 2 + (q[1] - y - 6.5) ** 2) ** 0.5 < 15: break
-        time.sleep(20)   # the binds settle
-        pick = r.b.ask('KCD2MP_W215Pick(5, 18)', 'W215PICK', 6)
-        if not pick or pick.startswith('none'): return False, 'no-copy-near', pick
-        f = pick.split()
-        name = f[0]
-        home = (float(f[1]), float(f[2]), float(f[3]))
-        me = r.b.pos()
-        if not me: return False, 'joiner-pos-unknown', pick
-        steps = []
-
-        def here():
-            h = r.b.ask(W215_HERE % name, 'W215HERE', 4)
-            if not h or h == 'none': return None
-            return tuple(float(v) for v in h.split())
-
-        def yaw_to(a, b):   # CryEngine: yaw 0 faces +Y; a body at a facing b
-            return math.atan2(-(b[0] - a[0]), b[1] - a[1])
-
-        def probe(label, mode, tgt, yaw, gait, secs, wait):
-            off = r.b.mark()
-            t0 = int(time.time() * 1000)
-            r.b.lua('KCD2MP_W215Probe(%d, "%s", %.3f, %.3f, %.3f, %.4f, %d, %d)' % (mode, name, tgt[0], tgt[1], tgt[2], yaw, gait, secs))
-            m = r.b.wait('a', off['a'], r'MP-W215 probe mode=%d npc=%s gait=\d+ -> ok=(\d) id=(\d+) \((.*)\)' % (mode, re.escape(name)), 8)
-            time.sleep(wait)
-            at = here()
-            row = {'label': label, 'mode': mode, 'gait': gait, 'target': [round(v, 3) for v in tgt], 'yaw': round(yaw, 4), 't0_ms': t0,
-                   't1_ms': int(time.time() * 1000), 'ok': m.group(1) if m else None, 'id': m.group(2) if m else None, 'why': m.group(3) if m else 'no answer',
-                   'end': [round(v, 3) for v in at] if at else None,
-                   'end_dist_m': round(math.hypot(at[0] - tgt[0], at[1] - tgt[1]), 3) if at else None}
-            steps.append(row)
-            rig.note('w215-a0', **row)
-            return row
-        p0 = here() or (home[0], home[1], home[2], 0.0)
-        mine = (me[0] + 1.0, me[1] + 0.5, me[2])
-        homep = (p0[0], p0[1], p0[2])
-        probe('walk-to-joiner', 1, mine, yaw_to(homep, mine), 0, 25, 12)
-        probe('walk-back', 1, homep, yaw_to(mine, homep), 0, 25, 12)
-        probe('jog-to-joiner', 1, mine, yaw_to(homep, mine), 1, 25, 9)
-        probe('sprint-back', 1, homep, yaw_to(mine, homep), 3, 25, 8)
-        probe('face-joiner', 1, homep, yaw_to(homep, mine), 0x80, 20, 6)
-        probe('face-away', 1, homep, yaw_to(mine, homep), 0x80, 20, 6)
-        d = math.hypot(mine[0] - homep[0], mine[1] - homep[1])
-        probe('follow-line-per-frame', 3, homep, yaw_to(homep, mine), 0, max(4, int(d / 1.4) + 1), max(4, int(d / 1.4) + 4))
-        probe('walk-back-2', 1, homep, yaw_to(mine, homep), 0, 25, 12)
-        r1 = probe('walk-then-stop', 1, mine, yaw_to(homep, mine), 0, 25, 1.6)
-        probe('stop', 2, mine, 0.0, 0, 1, 5)
-        probe('release', 4, homep, 0.0, 0, 1, 3)
-        ok = sum(1 for s in steps if s['ok'] == '1')
-        info = {'npc': name, 'home': [round(v, 2) for v in homep], 'joiner': [round(v, 2) for v in mine], 'dist_m': round(d, 2), 'answered_ok': ok, 'steps': steps}
-        with open(os.path.join(r.dir, 'w215-a0.json'), 'w', encoding='utf-8') as fh: json.dump(info, fh, indent=1)
-        return ok >= 8, 'ok' if ok >= 8 else 'probe-refused', info
-    return fn
-
-
-# WO-215 A: the route's cadence sweep -- the village walk (s_village's place and walker), each setting for KCDMP_RIG_TUNE_S on the same
-# pair: "<label>|<w215_tune args>|<route on|off>". The windows go to w215-tune.json (the WO's own analysis reads them).
-W215_TUNES = os.environ.get('KCDMP_RIG_W215_TUNES', 'c010|150 0 100 25 400 0|on;c050|150 0 500 100 1000 500|on;c100|150 0 1000 150 2000 1000|on;'
-                            'c150|150 0 1500 250 3000 1500|on;writer|150 0 100 25 400 0|off')
-
-
-def s_w215_tune(r, secs=float(os.environ.get('KCDMP_RIG_TUNE_S', '120'))):
-    def fn():
-        t = r.a.ask(FIND_INN % os.environ.get('KCDMP_RIG_INN', 'ttkc_woman_2'), 'W207I', 6)
-        if not t or t == 'none': return False, 'no-town', t
-        parts = t.split()
-        x, y = float(parts[1]), float(parts[2])
-        r.a.lua('local now = Calendar.GetWorldTime(); local d = math.floor(now / 86400) * 86400 + 10 * 3600; '
-                'if d < now then d = d + 86400 end; Calendar.SetWorldTime(d)')
-        time.sleep(25)
-
-        def put_joiner(px, py):
-            for _ in range(4):
-                r.b.teleport(px, py)
-                time.sleep(3)
-                q = r.b.pos()
-                if q and ((q[0] - px) ** 2 + (q[1] - py) ** 2) ** 0.5 < 15: return True
-            return False
-        r.a.teleport(x + 6.0, y + 6.0)
-        put_joiner(x + 7.0, y + 6.5)
-        time.sleep(6)
-
-        def positions():
-            v = r.a.ask(NPC_POS % 45, 'W208V', 4) or ''
-            d = {}
-            for item in filter(None, v.split(';')):
-                try: n, a, b, c = item.split(','); d[n] = (float(a), float(b), float(c))
-                except ValueError: pass
-            return d
-        windows = []
-        for spec in filter(None, W215_TUNES.split(';')):
-            label, args, route = spec.split('|')
-            args = args.replace('_', ' ')   # a queue job's words carry no spaces
-            r.b.lua('KCD2MP_EmitEvent("w215_cfg", "route=%s")' % route)
-            r.b.lua('KCD2MP_EmitEvent("w215_tune", "%s")' % args)
-            time.sleep(3)
-            # a walker near the host, as s_village picks one (the NPC that moved the most in 4 s)
-            walker, moved = None, 0.0
-            for _ in range(4):
-                p0 = positions(); time.sleep(4); p1 = positions()
-                for n, q in p1.items():
-                    if n in p0:
-                        m = ((q[0] - p0[n][0]) ** 2 + (q[1] - p0[n][1]) ** 2) ** 0.5
-                        if m > moved: walker, moved = n, m
-                if walker and moved >= 2.0: break
-            t0 = time.time()
-            follows = 0
-            while time.time() - t0 < secs:
-                time.sleep(15)
-                pw = positions().get(walker) if walker else None
-                hp = r.a.pos()
-                if pw and hp and ((pw[0] - hp[0]) ** 2 + (pw[1] - hp[1]) ** 2) ** 0.5 > 18:
-                    r.a.teleport(pw[0] + 4.0, pw[1] + 4.0)
-                    put_joiner(pw[0] + 5.0, pw[1] + 4.5)
-                    follows += 1
-            row = {'label': label, 'args': args, 'route': route, 'walker': walker, 'follows': follows, 't0_ms': int(t0 * 1000), 't1_ms': int(time.time() * 1000)}
-            windows.append(row)
-            rig.note('w215-tune', **row)
-        r.b.lua('KCD2MP_EmitEvent("w215_cfg", "route=on")')
-        r.b.lua('KCD2MP_EmitEvent("w215_tune", "150 0 - - - -")')
-        with open(os.path.join(r.dir, 'w215-tune.json'), 'w', encoding='utf-8') as fh: json.dump(windows, fh, indent=1)
-        return True, 'ok', {'windows': len(windows)}
-    return fn
 
 
 # WO-215 acceptance scene 2, the blacksmith's house (C): the smith (ttac_blacksmith, the field's own) by day at his anvil, the town at midday, and
@@ -1683,28 +1537,6 @@ W215_COMBAT_WATCH = ('W215C = (W215C or 0) + 1; local gen = W215C; local last = 
                      'local g = 0; if W215 and W215.ghosts then for _, v in pairs(W215.ghosts) do if os.clock() - v.at <= 5 then g = g + 1 end end end; '
                      'local s = c .. " " .. n .. " " .. g; if s ~= last then last = s; System.LogAlways(string.format("[W215C] %.2f player=%d npcs_fighting=%d ghosts=%d", '
                      'os.clock(), c, n, g)) end; Script.SetTimer(500, k) end; k()')
-
-
-def s_w216_route_on(r):
-    """WO-216 A.4: mp_route ships off (the replay did not pass A.1's test); the acceptance runs and A's own runs turn it on, both games, the
-    console's way (the switch goes to the agent, which tells the DLL): A is measured against WO-215's walk-to-sample (the twin)."""
-    def fn():
-        time.sleep(5)   # b9: a console line right after the join's load never ran on the joiner
-        ok = {}
-        for nm, c in (('host', r.a), ('joiner', r.b)):
-            hit, tries = False, 0
-            while not hit and tries < 4:
-                tries += 1
-                m = c.mark()
-                c.lua('KCD2MP_W215Set("route", "on")')
-                hit = bool(c.wait('n', m['n'], r'WO215-CFG bits=0x[0-9A-F]+ .*route=1', 8))
-                if not hit:   # already on: the toggle line came, and the newest config line says so
-                    cfg = [l for l in c.lines(c.nlog, 0) if 'WO215-CFG bits=' in l]
-                    hit = bool(c.wait('k', m['k'], r'WO215-TOGGLE mp_route on', 1)) and bool(cfg) and ' route=1 ' in cfg[-1]
-            ok[nm] = {'on': hit, 'tries': tries}
-        good = all(v['on'] for v in ok.values())
-        return good, 'ok' if good else 'route-not-on', ok
-    return fn
 
 
 def s_w215_watch(r, on):
@@ -2190,7 +2022,7 @@ def conv_stats(c, mark):
     out = {}
     for l in c.lines(c.alog, mark):
         # WO-228: only the conversation's own status lines -- a periodic line of another part carries a 'lines_in=0' of its own
-        # (the route replay's), and when it fell inside this window the step read "no line reached the listener"
+        # (another part's), and when it fell inside this window the step read "no line reached the listener"
         if 'MP-W204-STATS' not in l and 'MP-W207-STATS' not in l and 'W203' not in l: continue
         for m in re.finditer(r' (lines_out|lines_in|voiced|voice_no_body|options_out|options_in|votes_out|votes_in|vote_icons|chosen_out|chosen_in|'
                              r'timers_out|timers_in|cam_out|cam_in|view_on|joins_in|conv_lane_frames)=(\S+)', l):
@@ -3574,8 +3406,7 @@ def s_w216_outfits(r, settle=float(os.environ.get('KCDMP_RIG_OUTFIT_SETTLE_S', '
     return fn
 
 
-# the stream carries names of at most 63 characters (op_stream_read, the route's lines): b8's pick took the animal care's
-# "horse[animalcare/horseCare7_<guid>]" (65), never streamed -- its copy never moved and its rider never mounted
+# the stream carries names of at most 63 characters (op_stream_read)
 W216_HORSE_PICK = ('local p = player:GetWorldPos(); local hb, hd, nb, nd; for _, e in ipairs(System.GetEntitiesInSphere(p, 600) or {}) do '
                    'local n = e:GetName(); local q = e:GetWorldPos(); local d = (q.x - p.x) ^ 2 + (q.y - p.y) ^ 2; '
                    'if e.class == "Horse" and #n <= 63 and not string.find(n, "kcd2mp", 1, true) and (not hd or d < hd) then hb, hd = e, d end; '
@@ -3586,68 +3417,6 @@ W216_RIDE_Q = ('local r = System.GetEntityByName("%s"); local h = System.GetEnti
                'if r and h then pcall(function() m = r.human:IsMounted() == true and 1 or 0 end); local hp = h:GetWorldPos(); local rp = r:GetWorldPos(); '
                'hz = hp.z; rz = rp.z; tz = System.GetTerrainElevation({x = hp.x, y = hp.y, z = 0}) end; '
                'System.LogAlways(string.format("[W216R] %%d %%.3f %%.3f %%.3f", m, hz, tz, rz))')
-
-
-def s_w216_ride(r):
-    """WO-216 scene 5, the ride-past (E): on the host one of its NPCs is mounted on one of its horses (the game's own ForceMount) and the
-    horse is given the engine's movement request (the bench's probe on the host: the same request a brain makes) along a 60 m line past
-    the joiner: twice at a trot (the run class), once at a gallop (sprint). On the joiner, twice a second during each pass: is the rider's
-    copy mounted (IsMounted), the horse copy's height above the ground under it, the rider's height over the horse. The twin (riders off):
-    the writer's horse and the WO-210 rider rules."""
-    def fn():
-        t = r.a.ask(FIND_INN % os.environ.get('KCDMP_RIG_INN', 'ttkc_woman_2'), 'W207I', 6)
-        if not t or t == 'none': return False, 'no-town', t
-        parts = t.split()
-        x, y = float(parts[1]), float(parts[2])
-        r.a.lua('local now = Calendar.GetWorldTime(); local d = math.floor(now / 86400) * 86400 + 10 * 3600; '
-                'if d < now then d = d + 86400 end; Calendar.SetWorldTime(d)')
-        time.sleep(20)
-        r.a.teleport(x + 6.0, y + 6.0)
-        time.sleep(5)
-        pick = (r.a.ask(W216_HORSE_PICK, 'W216H', 6) or 'none none').split()
-        horse, rider = pick[0], pick[1] if len(pick) > 1 else 'none'
-        if horse == 'none' or rider == 'none': return True, 'no-horse-or-rider', pick
-        # the joiner stands by the line; the host and the pair 12 m off it
-        jx, jy = x + 20.0, y + 6.0
-        r.b.teleport(jx, jy)
-        r.a.teleport(jx - 4.0, jy + 12.0)
-        a0 = (jx - 30.0, jy + 3.0)
-        r.a.lua(PLACE_NPC % (horse, a0[0], a0[1], a0[0], a0[1]))
-        r.a.lua(PLACE_NPC % (rider, a0[0] + 1.0, a0[1], a0[0] + 1.0, a0[1]))
-        time.sleep(4)
-        r.a.lua('local r = System.GetEntityByName("%s"); local h = System.GetEntityByName("%s"); if r and h then pcall(function() r.human:ForceMount(h.id) end) end' % (rider, horse))
-        time.sleep(8)
-        mounted_host = r.a.ask(W216_RIDE_Q % (rider, horse), 'W216R', 4)
-        passes = []
-        legs = [('trot-1', 1, (jx + 30.0, jy + 3.0)), ('trot-2', 1, (jx - 30.0, jy + 3.0)), ('gallop', 3, (jx + 30.0, jy + 3.0))]
-        for label, gait, (tx, ty) in legs:
-            here = r.a.ask(W215_HERE % horse, 'W215HERE', 4)
-            hz = float(here.split()[2]) if here and here != 'none' else 0.0
-            hx, hy = (float(here.split()[0]), float(here.split()[1])) if here and here != 'none' else a0
-            yaw = math.atan2(-(tx - hx), ty - hy)
-            t0 = time.time()
-            r.a.lua('KCD2MP_W215Probe(1, "%s", %.3f, %.3f, %.3f, %.4f, %d, 30)' % (horse, tx, ty, hz, yaw, gait))
-            samples = []
-            while time.time() - t0 < 25:
-                q = r.b.ask(W216_RIDE_Q % (rider, horse), 'W216R', 3)
-                if q:
-                    f = q.split()
-                    if len(f) == 4 and f[0] != '-1': samples.append((int(f[0]), float(f[1]), float(f[2]), float(f[3])))
-                time.sleep(0.5)
-            mounted = sum(1 for s in samples if s[0] == 1)
-            dz = [abs(s[1] - s[2]) for s in samples if s[2] > -900]
-            rise = [s[3] - s[1] for s in samples if s[0] == 1]
-            passes.append({'pass': label, 'samples': len(samples), 'mounted': mounted, 'mounted_all': bool(samples) and mounted == len(samples),
-                           'horse_ground_dz_max_m': round(max(dz), 3) if dz else None, 'horse_ground_dz_p50_m': round(sorted(dz)[len(dz) // 2], 3) if dz else None,
-                           'rider_over_horse_m_minmax': [round(min(rise), 2), round(max(rise), 2)] if rise else None})
-        info = {'horse': horse, 'rider': rider, 'mounted_on_host': mounted_host, 'passes': passes,
-                'rider_on_horse_passes': sum(1 for x in passes if x['mounted_all']),
-                'ground_within_10cm_passes': sum(1 for x in passes if x['horse_ground_dz_max_m'] is not None and x['horse_ground_dz_max_m'] <= 0.10),
-                'frame': w215_frame(r, 'ride-past', rider)}
-        with open(os.path.join(r.dir, 'w216-ride.json'), 'w', encoding='utf-8') as fh: json.dump(info, fh, indent=1)
-        r.a.lua('local r = System.GetEntityByName("%s"); if r then pcall(function() r.human:ForceDismount() end) end' % rider)
-        return True, 'ok', info
-    return fn
 
 
 def s_w216_brawl(r, secs=float(os.environ.get('KCDMP_RIG_W216_BRAWL_S', '80'))):
@@ -4070,11 +3839,6 @@ def run(name, args):
         'w214away': [('join', s_join(r)), ('away', s_w214_away(r)), ('turn', s_w214_turn(r)), ('draws', s_w214_draws(r, 5, False)), ('draws-fight', s_w214_draws(r, 5, True))],
         'w214hostkills': [('join', s_join(r)), ('hostkills', s_w214_hostkills(r))],
         'w214draws': [('join', s_join(r)), ('draws', s_w214_draws(r, 5, False)), ('draws-fight', s_w214_draws(r, 5, True))],
-        # WO-215 A.0: the engine's movement request on one copy, then the village walk under the route (A.1)
-        'w215a0': [('join', s_join(r)), ('a0', s_w215_a0(r)), ('village', s_village(r, float(os.environ.get('KCDMP_RIG_VILLAGE_S', '300'))))],
-        'w215tune': [('join', s_join(r)), ('a0', s_w215_a0(r)), ('tune', s_w215_tune(r))],
-        # WO-215 A: the lead sweep (no probe first)
-        'w215lead': [('join', s_join(r)), ('tune', s_w215_tune(r))],
         # WO-215 acceptance: scene 1 the village walk, scene 2 the blacksmith's house, scene 3 the tavern brawl (one pair, in order)
         'w215scenes': [('join', s_join(r)), ('village', s_village(r, float(os.environ.get('KCDMP_RIG_VILLAGE_S', '300')))), ('frame-village', s_w215_frame(r, 'village')),
                        ('smithy', s_w215_smithy(r)), ('pool', s_w215_pool(r)),
@@ -4083,12 +3847,10 @@ def run(name, args):
         # WO-215 E (injected): a fight whose only opponent turns into a ghost
         'w215ghost': [('join', s_join(r)), ('watch-on', s_w215_watch(r, True)), ('ghostfight', s_w215_ghostfight(r)), ('watch-off', s_w215_watch(r, False))],
         # WO-216 acceptance: the seven scenes in one run (every switch on; the twin: KCDMP_TEST_W216_OFF=all), each a window of it
-        # the shipped defaults (mp_route off: A.4); A's own scene-1 numbers with the route on are w216a's (and its twin's)
         'w216scenes': [('join', s_join(r)),
                        ('village', s_village(r, float(os.environ.get('KCDMP_RIG_VILLAGE_S', '600')))), ('frame-village', s_w215_frame(r, 'village')),
                        ('outfits', s_w216_outfits(r, 60)),
                        ('smithy', s_w215_smithy(r)),
-                       ('ride', s_w216_ride(r)),
                        ('splitup', s_w216_splitup(r)),
                        ('road', s_w216_road(r)),
                        ('ambush', s_w216_ambush(r)),
@@ -4097,8 +3859,6 @@ def run(name, args):
         # WO-216 F: scene 3, the brawl (both players in, 80 s, two staged knockdowns)
         'w216brawl': [('join', s_join(r)), ('evening', s_daytime(r, 21 * 3600)), ('watch-on', s_w215_watch(r, True)), ('brawl', s_w216_brawl(r)),
                       ('watch-off', s_w215_watch(r, False))],
-        # WO-216 E: scene 5, the ride-past (a host NPC mounted on a host horse, the horse's own request, trot x2, gallop x1)
-        'w216ride': [('join', s_join(r)), ('route-on', s_w216_route_on(r)), ('ride', s_w216_ride(r))],
         # WO-216 D: the host NPCs' worn items on their copies, 20 bound copies in the village, slot by slot, with frame pairs
         'w216outfits': [('join', s_join(r)), ('outfits', s_w216_outfits(r))],
         # WO-216 B/H: scene 4, the road encounter (the parked pool body, the host waking it, the ghost fight on it)
@@ -4107,9 +3867,6 @@ def run(name, args):
         'w216ambush': [('join', s_join(r)), ('watch-on', s_w215_watch(r, True)), ('ambush', s_w216_ambush(r)), ('watch-off', s_w215_watch(r, False))],
         # WO-216 B: scene 6, the split-up walk (the joiner out to the leash's edge and back)
         'w216split': [('join', s_join(r)), ('splitup', s_w216_splitup(r))],
-        # WO-216 A: the A.0 probe (the copy's own task read back against the request it was given), then scene 1 -- the village walk, 10 min
-        'w216a': [('join', s_join(r)), ('route-on', s_w216_route_on(r)), ('a0', s_w215_a0(r)), ('village', s_village(r, float(os.environ.get('KCDMP_RIG_VILLAGE_S', '600')))),
-                  ('frame-village', s_w215_frame(r, 'village'))],
         # WO-213 F.2: the 15-minute session (a walk, a fight, a tavern, a talk), each part on the same pair
         'w213session': [('join', s_join(r)), ('village', s_village(r, 240)), ('figwalk', s_walk(r, 40, smooth=True)), ('c1fight', s_c1fight(r, 180)), ('c2tavern', s_c2tavern(r, 240)),
                         ('talk', s_talk(r, 150))],
@@ -4153,7 +3910,7 @@ def run(name, args):
         # 'long' runs independent checks: one failing does not stop the next (a failed join does)
         if not r.step(nm, fn) and (name not in ('long', 'joinscene', 'joinfight', 'e2pair', 'c1pair', 'e2twinpair', 's1pair', 'smoke', 's1front',
                                                'c1fight', 'c2tavern', 'convboth', 'convday', 'convtimed', 'smoke2', 'awake', 'soak2', 'convscene', 'c1x', 'probefight', 'probetavern', 'village', 'defence', 'loot5', 'convforced', 'convforcedj',
-                                               'idle_check', 'toggle_live', 'convvote_both', 'fight10', 'w211misc', 'w213session', 'w213walk', 'w214away', 'w214hostkills', 'w214draws', 'w215a0', 'w215tune', 'w215scenes', 'w215lead', 'w215ghost', 'w216a', 'w216split', 'w216ambush', 'w216road', 'w216outfits', 'w216ride', 'w216brawl', 'w216scenes') and name not in scen217.CONTINUE_ON_FAIL and name not in scen218.CONTINUE_ON_FAIL and name not in scen220.CONTINUE_ON_FAIL and name not in scen222.CONTINUE_ON_FAIL and name not in scen223.CONTINUE_ON_FAIL and name not in scen223e.CONTINUE_ON_FAIL and name not in scen224.CONTINUE_ON_FAIL and name not in scen225.CONTINUE_ON_FAIL and name not in scen226.CONTINUE_ON_FAIL and name not in scen232.CONTINUE_ON_FAIL and name not in scen233.CONTINUE_ON_FAIL
+                                               'idle_check', 'toggle_live', 'convvote_both', 'fight10', 'w211misc', 'w213session', 'w213walk', 'w214away', 'w214hostkills', 'w214draws', 'w215scenes', 'w215ghost', 'w216split', 'w216ambush', 'w216road', 'w216outfits', 'w216brawl', 'w216scenes') and name not in scen217.CONTINUE_ON_FAIL and name not in scen218.CONTINUE_ON_FAIL and name not in scen220.CONTINUE_ON_FAIL and name not in scen222.CONTINUE_ON_FAIL and name not in scen223.CONTINUE_ON_FAIL and name not in scen223e.CONTINUE_ON_FAIL and name not in scen224.CONTINUE_ON_FAIL and name not in scen225.CONTINUE_ON_FAIL and name not in scen226.CONTINUE_ON_FAIL and name not in scen232.CONTINUE_ON_FAIL and name not in scen233.CONTINUE_ON_FAIL
                                               or nm == 'join' or r.steps[-1]['reason'] == 'copy-exited'): break   # a game gone ends the run
     return r.finish()
 

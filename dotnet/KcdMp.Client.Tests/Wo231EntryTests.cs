@@ -50,7 +50,7 @@ public class Wo231EntryTests
     public void The_ask_kind_is_new_and_the_sub_is_seven()
     {
         byte[] used = [Protocol.QuestAskRequest, Protocol.QuestAskTalk, Protocol.QuestAskResync, Protocol.QuestAskOwnHorse, Protocol.QuestAskOutPortReplay,
-                       Protocol.QuestAskHorseBags, Protocol.QuestAskBagAnswer, Protocol.QuestAskRouteUse];
+                       Protocol.QuestAskHorseBags, Protocol.QuestAskBagAnswer, 8];   // 8 is retired
         Assert.DoesNotContain(Wo231EntryRules.AskKind, used);
         Assert.Equal(7, W231Switch.Wo228SubEntry);
         Assert.NotEqual(W231Switch.Wo228SubTalk, W231Switch.Wo228SubEntry);

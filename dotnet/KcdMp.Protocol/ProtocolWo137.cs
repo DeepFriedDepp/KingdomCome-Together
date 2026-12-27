@@ -69,8 +69,7 @@ public static partial class Protocol
     // (5 = QuestAskOutPortReplay, ProtocolWo200.cs) WO-221 D.4: 6 the owner's horse inventory "<horse> <rev> <part> <parts> <class:units,...|->",
     // 7 the owner's answer to the partner's take "<tok> grant|refuse|busy"
     public const byte QuestAskHorseBags = 6, QuestAskBagAnswer = 7;
-    // WO-221 F: 8 "1" | "0" -- this joiner reads the host's route lines (its mp_route is on) or does not
-    public const byte QuestAskRouteUse = 8;
+    // ask kind 8 is retired and never used again
 
     public static string QuestHostName(byte k) => k switch
     {

@@ -21,17 +21,6 @@ public class Wo217Tests
     }
 
     [Fact]
-    public void Route_skip_drops_the_hosts_route_lines_only_while_this_machines_route_replay_is_off()
-    {
-        Assert.Contains("route_skip", W217Switch.Names);
-        Assert.DoesNotContain("route_skip", W217Switch.NativeNames);   // the agent's own: no native bit, the DLL's word unchanged
-        Assert.True(Wo217Rules.SkipRoute(routeSkipOn: true, mpRouteOn: false));    // the shipped default: mp_route off -> nothing reads them
-        Assert.False(Wo217Rules.SkipRoute(routeSkipOn: true, mpRouteOn: true));    // the replay on: every line still goes in
-        Assert.False(Wo217Rules.SkipRoute(routeSkipOn: false, mpRouteOn: false));  // the twin: 0.64.3's way
-        Assert.True(W217Switch.TwinOff("all", "route_skip"));
-    }
-
-    [Fact]
     public void The_native_word_has_the_dlls_bit_order()
     {
         // wo217_rules.h: seat_writer 1, placement 2, ghost_far 4, kd_follow 8, long_names 16, layer_watch 32, loot_live 64, item_flags 128,

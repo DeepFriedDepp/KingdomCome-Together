@@ -428,9 +428,6 @@ public partial class GameBridge
                     Interlocked.Increment(ref _w137TalksIn);
                     Wo137Post(() => Wo137HostTalkAsync(src, m.Tok, on, npc));
                     return;
-                case Protocol.QuestAskRouteUse when m.Text is "1" or "0":   // WO-221 F: does this joiner read route lines
-                    Wo221OnRouteUse(src, m.Text == "1");
-                    return;
                 case Protocol.QuestAskHorseBags:   // WO-221 D.4: the owner's horse inventory
                 case Protocol.QuestAskBagAnswer:   //             his answer to the partner's take
                     Wo221OnBagAsk(src, m.Kind, m.Tok, m.Text);

@@ -709,8 +709,8 @@ std::string frag_name_of(uint32_t eid, uint32_t frag) {
     char nm[96];
     return wo187::fragment_name(eid, frag, nm, sizeof nm) ? std::string(nm) : std::string();
 }
-// WO-215 A: a routed copy's walk start and stop are its own movement system's (the engine's request plays IdleToMove / MoveToIdle itself):
-// for such a copy the host's walk transitions are locomotion -- the copy's base -- never an install of ours (E.1's rule is for written copies)
+// WO-221 C: a driven copy's walk start and stop are its own movement system's: for such a copy the host's walk transitions are
+// locomotion -- the copy's base -- never an install of ours (E.1's rule is for written copies)
 // WO-226 Phase 2 (the cook): standing_idle_frag() knows the standing idle by its NUMBER -- 5 in the male table, 0 in the female one --
 // so a woman's fragment 5, "Cooking", was her standing idle to the owner: a base, installed under the copy's own idle at the base's
 // priority (2), where it never starts (the bench: installed 8 times in 4 minutes, never shown; in the queue at priority 2, status 1,
@@ -737,7 +737,7 @@ bool w226_idle_by_name(uint32_t eid, uint32_t frag) {
     return idle;
 }
 Fam fam_of(uint32_t eid, uint8_t cls, uint32_t frag) {
-    if (cls == kClsMoveTransition && walk_transition_frag(frag) && (wo215::walk_own(eid) || bodydrive::driven(eid))) return Fam::Loco;   // WO-221 C
+    if (cls == kClsMoveTransition && walk_transition_frag(frag) && bodydrive::driven(eid)) return Fam::Loco;   // WO-221 C
     if (cls == kClsIdleState && standing_idle_frag(frag) && wo226::on(wo226::kBitWork) && !w226_idle_by_name(eid, frag)) return Fam::Other;
     return family_of_id(cls, frag);
 }
@@ -1865,14 +1865,6 @@ void owner_tick(double now) {
         if (!e || v.empty()) { it = g_copyStates.erase(it); continue; }
         const char* nm = engine::entity_name(e);
         if (!g_ownerOnly.empty() && (!nm || _stricmp(nm, g_ownerOnly.c_str()) != 0)) { it = g_copyStates.erase(it); continue; }
-        // WO-215 A.0: the probe owns its body for its run -- the owner lets it go (its installs released) and leaves it alone meanwhile
-        if (wo215::probe_owned(eid)) {
-            const auto ow = g_owned.find(eid);
-            if (ow != g_owned.end()) { own_release(eid, ow->second, now, "the A.0 probe owns it", wo210rules::kPathSwitch); g_owned.erase(ow); }
-            v.clear();
-            ++it;
-            continue;
-        }
         // WO-221 B (mp_talk_hold): a copy in a conversation is asked for nothing -- the owner lets it go for the talk (its installs
         // released once) and neither installs nor drains its queue meanwhile; the host's states wait here for the talk's end
         if (talkhold::holds(eid, talkhold::Lane::Owner)) {

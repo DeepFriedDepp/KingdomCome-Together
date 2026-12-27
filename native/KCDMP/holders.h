@@ -24,7 +24,6 @@ struct Claims {
     bool oneShot = false;    // a swing's hold runs: the one-shot's own motion
     bool seat = false;       // its seat holds it (the seat rule's word)
     bool activity = false;   // an activity or a posture holds it
-    bool probe = false;      // a research probe owns it (the bench only)
 };
 
 // The one rule (pure): the first claim in this order holds the body; with none, the stream does (the writer, or the driver when the
@@ -32,7 +31,7 @@ struct Claims {
 inline Holder decide(const Claims& c) {
     if (c.fall) return Holder::Fall;
     if (c.mount) return Holder::Mount;
-    if (c.oneShot || c.probe) return Holder::OneShot;
+    if (c.oneShot) return Holder::OneShot;
     if (c.seat) return Holder::Seat;
     if (c.activity) return Holder::Activity;
     return Holder::Writer;

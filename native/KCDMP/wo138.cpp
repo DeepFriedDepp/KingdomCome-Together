@@ -250,7 +250,7 @@ struct Tracked {
     bool        haveAttr = false;
     R::Sent     sent;
     bool        culled = false;
-    bool        dormant = false;    // WO-216 A: the census held it back this tick (no route line either)
+    bool        dormant = false;    // WO-216 A: the census held it back this tick
     double      bandAt = 0;         // WO-213 D.2: the slot of this NPC's last send (its band's cadence)
     float       sentRot = 0;        // WO-214 A.0/A.1: the yaw that went out last (the change test's rotation)
 };

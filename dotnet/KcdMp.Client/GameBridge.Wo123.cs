@@ -308,9 +308,6 @@ public partial class GameBridge
             case Protocol.NpcOppDown:       // WO-209 A: the host's NPCs' opponents
                 await Wo209OnNpcOppAsync(src, body);
                 return;
-            case Protocol.NpcRouteDown:     // WO-216 A: the host's NPCs' movement requests
-                await Wo216OnNpcRouteAsync(body);
-                return;
             case Protocol.Pr11DuelDown:     // PR11 30 stage 2: a joiner's local duel drives this host's NPC
                 await Pr11OnDuelFrameAsync(src, body);
                 return;

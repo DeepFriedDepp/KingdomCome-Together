@@ -35964,20 +35964,16 @@ do
 end
 
 -- ===== WO-215: the animation substrate (docs/WO-215-findings.md) =====
--- Every switch ships on but the route (WO-216 A.4: a copy walks by the writer until the engine's movement request passes its test --
--- docs/WO-216-findings.md, A). The agent tells this file the states (KCD2MP_W215Cfg, with the bench's twins applied); a console switch here
+-- Every switch ships on. The agent tells this file the states (KCD2MP_W215Cfg, with the bench's twins applied); a console switch here
 -- goes to the agent, which tells the DLL and this file back.
 do
     W215 = W215 or {}
     W215.on = W215.on or {}
     W215.NAMES = {
-        route = "mp_route", gait = "mp_route_gait", ladder = "mp_ladder", letgo_cull = "mp_letgo_cull", activity_line = "mp_activity_line",
+        ladder = "mp_ladder", letgo_cull = "mp_letgo_cull", activity_line = "mp_activity_line",
         dormant = "mp_dormant", ghost_fight = "mp_ghost_fight", probe_all = "mp_probe_all",
     }
-    W215.DEFAULT_OFF = { route = true }
     W215.HELP = {
-        route = "A.1: (joiner) a copy on the ground moves by the engine's own movement request; the writer only corrects it",
-        gait = "A.2: (joiner) the request's speed class follows the host NPC's own speed (walk, jog, run, sprint)",
         ladder = "B: (joiner) a living bound copy's full body is never empty (the host's activity, its posture, its own idle, the default idle)",
         letgo_cull = "B: (joiner) the owner lets a copy go only at the cull range (150 m), never at 70 m",
         activity_line = "C: (both) one activity line per NPC: the copy installs it by a named path or reports why not",
@@ -35987,7 +35983,7 @@ do
     }
     function KCD2MP_W215On(name)
         local v = W215.on[tostring(name)]
-        if v == nil then return not W215.DEFAULT_OFF[tostring(name)] end
+        if v == nil then return true end
         return v
     end
     function KCD2MP_W215Cfg(list)
@@ -36024,20 +36020,11 @@ do
         KCD2MP_EmitEvent("w215_status", "")
         return true
     end
-    -- mp_route_correct_m <metres>: how far from where the stream says a routed copy may be before the writer blends it back (default 1.5)
-    function KCD2MP_W215CorrectM(arg)
-        local m = tonumber(arg)
-        if not m or m < 0.2 or m > 20 then mp_log("mp_route_correct_m: expected metres 0.2..20, got '" .. tostring(arg) .. "'"); return false end
-        KCD2MP_EmitEvent("w215_tune", string.format("%d -", math.floor(m * 100 + 0.5)))
-        mp_log(string.format("WO215-TOGGLE mp_route_correct_m %.2f -- sent to the agent", m))
-        return true
-    end
-    System.AddCCommand("mp_route_correct_m", "KCD2MP_W215CorrectM(%line)", "WO-215 A.1: a routed copy this far (metres) from its stream is blended back by the writer (default 1.5)")
     System.AddCCommand("mp_w215_status", "KCD2MP_W215Status()", "WO-215: every WO-215 switch and the DLL's numbers")
     for k, label in pairs(W215.NAMES) do
         local fname = "KCD2MP_W215Set_" .. k
         _G[fname] = function(arg) return KCD2MP_W215Set(k, arg) end
-        System.AddCCommand(label, fname .. "(%line)", "WO-215 " .. (W215.HELP[k] or k) .. " (default " .. (W215.DEFAULT_OFF[k] and "off" or "on") .. "): " .. label .. " on|off")
+        System.AddCCommand(label, fname .. "(%line)", "WO-215 " .. (W215.HELP[k] or k) .. " (default on): " .. label .. " on|off")
     end
 
     -- ---- D.1 / E (the joiner): ghosts -- copies whose combat actor this engine could not set up ----
@@ -36181,41 +36168,6 @@ do
             table.concat(ghostsNear, ","), recent, W215.GHOST_FIGHT_S, tostring(ended), W215.gstats.fightsEnded))
         return true
     end
-
-    -- ---- A.0 (the bench): the movement request on one copy, through the agent to the DLL (op 152) ----
-    -- mode 1 order (gait 0 walk, 1 jog, 2 run, 3 sprint; +128 = the exact stop facing yaw), 2 stop, 3 follow a line from (x,y,z) along yaw
-    -- for secs (a new order every frame), 4 release. The DLL logs WO215-PROBE lines (10 a second) with the body's position and its target.
-    function KCD2MP_W215Probe(mode, name, x, y, z, yaw, gait, secs)
-        KCD2MP_EmitEvent("w215_probe", string.format("%d %s %.3f %.3f %.3f %.4f %d %d", tonumber(mode) or 0, tostring(name), tonumber(x) or 0,
-            tonumber(y) or 0, tonumber(z) or 0, tonumber(yaw) or 0, tonumber(gait) or 0, tonumber(secs) or 15))
-        return true
-    end
-    -- the nearest living NPC (not a partner's figure) between minM and maxM of this player: "[W215PICK] name x y z yaw" or "[W215PICK] none"
-    function KCD2MP_W215Pick(minM, maxM)
-        local p = player and player:GetWorldPos()
-        local best, bd
-        if p then
-            for _, e in ipairs(System.GetEntitiesInSphere(p, tonumber(maxM) or 25) or {}) do
-                local nm = e.GetName and e:GetName() or ""
-                if (e.class == "NPC" or e.class == "NPC_Female") and e.soul and not string.find(nm, "kcd2mp_", 1, true) and not string.find(nm, "DialogTwin_", 1, true) then
-                    local h = 0
-                    pcall(function() h = e.soul:GetState("health") end)
-                    local q = e:GetWorldPos()
-                    local dd = math.sqrt((q.x - p.x) ^ 2 + (q.y - p.y) ^ 2)
-                    local st = ""
-                    pcall(function() st = tostring(e.actor:GetCurrentAnimationState() or "") end)
-                    -- standing on its own (or walking): a seated, lying or working body would show the owner's posture over the probe's walk
-                    local free = st == "" or st == "MotionIdle" or st == "MotionMovement"
-                    if free and h and h > 0 and dd >= (tonumber(minM) or 4) and (not bd or dd < bd) then bd = dd; best = e end
-                end
-            end
-        end
-        if not best then System.LogAlways("[W215PICK] none"); return false end
-        local q = best:GetWorldPos()
-        local a = best:GetWorldAngles()
-        System.LogAlways(string.format("[W215PICK] %s %.3f %.3f %.3f %.4f %.1f", best:GetName(), q.x, q.y, q.z, a and a.z or 0, bd))
-        return true
-    end
 end
 
 -- ===== WO-216: the rest of the body (docs/WO-216-findings.md) =====
@@ -36225,15 +36177,14 @@ do
     W216 = W216 or {}
     W216.on = W216.on or {}
     W216.NAMES = {
-        route_replay = "mp_route_replay", no_brains = "mp_no_brains", activity_line = "mp_activity_line_host", outfits = "mp_outfits",
+        no_brains = "mp_no_brains", activity_line = "mp_activity_line_host", outfits = "mp_outfits",
         riders = "mp_riders", poses = "mp_poses", npc_fights = "mp_npc_fights",
     }
     W216.HELP = {
-        route_replay = "A: (both) with mp_route on (it ships off), a copy makes its host NPC's own movement request (goal, speed class, exact end) once per change; the stream only corrects",
         no_brains = "B: (joiner) no NPC here runs its own brain: every body suspended, one the host does not stream frozen and hidden",
-        activity_line = "C: (both) one activity line from the host per NPC (activity, object, stance, posture, hands, looping, the route's class)",
+        activity_line = "C: (both) one activity line from the host per NPC (activity, object, stance, posture, hands, looping)",
         outfits = "D: (both) the host NPC's worn items on its copy, with the spawn and on a change",
-        riders = "E: (both) a rider attached to its horse the engine's way; with mp_route on, the horse moved by its host's request",
+        riders = "E: (both) a rider attached to its horse the engine's way",
         poses = "F: (both) look poses, falls and get-ups, clinches, recoils and paired hits through the one owner",
         npc_fights = "G: (both) fights the players are not in: the host's fight line and rows on the copies",
     }
@@ -36388,7 +36339,7 @@ do
     W217.NAMES = {
         seat_writer = "mp_seat_writer", placement = "mp_placement", ghost_far = "mp_ghost_far", kd_follow = "mp_kd_follow",
         long_names = "mp_long_names", layer_watch = "mp_layer_watch", loot_live = "mp_loot_live", item_flags = "mp_item_flags",
-        encounter_world = "mp_encounter_world", carts = "mp_carts", dialog_twins = "mp_dialog_twins", route_skip = "mp_route_skip",
+        encounter_world = "mp_encounter_world", carts = "mp_carts", dialog_twins = "mp_dialog_twins",
     }
     W217.HELP = {
         seat_writer = "0.2: (joiner) a seated copy has one writer -- its seat; the stream never places it while the host's NPC sits",
@@ -36402,7 +36353,6 @@ do
         encounter_world = "E: (both) what an encounter leaves -- corpses, props -- is sent to the joiner",
         carts = "F: (both) carts move with the host's cart, their passengers seated",
         dialog_twins = "0.1: (joiner) the game's own conversation actors (its dialogue twins) are never hidden or frozen",
-        route_skip = "(joiner) the host's route lines are dropped while mp_route is off (nothing reads them; each cost a pipe round trip)",
     }
     function KCD2MP_W217On(name)
         local v = W217.on[tostring(name)]
@@ -36567,7 +36517,7 @@ do
     W221.NAMES = {
         combat_action_end = "mp_combat_action_end", talk_hold = "mp_talk_hold", drive = "mp_drive", holders = "mp_holders",
         shop_keeper = "mp_shop_keeper", own_horse = "mp_own_horse", talk_force = "mp_talk_force",
-        corpse_look = "mp_corpse_look", horse_drop = "mp_horse_drop", saddlebags = "mp_saddlebags", route_quiet = "mp_route_quiet", cart_seat = "mp_cart_seat", cart_wheels = "mp_cart_wheels",
+        corpse_look = "mp_corpse_look", horse_drop = "mp_horse_drop", saddlebags = "mp_saddlebags", cart_seat = "mp_cart_seat", cart_wheels = "mp_cart_wheels",
         ragdoll_once = "mp_ragdoll_once",
     }
     W221.HELP = {
@@ -36580,7 +36530,6 @@ do
         corpse_look = "E.1: (both) a dead body the joiner did not see die has the host body's wounds",
         horse_drop = "E.3: (both) an item dropped out of your own horse's inventory is a drop for both players, like one out of your own",
         saddlebags = "D.4: (both) a horse's inventory is its owner's: it is the same in both games and kept by the host's saves; the partner may take from it",
-        route_quiet = "F: (host) the NPCs' route lines are read and sent only for joiners whose mp_route is on; (joiner) says so every 10 s",
         cart_seat = "E.2: (joiner) a cart's rider keeps its seat's pose (the puppet start does not reset a body that sits on a cart)",
         cart_wheels = "E.2: (joiner) the wheels of a cart's copy turn with the way the copy moves",
         talk_force = "B: (joiner) a talk the person never answers (the request and its retry time out) is started the game's forced way",

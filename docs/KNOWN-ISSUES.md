@@ -22,8 +22,6 @@ runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUIL
   spot). 0.65.2 leaves such a person where the game holds them after two tries (`mp_holders`, on), which makes it rarer, not gone
   (on our bench about once in half an hour per person, an eighth as often as with the switches off). The price: such a guest may
   sit on a different seat than on the host's screen. Press `.` when you see it and say who.
-- **The game's own routes for copies (`mp_route`) stay off** and are still in the build: this build's walk did not hold every one of
-  its marks on our bench, so the older ways were not removed.
 - **Activities.** Most of what villagers do (working, eating, sleeping) shows on the joiner's copy within a second.
 - **People at work hold their tools now** (`mp_w226_work`, on): on our bench, at five kinds of workplace by day, the copy did the
   same work as the host's person 98–100 % of the time with the right tool in hand 97–98 %. What is not right yet:
@@ -481,8 +479,7 @@ New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Be
 - **Playing far apart** (beyond the leash) is not supported: people near the far player may freeze or be missing.
 - **Flying is off** in co-op (`mp_allow_fly on` for testers).
 - **The game's combat debug keys** still work in a session when the game runs with developer mode (the Modding Tools build):
-  Ctrl+Shift with a number-pad key forces fighters into attacks, blocks or zones. Only the debug **text** is turned off
-  (`mp_w229_no_debug_draw`). Do not press them in co-op.
+  Ctrl+Shift with a number-pad key forces fighters into attacks, blocks or zones. Only the debug **text** is turned off. Do not press them in co-op.
 
 ## Fixed in 0.67.2
 
@@ -543,17 +540,13 @@ New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Be
 ## Fixed in 0.66.5
 
 - **The joiner stuck next to the host after the prison scene** — every place the mod puts a player is checked for room for the
-  body, looked at again a second later, and `mp_unstuck` frees such a wedge (`mp_w229_place_free`, on).
-- **The rescue after the host's load refused for "different money"** while the story had Henry in the prison's clothes
-  (`mp_w229_henry_story`, on); **a failed join throwing the joiner out of the session** — tried again, then F11/F12
-  (`mp_w229_join_keep`, on).
+  body, looked at again a second later, and `mp_unstuck` frees such a wedge.
+- **The rescue after the host's load refused for "different money"** while the story had Henry in the prison's clothes; **a failed join throwing the joiner out of the session** — tried again, then F11/F12.
 - **The joiner's game closing on the way back to his own save** — nothing of the host's world is applied once that load
-  starts (`mp_w229_load_gap`, on).
-- **The game's combat debug text over the joiner's screen** (its own Shift+I keys) — turned off again in a session
-  (`mp_w229_no_debug_draw`, on).
+  starts.
+- **The game's combat debug text over the joiner's screen** (its own Shift+I keys) — turned off again in a session.
 - **No HUD after a duel or a scene**, **"[in menu]" when the partner was not in a menu**, **the blur after the pause menu in a listened
-  conversation**, **horses flickering between walk and stand** (`mp_w229_duel_hud`,
-  `mp_w229_menu_badge`, `mp_w229_menu_dof`, `mp_w229_hud_back`, `mp_w229_gait_settle`, on). A person in a fighting stance can
+  conversation**, **horses flickering between walk and stand**. A person in a fighting stance can
   still flicker.
 
 ## Fixed in 0.66.3

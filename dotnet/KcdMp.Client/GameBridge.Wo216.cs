@@ -1,7 +1,6 @@
 // Copyright (C) 2026 the Kingdom Come: Together contributors (AUTHORS). SPDX-License-Identifier: GPL-3.0-only
 // GPLv3 section 7 additional terms: NOTICE. This project's own code only; Kingdom Come: Deliverance II and its
 // content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
-using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Text;
 using KcdMp.Wire;
@@ -10,16 +9,12 @@ namespace KcdMp.Client;
 
 // WO-216 (docs/WO-216-findings.md): the rest of the body. Every switch ships on (W216Switch; `mp_w216 <name> on|off` in the game's console);
 // the bench's twin is KCDMP_TEST_W216_OFF=<names|all> in both agents' and both games' environment.
-//   A  route_replay: the host's DLL reads its streamed NPCs' movement requests on its AI update (op 162); this agent sends every change
-//      to each joiner as state (NpcRoute 0x84 -> 0x85, kind npc-route); the joiner's agent turns names into its copies' entity ids and
-//      hands the lines to its DLL (op 163), where each copy makes its host's request once per change.
-// Log tags: MP-W216, MP-W216-NATIVE, MP-W216-STATS; the DLL's WO216-ROUTE, WO216-REPLAY, WO216-CORRECT, WO216-A0, WO216-STATUS.
+// Log tags: MP-W216, MP-W216-NATIVE, MP-W216-STATS; the DLL's WO216-STATUS.
 public partial class GameBridge
 {
     private readonly ConcurrentDictionary<string, bool> _w216On = new(StringComparer.Ordinal);
     private bool W216On(string name) => _w216On.TryGetValue(name, out bool v) ? v : !W216Switch.TwinOff(name);
     private bool _w216NativeToldOld;
-    private long _w216RoutePolls, _w216RouteBodiesOut, _w216RouteFramesIn, _w216RouteBodiesIn, _w216RouteUnknown, _w216RouteBad, _w216RouteSkipped;
 
     /// <summary>B: 0 none, 1 the host, 2 a joiner in the host's world and not in a load (the DLL's census runs only then).</summary>
     private byte Wo216Role() => W137Host ? (byte)1 : (W137Joiner && !Wo136Holding ? (byte)2 : (byte)0);
@@ -55,10 +50,7 @@ public partial class GameBridge
         ExecLuaAsync($"if KCD2MP_W216Cfg then KCD2MP_W216Cfg(\"{string.Join(',', W216Switch.Names.Select(n => n + "=" + (W216On(n) ? "on" : "off")))}\") end");
 
     private string Wo216StatsLine() =>
-        $"MP-W216-STATS {string.Join(' ', W216Switch.Names.Select(n => $"{n}={(W216On(n) ? "on" : "off")}"))} route_polls={Interlocked.Read(ref _w216RoutePolls)}"
-        + $" route_bodies_out={Interlocked.Read(ref _w216RouteBodiesOut)} route_frames_in={Interlocked.Read(ref _w216RouteFramesIn)}"
-        + $" route_bodies_in={Interlocked.Read(ref _w216RouteBodiesIn)} route_not_here={Interlocked.Read(ref _w216RouteUnknown)} route_bad={Interlocked.Read(ref _w216RouteBad)} route_skipped={Interlocked.Read(ref _w216RouteSkipped)}"
-        + $" line_bodies={Interlocked.Read(ref _w216LineBodies)} line_activity_applied={Interlocked.Read(ref _w216LineActApplied)} line_hands_applied={Interlocked.Read(ref _w216LineHandsApplied)}"
+        $"MP-W216-STATS {string.Join(' ', W216Switch.Names.Select(n => $"{n}={(W216On(n) ? "on" : "off")}"))} line_bodies={Interlocked.Read(ref _w216LineBodies)} line_activity_applied={Interlocked.Read(ref _w216LineActApplied)} line_hands_applied={Interlocked.Read(ref _w216LineHandsApplied)}"
         + $" rows_retired={Interlocked.Read(ref _w216RowsRetired)} hand_rows_retired={Interlocked.Read(ref _w216HandRowsRetired)} exempts={Interlocked.Read(ref _w216Exempts)}"
         + $" outfits_out={Interlocked.Read(ref _w216OutfitsOut)} outfits_in={Interlocked.Read(ref _w216OutfitsIn)} dressed={Interlocked.Read(ref _w216Dressed)}"
         + $" dress_checked={Interlocked.Read(ref _w216DressChecked)} dress_matched={Interlocked.Read(ref _w216DressMatched)} dress_missing={Interlocked.Read(ref _w216DressMissing)} dress_extra={Interlocked.Read(ref _w216DressExtra)} dress_retries={Interlocked.Read(ref _w216DressRetries)}";
@@ -76,7 +68,6 @@ public partial class GameBridge
     {
         _ = Wo216TellModAsync();
         _ = Wo216PushNativeAsync();
-        _ = Wo216RouteLoopAsync(ct);
         _ = Wo216OutfitLoopAsync(ct);
     }
 
@@ -291,59 +282,6 @@ public partial class GameBridge
             }
         }
     }
-
-    // ---------------------------------------------------------------- A: the host's requests out, the joiner's lines in
-
-    /// <summary>The host, 20 times a second: the changed request lines to every joiner in the world (state: latest wins per body).</summary>
-    private async Task Wo216RouteLoopAsync(CancellationToken ct)
-    {
-        try
-        {
-            while (!ct.IsCancellationRequested)
-            {
-                await Task.Delay(50, ct);
-                try { await Wo216RouteTickAsync(); }
-                catch (Exception ex) { Console.WriteLine($"MP-W216 route tick failed: {ex.GetType().Name}: {ex.Message}"); }
-            }
-        }
-        catch (OperationCanceledException) { }
-    }
-
-    private async Task Wo216RouteTickAsync()
-    {
-        if (!W137Host || !W216On("route_replay")) return;
-        var peers = Wo221RouteReaders(Wo134Peers());   // WO-221 F: only the joiners that read the lines; none -> no read, nothing sent
-        if (peers.Count == 0) return;
-        var r = await _combat.Wo163Async(Protocol.Wo216OpRouteRead, [(byte)Protocol.NpcRouteMaxBodies]);
-        Interlocked.Increment(ref _w216RoutePolls);
-        if (r is not { Ok: true } rr || rr.Payload.Length < 2 || rr.Payload[0] == 0) return;
-        Interlocked.Add(ref _w216RouteBodiesOut, rr.Payload[0]);
-        foreach (byte j in peers)
-        {
-            try { await WriteJoinAsync(Protocol.BuildJoinUp(Protocol.NpcRouteUp, j, 0, rr.Payload)); }
-            catch (Exception ex) { Console.WriteLine($"MP-W216 npc-route not sent to {j}: {ex.Message}"); }
-        }
-    }
-
-    /// <summary>The joiner: the host's lines (0x85) to this DLL, by this world's copies' entity ids.</summary>
-    private async Task Wo216OnNpcRouteAsync(byte[] body)
-    {
-        if (!W137Joiner) return;
-        Interlocked.Increment(ref _w216RouteFramesIn);
-        // WO-217 route_skip: with this machine's mp_route off nothing in the DLL reads a line (the replay and the horse replay need it on),
-        // and each line handed in is a pipe round trip -- the busy village's 25 a second held the joiner's queue 30-100 s behind
-        if (Wo217Rules.SkipRoute(W217On("route_skip"), W215On("route"))) { Interlocked.Increment(ref _w216RouteSkipped); return; }
-        if (!Wo216Rules.TryRekeyRoute(body, name => _npcEntityIds.TryGetValue(name, out uint e) ? e : 0u, out byte[] op, out int known, out int unknown))
-        {
-            Interlocked.Increment(ref _w216RouteBad);
-            return;
-        }
-        Interlocked.Add(ref _w216RouteBodiesIn, known);
-        Interlocked.Add(ref _w216RouteUnknown, unknown);
-        if (known == 0) return;
-        Wo207Trace.Kind.Value = Protocol.NpcRouteDown;
-        foreach (var piece in Wo216Rules.RouteInPieces(op)) await _combat.Wo163Async(Protocol.Wo216OpRouteIn, piece);
-    }
 }
 
 /// <summary>WO-216 C: one body's activity line (the records after its scopes in the host's NpcAnim body).</summary>
@@ -429,56 +367,6 @@ public static class Wo216Rules
         foreach (char c in f[0]) if (!(char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.')) return false;
         if (!ushort.TryParse(f[2], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out secs) || secs is 0 or > 3600) return false;
         name = f[0]; on = f[1] == "on";
-        return true;
-    }
-
-    /// <summary>A: op 163's body [count]{[eid:4][rec:52]} in pieces of at most <see cref="Protocol.NpcRouteInMaxBodies"/> bodies -- each one
-    /// pipe frame under the DLL's limit (with its op byte).</summary>
-    public static IEnumerable<byte[]> RouteInPieces(byte[] op)
-    {
-        const int per = 4 + Protocol.NpcRouteRecLen;
-        int n = op.Length > 0 ? op[0] : 0;
-        if (op.Length != 1 + n * per) yield break;
-        for (int i = 0; i < n; i += Protocol.NpcRouteInMaxBodies)
-        {
-            int k = Math.Min(Protocol.NpcRouteInMaxBodies, n - i);
-            var b = new byte[1 + k * per];
-            b[0] = (byte)k;
-            Buffer.BlockCopy(op, 1 + i * per, b, 1, k * per);
-            yield return b;
-        }
-    }
-
-    /// <summary>A: the host's NpcRoute body [count]{[nameLen][name][rec:52]} -> op 163's [count]{[eid:4][rec:52]}, for the bodies this world
-    /// knows (an unknown name is left out and counted). False for a malformed body.</summary>
-    public static bool TryRekeyRoute(byte[] body, Func<string, uint> eidOf, out byte[] op, out int known, out int unknown)
-    {
-        op = []; known = 0; unknown = 0;
-        if (body.Length < 1) return false;
-        int n = body[0], o = 1;
-        if (n == 0 || n > Protocol.NpcRouteMaxBodies) return false;
-        var outB = new List<byte>(1 + n * (4 + Protocol.NpcRouteRecLen)) { 0 };
-        for (int i = 0; i < n; i++)
-        {
-            if (o >= body.Length) return false;
-            int nl = body[o];
-            if (nl is 0 or > Protocol.MaxNpcNameLen || o + 1 + nl + Protocol.NpcRouteRecLen > body.Length) return false;
-            string name = Encoding.UTF8.GetString(body, o + 1, nl);
-            uint eid = eidOf(name);
-            if (eid == 0) unknown++;
-            else
-            {
-                Span<byte> e = stackalloc byte[4];
-                BinaryPrimitives.WriteUInt32LittleEndian(e, eid);
-                outB.AddRange(e.ToArray());
-                outB.AddRange(body.AsSpan(o + 1 + nl, Protocol.NpcRouteRecLen).ToArray());
-                known++;
-            }
-            o += 1 + nl + Protocol.NpcRouteRecLen;
-        }
-        if (o != body.Length) return false;
-        outB[0] = (byte)known;
-        op = [.. outB];
         return true;
     }
 }

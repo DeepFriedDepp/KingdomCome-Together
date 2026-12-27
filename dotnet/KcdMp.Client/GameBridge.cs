@@ -1847,7 +1847,7 @@ public partial class GameBridge(ClientConfig config)
         Wo140OnConnect(cts.Token);           // WO-140: sleeping together, the own-world trap
         Wo141OnConnect(cts.Token);           // WO-141: activities (NPCs and players, the game's own state)
         Wo143OnConnect(cts.Token);           // WO-143: hands, gaits, one-shots, looks, the players' minigames on the avatars
-        Wo216OnConnect(cts.Token);           // WO-216: the switches, the host's route lines (A)
+        Wo216OnConnect(cts.Token);           // WO-216: the switches, the outfits
         Wo217OnConnect(cts.Token);           // WO-217: the switches
         Wo218OnConnect(cts.Token);           // WO-218: the switches, the batch's probe
         Wo221OnConnect(cts.Token);           // WO-221: the switches
@@ -6372,7 +6372,7 @@ public partial class GameBridge(ClientConfig config)
             case string w214 when w214.StartsWith("w214_", StringComparison.Ordinal):   // WO-214: the switches, the status, F's hands
                 Wo214OnEvent(name, arg);
                 return;
-            case string w215 when w215.StartsWith("w215_", StringComparison.Ordinal):   // WO-215: the switches, the status, A.0's probe and tuning
+            case string w215 when w215.StartsWith("w215_", StringComparison.Ordinal):   // WO-215: the switches, the status
                 Wo215OnEvent(name, arg);
                 return;
             case string w216 when w216.StartsWith("w216_", StringComparison.Ordinal):   // WO-216: the switches and the status

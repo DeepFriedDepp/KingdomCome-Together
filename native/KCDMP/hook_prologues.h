@@ -173,7 +173,7 @@ inline constexpr uint8_t kUiElementLuaNotify[14] = {
     0x48, 0x89, 0x54, 0x24, 0x10, 0x53, 0x41, 0x55, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x60,
 };
 
-// wo215.cpp: C_XGenAIModule::UpdateInternal (found by its profiler label) -- the AI update's entry, where the route's movement requests
+// wo215.cpp: C_XGenAIModule::UpdateInternal (found by its profiler label) -- the AI update's entry, where the mod's movement requests
 // are made on the update's own thread (WO-215 A: a9's crash).
 // mov rax,rsp; push rbp; push rdi; push r13; lea rbp,[rax-68h]; sub rsp,150h
 inline constexpr uint8_t kAiUpdateInternal[18] = {

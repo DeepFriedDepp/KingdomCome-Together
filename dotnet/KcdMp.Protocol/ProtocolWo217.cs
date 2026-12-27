@@ -41,13 +41,8 @@ public static class W217Switch
     public static readonly string[] NativeNames =
         ["seat_writer", "placement", "ghost_far", "kd_follow", "long_names", "layer_watch", "loot_live", "item_flags", "encounter_world", "carts", "dialog_twins"];
 
-    /// <summary>The agent's own switches (no native bit): route_skip -- the joiner's agent drops the host's route lines (WO-216 A, 0x85)
-    /// while this machine's mp_route is off, instead of handing each to its DLL (op 163) where nothing reads them (a pipe round trip each;
-    /// in a busy village they filled the joiner's queue 30-100 s behind).</summary>
-    public static readonly string[] AgentNames = ["route_skip"];
-
-    /// <summary>Every switch (the native word carries the native ones; the agent's and the mod's parts read the same names).</summary>
-    public static readonly string[] Names = [.. NativeNames, .. AgentNames];
+    /// <summary>Every switch (the native word carries them; the agent's and the mod's parts read the same names).</summary>
+    public static readonly string[] Names = [.. NativeNames];
 
     public static bool TwinOff(string name) => TwinOff(Environment.GetEnvironmentVariable(EnvVar), name);
 

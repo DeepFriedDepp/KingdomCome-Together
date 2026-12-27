@@ -60,10 +60,6 @@ public partial class GameBridge
 /// <summary>WO-217's pure rules on the agent's side (tests: KcdMp.Client.Tests).</summary>
 public static class Wo217Rules
 {
-    /// <summary>route_skip: the joiner drops a route line (0x85) when the switch is on and this machine's mp_route (WO-215 A.1, the replay
-    /// that reads the lines) is off; with route_skip off, or mp_route on, every line goes to the DLL as in 0.64.3.</summary>
-    public static bool SkipRoute(bool routeSkipOn, bool mpRouteOn) => routeSkipOn && !mpRouteOn;
-
     /// <summary>
     /// B.1: from the host's opponent wire body ([count] per body [nameLen][name][kind][ghost][oppNameLen][oppName]), each NPC and whether it
     /// fights this player's figure (kind = a peer's figure, that figure's ghost = mine). Empty when malformed.

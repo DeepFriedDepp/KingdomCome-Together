@@ -17,7 +17,7 @@ public class Wo218Tests
         Assert.True(W218Switch.TwinOff("pipe_batch", "pipe_batch"));
         Assert.False(W218Switch.TwinOff("pipe_batch", "pipe_shed"));
         Assert.All(W218Switch.Names, n => Assert.True(W218Switch.TwinOff("all", n)));
-        Assert.False(W218Switch.TwinOff("route_skip", "pipe_batch"));   // WO-217's names are not WO-218's
+        Assert.False(W218Switch.TwinOff("placement", "pipe_batch"));   // WO-217's names are not WO-218's
         Assert.DoesNotContain("pipe_batch", W218Switch.NativeNames);     // the agent's own: the DLL serves a batch whenever one comes
     }
 

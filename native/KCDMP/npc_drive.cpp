@@ -7,7 +7,6 @@
 #include "npc_drive.h"
 #include "wo225.h"
 #include "carry_out.h"
-#include "wo216.h"
 #include "wo217.h"
 #include "wo187.h"
 #include "wo187_rules.h"
@@ -109,7 +108,6 @@ constexpr double kNeedCapS      = 0.50;   // a longer gap is a moved-gated silen
 constexpr double kLateMaxS      = 0.30;   // the allowance never exceeds this
 constexpr double kLateSlew      = 0.10;   // the applied allowance moves at most 10 % of real time
 constexpr float  kSnapM2        = 25.0f;  // mp_npc_ring_push: an XY step over 5 m is a teleport
-constexpr float  kRouteFarM2    = 625.0f; // WO-215 A.1: the route's corrector blends a body up to 25 m off its stream; past that, a teleport
 // The shortest segment render() interpolates over. Ported from Lua as 50 ms,
 // harmless for 100 ms NPC streams -- but the peer's ghost streams every ~30 ms,
 // so each segment was stretched to 50 ms: the body crossed it at 60 % speed
@@ -145,7 +143,6 @@ std::atomic<bool> g_senderClock{true};    // mp_npc_senderclock mirror
 std::atomic<bool> g_bindFar{true};        // WO-154 6.2: mp_bind_far -- a body with no physics yet, or seated on a cart, is bound
 std::atomic<uint32_t> c_bindNoPhys{0}, c_bindParented{0};
 std::atomic<bool> g_dropAll{false};
-std::atomic<double> g_anySampleAt{0.0};   // WO-215 A: the local clock of the last sample of any body (the link's pulse; link_stall)
 std::atomic<bool> g_holdAll{false};      // WO-138: the host is paused, hold every copy
 std::atomic<bool> g_snapFix{true};       // WO-166 C4: mp_snap_fix
 std::atomic<bool> g_walkFromHost{true};   // WO-201 B10: mp_walk_from_host
@@ -284,7 +281,7 @@ struct Stream {
     uint8_t     src = 0;
     double      lastSampleAt = 0;   // local clock of the last sample (accepted or not)
     double      lastAcceptedAt = 0; // local clock of the last sample that entered the ring
-    double      gapEma = 0;         // WO-215 A: this body's usual gap between accepted samples (wo215_rules.h gap_ema; 0 = none yet)
+    double      gapEma = 0;         // this body's usual gap between accepted samples (wo215_rules.h gap_ema; 0 = none yet)
     bool        haveSenderMs = false;
     uint32_t    lastSenderMs = 0;   // the newest accepted sample's sender stamp
     double      needQ = 0;          // ~95th percentile of (drain time - newest stamp), seconds
@@ -394,10 +391,9 @@ struct Puppet {
     wo213rules::PostureSitting sitting;  // WO-213 E.3: a held posture's body found off its place takes the stream for the rest of that sitting
     bool     silenceHeld = false;   // WO-214 B: this silence already passed the old 4 s drop (counted once)
     const char* blendWhy = "bind";  // WO-214 A.3: what asked for the next blend (bind, resume, hold-end, extrap-end)
-    bool     blendFar = false;      // WO-215 A.1: the route's corrector blends whatever the distance (never a snap; a teleport over 25 m still jumps)
     bool     beast = false;         // WO-144 2.3: a horse or an encounter animal whose physics is not a living entity
-    bool     human = true;          // WO-215 A: a man or a woman (npc_scan body kind 0) -- only these are routed
-    bool     noPhys = false;        // WO-215 A: no physics here (out of this machine's physics range): entity-written, never routed
+    bool     human = true;          // a man or a woman (npc_scan body kind 0)
+    bool     noPhys = false;        // no physics here (out of this machine's physics range): entity-written, never driven
     // MP-NPCPULL window
     double   winStart = 0;
     uint32_t winFrames = 0, winMoved = 0, winFlyChecks = 0, winFlying = 0, cosN = 0, winLag = 0;
@@ -450,7 +446,6 @@ void drop(std::unordered_map<std::string, Puppet>::iterator it, uint8_t reason, 
     logf("MP-NPCWRITE npc=%s event=drop reason=%s eid=0x%X writes=%llu", it->second.name.c_str(), reason_name(reason),
          it->second.eid, static_cast<unsigned long long>(it->second.writes));
     motion::body_released(it->second.key.c_str(), it->second.eid);   // WO-121: gait/combat hand the body back
-    wo215::route_release(it->second.eid, "dropped");                  // WO-215 A: its movement request ends with it
     bodydrive::release(it->second.eid, "dropped");                    // WO-221 C: a driven copy's request ends with it
     holders::forget(it->second.eid);
     if (it->second.pr11Duel) {   // PR11 30: a copy dropped mid-duel -- its brain paused again, the owner back
@@ -535,7 +530,6 @@ void push_sample(const InSample& in, double now) {
     if (seqOk && stamped && s.haveSenderMs && static_cast<int32_t>(in.senderMs - s.lastSenderMs) <= 0) seqOk = false;
     if (s.lastSampleAt > 0 && now - s.lastSampleAt >= wo214rules::kResumeBlendS) s.resumedAfterS = now - s.lastSampleAt;   // WO-214 B
     s.lastSampleAt = now;
-    g_anySampleAt.store(now, std::memory_order_relaxed);   // WO-215 A: the link's own pulse (any body's sample)
     s.src = in.src;
     if (!seqOk) return;
     if (s.lastAcceptedAt > 0) s.gapEma = wo215rules::gap_ema(s.gapEma, now - s.lastAcceptedAt);   // WO-215 A: the body's own cadence
@@ -680,9 +674,7 @@ void blend_start(Puppet& p, void* e, const float pose[4]) {
     if (!read_pos(e, cur)) return;
     const float ox = cur[0] - pose[0], oy = cur[1] - pose[1], oz = cur[2] - pose[2];
     const float d2 = ox * ox + oy * oy + oz * oz;
-    const bool routeFar = p.blendFar;
-    p.blendFar = false;
-    if (d2 > kSnapM2 && !(routeFar && d2 <= kRouteFarM2)) return;               // a teleport is never smoothed (WO-215: the corrector's up to 25 m is)
+    if (d2 > kSnapM2) return;               // a teleport is never smoothed
     const float orot = wrap_pi(yaw_of(e) - pose[3]);
     if (d2 < kBlendDoneM * kBlendDoneM && std::fabs(orot) < kBlendDoneM) return;
     p.off[0] = ox; p.off[1] = oy; p.off[2] = oz; p.offRot = orot;
@@ -847,7 +839,6 @@ void disarm(const char* why) {
     logf("MP-NPCWRITE DISARMED -- %s; every bound puppet dropped, Lua writes them again", why);
     for (auto it = g_bound.begin(); it != g_bound.end();) {
         motion::body_released(it->second.key.c_str(), it->second.eid);
-        wo215::route_release(it->second.eid, "writer disarmed");
         notify_drop(kFault, it->second.name);
         it = g_bound.erase(it);
     }
@@ -1321,7 +1312,6 @@ void tick() {
             logf("MP-NPCWRITE npc=%s event=drop reason=pipe-closed writes=%llu", it->second.name.c_str(),
                  static_cast<unsigned long long>(it->second.writes));
             motion::body_released(it->second.key.c_str(), it->second.eid);
-            wo215::route_release(it->second.eid, "pipe closed");
             g_playoutByEid.erase(it->second.eid);   // WO-213 E.1
             it = g_bound.erase(it);
         }
@@ -1624,7 +1614,6 @@ void tick() {
                 p.engineHoldEndedAt = now;
             }
             hc.activity = activity_held(p.eid) || postureHeld || engineHeld;
-            hc.probe = wo215::probe_owned(p.eid);
             hold = holders::decide(hc);
             // WO-226 Phase 2: a working copy off its host NPC's place -- the activity's claim yields to the writer for a moment
             if (!g_workPlaceUntil.empty()) {
@@ -1636,7 +1625,7 @@ void tick() {
         }
         const bool heldNow = tableOn ? hold != holders::Holder::Writer
                                      : ((s.flags & (0x01 | 0x02 | 0x10)) != 0 || now < p.holdUntil || parented || activity_held(p.eid) || wo210kd::held_down(p.eid) ||
-                                        postureHeld || seatHeld || wo215::probe_owned(p.eid));
+                                        postureHeld || seatHeld);
         if (heldNow) {
             if (tableOn) holders::set(p.eid, p.name.c_str(), hold, now);
             bodydrive::release(p.eid, "held");   // WO-221 C: a held body is not driven
@@ -1644,8 +1633,6 @@ void tick() {
                                        : seatHeld ? "seat" : postureHeld ? "posture" : activity_held(p.eid) ? "activity" : now < p.holdUntil ? "swing-hold" : "held";
             // Dead / unconscious / carried stay on Lua's own behaviour; a swing
             // one-shot owns the body for its hold. Neither is a pull.
-            // WO-215 A: a held body is not routed -- its request (if any) ends; A.0's probe owns its own body
-            if (wo215::walk_own(p.eid)) wo215::route_release(p.eid, "held");
             p.haveLast = false;
             p.havePrev = false;
             p.blendPending = true;   // it resumes from wherever the engine or the one-shot leaves the body
@@ -1709,36 +1696,17 @@ void tick() {
         if (ex) c_extrapFrames.fetch_add(1, std::memory_order_relaxed);
         if (p.extrapolating && !ex) { p.blendPending = true; p.blendWhy = "extrap-end"; c_extrapEnds.fetch_add(1, std::memory_order_relaxed); }   // back onto the stream, from the body
         p.extrapolating = ex;
-        // WO-215 A: the route. A copy on the ground moves by the engine's own movement request toward its stream (the writer does not
-        // write it); the writer corrects a body the stream left over mp_route_correct_m behind (a blend, never a snap) and keeps what the
-        // route cannot do: figures, beasts, riders, falls, fighting bodies, a body whose request the engine refused (wo215_rules.h).
+        // The host NPC's pace and direction, for the driver below.
         {
-            wo215::RouteIn ri;
-            ri.eid = p.eid; ri.ent = e; ri.name = p.name.c_str();
             const RingSample& nsm = s.ring[s.n - 1];
-            ri.newest[0] = nsm.x; ri.newest[1] = nsm.y; ri.newest[2] = nsm.z; ri.newest[3] = nsm.rot;
-            ri.render[0] = pose[0]; ri.render[1] = pose[1]; ri.render[2] = pose[2]; ri.render[3] = pose[3];
             // a moved-gated stream goes quiet when its NPC stops: no sample for twice the body's own usual gap (at least half a second)
             // is a stop, whatever the ring's last speed said -- a far body's samples come about once a second (wo215_rules.h stop_after)
-            const double silent215 = now - s.lastAcceptedAt;
-            const double stopAfter215 = wo215rules::stop_after(s.gapEma);
-            ri.streamMps = silent215 < stopAfter215 ? stream_speed(s) : 0.0f;
-            if (ri.streamMps < 0.0f) ri.streamMps = 0.0f;
-            ri.streamVz = stream_vz(s);
-            if (ri.streamMps > 0.0f) stream_vel(s, &ri.streamVx, &ri.streamVy);
-            ri.figure = figure; ri.beast = p.beast; ri.parented = parented;
-            ri.horse = p.beast && npcscan::body_kind(e) == 1;   // WO-216 E
-            ri.human = p.human; ri.physics = !p.noPhys;
-            // WO-215 A: this body silent while every stream is quiet is a link stall, not its NPC's stop (the stream is moved-gated)
-            ri.stall = wo215rules::link_stall(silent215, now - g_anySampleAt.load(std::memory_order_relaxed), stopAfter215);
-            ri.gapS = static_cast<float>(s.gapEma > 0.0 ? s.gapEma : 0.1);
-            ri.newestAgeS = static_cast<float>((std::min)(1.0, (std::max)(0.0, now - nsm.at)));
-            // WO-216 A: a fight is a swing, the emitter's own engagement, a hold or a mirrored opponent -- the drawn bit alone is no fight (a
-            // villager's tool reads as a weapon in hand: WO-214 E; b1's walkers carrying one stayed on the writer and slid). The twin: as 0.64.2.
-            ri.fight = wo216::on(wo216rules::kBitRouteReplay)
-                           ? ((s.flags & (0x08 | 0x20)) != 0 || now < p.holdUntil || wo209::mirrored(p.eid))
-                           : ((s.flags & (0x04 | 0x08)) != 0 || now < p.holdUntil || wo209::mirrored(p.eid));
-            ri.now = now;
+            float streamMps = now - s.lastAcceptedAt < wo215rules::stop_after(s.gapEma) ? stream_speed(s) : 0.0f;
+            if (streamMps < 0.0f) streamMps = 0.0f;
+            float streamVx = 0, streamVy = 0;
+            if (streamMps > 0.0f) stream_vel(s, &streamVx, &streamVy);
+            // a fight is a swing, the emitter's own engagement, a hold or a mirrored opponent -- the drawn bit alone is no fight
+            const bool fight = (s.flags & (0x08 | 0x20)) != 0 || now < p.holdUntil || wo209::mirrored(p.eid);
             // WO-221 C (mp_drive): a copy that walks is driven -- the engine's own per-frame movement request moves it and nothing writes
             // it. The driver's snap (a body left behind) is one plain write of this frame's pose, no blend; its arrival hands the body to
             // the writer, which blends the last half metre and the facing from where the body stands.
@@ -1748,8 +1716,8 @@ void tick() {
                 std::memcpy(di.render, pose, sizeof di.render);
                 di.newest[0] = nsm.x; di.newest[1] = nsm.y; di.newest[2] = nsm.z; di.newest[3] = nsm.rot;
                 di.newestAgeS = static_cast<float>((std::max)(0.0, now - nsm.at));
-                di.vx = ri.streamVx; di.vy = ri.streamVy; di.mps = ri.streamMps; di.vz = ri.streamVz;
-                di.figure = figure; di.beast = p.beast; di.parented = parented; di.human = p.human; di.physics = !p.noPhys; di.fight = ri.fight;
+                di.vx = streamVx; di.vy = streamVy; di.mps = streamMps; di.vz = stream_vz(s);
+                di.figure = figure; di.beast = p.beast; di.parented = parented; di.human = p.human; di.physics = !p.noPhys; di.fight = fight;
                 di.now = now;
                 const bodydrive::Out dv = bodydrive::frame(di);
                 if (dv == bodydrive::Out::Driven) {
@@ -1772,23 +1740,6 @@ void tick() {
                 if (dv == bodydrive::Out::Arrive) { p.blendPending = true; p.blendWhy = "arrive"; }
                 if (tableOn) holders::set(p.eid, p.name.c_str(), holders::Holder::Writer, now);
             }
-            const wo215::RouteOut ro = wo215::route_frame(ri);
-            if (ro.v == wo215::Verdict::Routed) {
-                p.haveLast = false;
-                p.havePrev = false;
-                p.blendPending = true;   // when the writer takes it again (the corrector, a fall, a fight), from where the body stands
-                p.blendWhy = "route-end";
-                p.blending = false;
-                p.extrapolating = false;
-                const double renderAt2 = now - renderDelay;
-                const double gapS2 = s.n > 0 && renderAt2 > s.ring[s.n - 1].at ? renderAt2 - s.ring[s.n - 1].at : -1.0;
-                // the gait is the engine's own (motion.cpp leaves a routed body's tags alone); its combat holds stay
-                motion::body_frame(p.key.c_str(), e, p.eid, 0.0f, 0.0f, 0.0f, s.haveSt2 ? &s.st2 : nullptr, s.haveSt2 ? now - s.st2At : 1e9, now, gapS2);
-                if (now - p.winStart >= kPullWindowS) pull_flush(p, now);
-                ++it;
-                continue;
-            }
-            if (ro.v == wo215::Verdict::Correct && p.blendPending) p.blendFar = true;
         }
         if (p.blendPending) {
             blend_start(p, e, pose);

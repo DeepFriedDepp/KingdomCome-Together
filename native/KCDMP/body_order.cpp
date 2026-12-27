@@ -3,7 +3,7 @@
 // content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
 //
 // WO-221 D.2: see body_order.h. No engine call is made here: an order is posted to wo215's queue and carried out at the AI
-// update's entry, on its thread (wo215.cpp), exactly as the route's orders are.
+// update's entry, on its thread (wo215.cpp), where the engine's brains make theirs.
 #include "body_order.h"
 #include "wo221.h"
 #include "wo215.h"

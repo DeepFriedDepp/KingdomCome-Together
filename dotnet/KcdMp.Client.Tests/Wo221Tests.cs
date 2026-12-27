@@ -128,19 +128,6 @@ public class Wo221Tests
     }
 
     [Fact]
-    public void Route_lines_go_only_to_joiners_that_read_them()
-    {
-        byte[] peers = [1, 2, 3];
-        // 1 said no, 2 said yes, 3 said nothing (an older build): 2 and 3 get the lines
-        Assert.Equal(new byte[] { 2, 3 }, Wo221Rules.RouteReaders(peers, g => g == 1 ? false : g == 2 ? true : null));
-        Assert.Empty(Wo221Rules.RouteReaders(peers, _ => false));          // nobody reads: the host's read is not made
-        Assert.Equal(peers, Wo221Rules.RouteReaders(peers, _ => null));     // nobody said: as before
-        Assert.Empty(Wo221Rules.RouteReaders([], _ => true));
-        Assert.Contains("route_quiet", W221Switch.AgentNames);
-        Assert.Equal(8, Protocol.QuestAskRouteUse);
-    }
-
-    [Fact]
     public void A_conversation_at_its_choices_is_running()
     {
         const string forced = "New dialogue 'Barbora.open_world.shop.nakupovani_z_dialogu_zena / Barbora.open_world.shop.x (normal - Id: 273) (ScriptBindDialog::ForceDialog)' is starting. Params: souls = 'Ex: ttkc_woman_2; Ex: Dude' forced = true";

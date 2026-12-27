@@ -52,13 +52,13 @@ int wo209_tests(int* passed);              // wo209_tests.cpp (WO-209: the switc
 int wo210_tests(int* passed);              // wo210_tests.cpp (WO-210: the switch word, the whole-body families, the watchdog, the clinch-loop detector)
 int wo211_tests(int* passed);              // wo211_tests.cpp (WO-211: the UI-dispatch guard, the overflow reseat, build ids)
 int wo214_tests(int* passed);              // wo214_tests.cpp (WO-214: one bind, the owner's base, combat end)
-int wo215_tests(int* passed);              // wo215_tests.cpp (WO-215: the route, the gait, the ladder, dormant, the ghost fight)
+int wo215_tests(int* passed);              // wo215_tests.cpp (WO-215: the switches, the ladder, dormant, the ghost fight)
 int wo216_tests(int* passed);
 int wo224_tests(int* passed);              // wo224_tests.cpp (WO-224: the clinch instrument and rules)
 int wo236_tests(int* passed);              // wo236_tests.cpp (WO-236: the pipe's frame, a speaker's hold)
 int wo232_tests(int* passed);              // wo232_tests.cpp (WO-232: the loser's half, the dice order)
 int wo218_tests(int* passed);              // wo218_tests.cpp (WO-218: the pipe's batch)
-int wo217_tests(int* passed);              // wo217_tests.cpp (WO-217: the world around the bodies)              // wo216_tests.cpp (WO-216: the host's request replayed, no brains on the joiner)
+int wo217_tests(int* passed);              // wo217_tests.cpp (WO-217: the world around the bodies)              // wo216_tests.cpp (WO-216: no brains on the joiner)
 int wo213_tests(int* passed);              // wo213_tests.cpp (WO-213: bands, the play-out delay, late postures)
 int wo203_tests(int* passed);              // wo203_tests.cpp (WO-203: every area's rules, one file per area)
 int wo197_tests(int* passed);              // wo197_tests.cpp (WO-197: the recoil and clinch polls, the kept main actions, the pair request)
@@ -416,7 +416,7 @@ int main() {
         g_fail += ff;
     }
 
-    // WO-215: the route (the engine's own movement request), the gait, the ladder, dormant bodies, the ghost fight
+    // WO-215: the switches, the ladder, dormant bodies, the ghost fight
     {
         int fp = 0;
         const int ff = wo215_tests(&fp);
@@ -424,7 +424,7 @@ int main() {
         g_fail += ff;
     }
 
-    // WO-216: the host's request replayed on its copy, no brain runs on the joiner
+    // WO-216: no brain runs on the joiner
     {
         int fp = 0;
         const int ff = wo216_tests(&fp);

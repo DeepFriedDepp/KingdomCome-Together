@@ -1,8 +1,7 @@
 // Copyright (C) 2026 the Kingdom Come: Together contributors (AUTHORS). SPDX-License-Identifier: GPL-3.0-only
 // GPLv3 section 7 additional terms: NOTICE. This project's own code only; Kingdom Come: Deliverance II and its
 // content belong to Warhorse Studios and PLAION. Unofficial, free, not affiliated with or endorsed by them.
-// WO-216: the rest of the body -- the native half's switch word, status and B's census (wo216.h). A's read and replay live beside the
-// route they extend (wo215.cpp: the AI update's entry, the per-copy route).
+// WO-216: the rest of the body -- the native half's switch word, status and B's census (wo216.h).
 #include "wo216.h"
 #include "wo141.h"
 #include "wo203.h"
@@ -112,9 +111,8 @@ uint8_t op(uint8_t opc, const uint8_t* body, size_t len, uint8_t* out, size_t ca
         }
         const uint32_t was = g_bits.exchange(bits);
         if (was != bits || !g_configured.exchange(true))
-            logf("WO216-CFG bits=0x%X (was 0x%X; twin off 0x%X): route_replay=%d no_brains=%d activity_line=%d outfits=%d riders=%d poses=%d npc_fights=%d",
-                 bits, was, twin_off(), on(kBitRouteReplay), on(kBitNoBrains), on(kBitActivityLine), on(kBitOutfits), on(kBitRiders), on(kBitPoses),
-                 on(kBitNpcFights));
+            logf("WO216-CFG bits=0x%X (was 0x%X; twin off 0x%X): no_brains=%d activity_line=%d outfits=%d riders=%d poses=%d npc_fights=%d",
+                 bits, was, twin_off(), on(kBitNoBrains), on(kBitActivityLine), on(kBitOutfits), on(kBitRiders), on(kBitPoses), on(kBitNpcFights));
         const uint32_t eff = bits & ~twin_off();
         std::memcpy(out, &eff, 4);
         *outLen = 4;
@@ -984,8 +982,7 @@ int status(char* out, int n) {
     if (!out || n <= 0) return 0;
     int k = std::snprintf(out, static_cast<size_t>(n), "w216 bits=0x%X twin_off=0x%X configured=%d | ", g_bits.load(), twin_off(), g_configured.load() ? 1 : 0);
     if (k < 0 || k >= n) return n - 1;
-    k += wo215::replay_status(out + k, n - k);
-    if (k < n - 2) { k += std::snprintf(out + k, static_cast<size_t>(n - k), " | "); if (k < n - 2) k += b_status(out + k, n - k); }
+    k += b_status(out + k, n - k);
     if (k < n - 2) { k += std::snprintf(out + k, static_cast<size_t>(n - k), " | "); if (k < n - 2) k += d_status(out + k, n - k); }
     if (k < n - 2) { k += std::snprintf(out + k, static_cast<size_t>(n - k), " | "); if (k < n - 2) k += wo208::owner_rows_status(out + k, n - k); }
     return k < n ? k : n - 1;

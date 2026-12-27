@@ -185,18 +185,6 @@ public static partial class Wo221BagRules
     }
 }
 
-/// <summary>WO-221 F: who the host's route lines go to.</summary>
-public static partial class Wo221Rules
-{
-    /// <summary>A joiner that said "no" gets none; one that said "yes", or said nothing (an older build), gets them.</summary>
-    public static List<byte> RouteReaders(IReadOnlyList<byte> peers, Func<byte, bool?> said)
-    {
-        var keep = new List<byte>(peers.Count);
-        foreach (byte g in peers) if (said(g) != false) keep.Add(g);
-        return keep;
-    }
-}
-
 /// <summary>WO-221 B: the signs of a conversation that reached its choices.</summary>
 public static partial class Wo221Rules
 {
