@@ -26,11 +26,12 @@ import glob, json, os, re, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import dialogs, saveguard, mirror, procs, rig
+import dialogs, saveguard, mirror, procs, rig, judge
 
 COPIES = os.path.join(rig.RIG, 'copies')
 RELAY_PORT = int(os.environ.get('KCDMP_RIG_RELAY_PORT', '7790'))
 RELAY_HTTP = int(os.environ.get('KCDMP_RIG_RELAY_HTTP', '7791'))
+JUDGED = 0               # the last collect's judge.py exit code
 SETTLE_S = 10.0          # the launcher's ConnectGateRule.SettleS
 VERIFY_S = 8.0           # the launcher's VerifyInjectionAsync window
 INJECTOR = os.path.join(rig.REPO, 'native', 'build', 'KCDMP_LauncherInjector', 'KCDMP_LauncherInjector.exe')
@@ -540,7 +541,25 @@ def collect(tag):
             rig.note('pack', copy=cid, out=r.stdout[-400:])
         out[cid] = d
         rig.say('bundle', cid, d)
+    judge_run(tag, out)
     return out
+
+
+def judge_run(tag, bundles):
+    """judge.py over the two bundles: one line, <tag>.judge.json beside them; anything but PASS fails the run's scenarios.
+    A scenario that means something the judge would fail (a teleport, a refusal) declares it: KCDMP_RIG_JUDGE_EXPECT=re;;re"""
+    global JUDGED
+    expect = [x for x in os.environ.get('KCDMP_RIG_JUDGE_EXPECT', '').split(';;') if x]
+    res = judge.judge(bundles[HOST_CID], bundles[JOIN_CID], expect=expect)
+    JUDGED = res['code']
+    with open(os.path.join(rig.run_dir(), 'bundles', tag + '.judge.json'), 'w', encoding='utf-8') as f: json.dump(res, f, indent=1)
+    rig.say(judge.summary(res))
+    rig.note('judge', tag=tag, verdict=res['verdict'], failed=res['failed'], reason=res['reason'])
+    if not JUDGED: return
+    for f in glob.glob(os.path.join(rig.run_dir(), 'scenario-*', 'result.json')):
+        with open(f, encoding='utf-8') as fh: r = json.load(fh)
+        r.update({'pass': False, 'judge': judge.summary(res)})
+        with open(f, 'w', encoding='utf-8') as fh: json.dump(r, fh, indent=1)
 
 
 def down(tag='run'):
@@ -602,6 +621,8 @@ if __name__ == '__main__':
         sys.exit(host(a[0], a[1], a[2], delay, twin, at_load, hitch_s, freeze))
     elif v == 'join': sys.exit(join(a[0]))
     elif v == 'agent': start_agent(a[0], a[1], int(a[2]))
-    elif v == 'collect': collect(a[0] if a else 'run')
+    elif v == 'collect':
+        collect(a[0] if a else 'run')
+        sys.exit(JUDGED)
     elif v == 'down': sys.exit(down(a[0] if a else 'run'))
     else: sys.exit(__doc__)
