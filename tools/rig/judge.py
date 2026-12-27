@@ -144,6 +144,7 @@ class Logs:
         f = _find(d, 'agent.log')
         if not f: raise CannotJudge('no agent.log in ' + _side(d))
         quit_t, self.start, last, open_scenes, bad = None, None, anchor, {}, []
+        loading, loads = None, []                      # the joiner's own loading screens: from asking for the world to ready
         with _open(f) as fh:
             for line in fh:
                 sod = _sod(line)
@@ -152,6 +153,9 @@ class Logs:
                 if self.start is None: self.start = t
                 if QUIT_LINE.search(line): quit_t = t
                 if BAD_LINES.search(line): bad.append((t, 'agent.log', line.strip()))
+                if 'MP-JOIN joiner:' in line:
+                    if ' requested from the host' in line: loading = t if loading is None else loading
+                    elif 'ready sent for join' in line and loading is not None: loads.append((loading, t)); loading = None
                 if 'W228-LISTEN' in line:
                     m = LISTEN.search(line)
                     if m: self.talk.append((t - float(m[1]), t))
@@ -175,7 +179,7 @@ class Logs:
         if self.quit is not None: self.last = self.quit
         keep = lambda t: self.quit is None or t < self.quit
         self.bad = [b for b in bad if keep(b[0])]
-        self.queue = [r for r in self.queue if keep(r[0])]
+        self.queue = [r for r in self.queue if keep(r[0]) and not any(a <= r[0] <= b for a, b in loads)]   # a load that never ends is judged
         self.copies = [r for r in self.copies if keep(r[0])]
 
     def _kcd(self, d):

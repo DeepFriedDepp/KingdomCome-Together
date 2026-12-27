@@ -89,6 +89,13 @@ class Case(unittest.TestCase):
         self.fails('queue', join_agent=q(3000, 2500))
         self.passes(join_agent=q(3000, 100))
 
+    def test_queue_in_his_loading_screen(self):
+        ask, ready = 'MP-JOIN joiner: join 0x01 requested from the host', 'MP-JOIN joiner: ready sent for join 0x01 (worldsaved_seq=2)'
+        q = [(i, 'MP-W207-Q lag_ms=0 waiting=0 by= act_lag_ms=3000') for i in (30, 31)]
+        self.passes(join_agent=[(20, ask), (33, ready)] + q)
+        self.fails('queue', join_agent=[(10, ask), (25, ready)] + q)     # behind after the load
+        self.fails('queue', join_agent=[(20, ask)] + q)                  # a load that never ended
+
     def test_moved_alone(self):
         jump = lambda i: [200, 0, 0] if i >= 60 else [0, 0, 0]
         self.fails('moved-alone', host_pos=jump)
