@@ -1,0 +1,77 @@
+**Nothing on this page has been seen on a running game.** The bench's save check found 25 saves in the real save folder that its list
+of 2026-12-15 does not hold (none changed, none gone), and its own rule is that no run starts until the maintainer has looked. So every
+fix below rests on the cause read in the last field session's logs or in the code, and on offline tests, each with a case that must fail.
+
+# WO-236 — everything still open
+
+Roles only: "the host", "the joiner", "the maintainer". Footing marks: [field] read in the last session's logs, [code] read in this
+repository, [offline] checked by the project's tests, [bench] measured on two running games — there is none of the last here.
+
+## 1. The list
+
+State: **offline** = the cause is known, the fix is written, offline tests pass, no game has run it. **open** = not done, with the reason.
+
+| row | what a player sees | state |
+|---|---|---|
+| P1 | people stay frozen on the joiner's screen after his game stood still for some seconds | offline (`pipe_heal`) |
+| P2 | the joiner's arrest replayed in the host's world: a black screen that never ends | offline (`own_crime`) |
+| P3 | a scene on the host's game that never gets its end signal | offline (`scene_end`): ended 20 s after its content. Not known: whether a quest sends its own signal later than that |
+| P4 | the host's Windows account and computer name inside the save sent to a joiner | offline: blanked in the copy that is sent; the host's file is not written |
+| P5 | a name from the network could carry script into the other game | offline: letters, digits and underscores only; a row with another name is left out, the rows beside it are taken |
+| P6 | uninstalling deleted the co-op characters | offline: kept, and the uninstaller says where |
+| P7 | loot granted to a partner whose game then dropped out was lost | offline (`loot_back`) |
+| P8 | a player's own save moved away as "a save of the host's world" | offline (`own_saves`) |
+| P9 | both players dead: each woke into the same fight | offline (`both_dead`): the host's last save loads, the joiner follows |
+| S1 | the listener left 112 m from the conversation [field] | offline (`place`): one owner of the joiner's place, the wish is kept until it can be done |
+| S2 | the listener reported for trespass where the partner talks | offline (`own_crime`) |
+| S3 | a crime of one player held against the other | offline: the shared crime mode is deleted |
+| S4 | a recorded horse that is gone in the host's world, and the joiner not told | open: nothing in the code tells "gone" from "not loaded"; the bench scene `w236horse` reads the three lookups; a wrong guess would take a horse away |
+| C1 | the speaker pulled away during his talk | offline (`speaker`) |
+| C2 | riders on foot beside or in their horses | offline (`riders`) |
+| C3 | a man lifted right after a choke hidden instead of carried | offline (`carry_again`) |
+| R1 | a bench run could pass while the players were apart, attacked for nothing, or left behind | done: `tools/rig/judge.py` judges every run; the last field session fails it, as it should |
+| R2 | the no-input-capture gate passed when it had looked at nothing | done |
+| R3 | a console command that logged key actions | deleted |
+| R4 | the carried-body code read the weapon in hand from a name the game does not have | offline |
+| R5 | documents that contradict each other | `docs/PROJECT-STATE.md` corrected; "Local fights" (section 4) is the maintainer's |
+| R6 | the walking routes the game makes itself, never on | deleted |
+| R7 | the host's frame rate, the joiner's memory growth, the knock-out prompt, the follow option | open: each needs a running game |
+| — | 107 scenes that wait for a signal | open: `scene_end` covers the wait in general; none was played |
+
+## 2. What a second reading found
+
+Two fresh readers went through the work before it left this machine. Six faults of its own were found, checked in the code and fixed:
+
+- **"Both dead" could load a save while a player lived.** The partner's "dead" mark outlived him: he dies, his game closes, he comes
+  back under the same number, and the host's next death alone would have loaded the last save. A death counts only for two minutes now,
+  a partner who leaves takes his mark with him, the load is made only at the end of that same death, and the save is the one that
+  was the last when both died. A partner in his own world does not count.
+- **A save written in the first seconds of a join** was taken for the player's own. The world being joined counts as well now.
+- **One bad name dropped a whole message** about other people. It drops its own row.
+- **A rider put back in his saddle** could be given up at once, because his first wait was still counted.
+- **The uninstaller's sweep removed folders only** and left the mod's loose files.
+- **The bench's judge** did not see a scene that never ended, and passed a record that stopped early.
+
+## 3. What was deleted, and the count
+
+| | start | now |
+|---|---|---|
+| switch names | 405 | 397 |
+| console command registrations | 496 | 493 |
+
+Gone: the shared crime mode with its setting and wire field; the command that logged key actions; the game-made walking routes with
+eight switches and commands, four native operations and two message types (their numbers are never used again); WO-229's eleven switches
+(what they guarded stays on). New: ten switches under one command, `mp_w236 <name> on|off`.
+
+## 4. For the maintainer to confirm or reverse
+
+1. **Both dead loads the host's last save** (`both_dead`), at the moment the host's own death is over.
+2. **A scene of the host's that waits for a signal is ended 20 seconds after its content** (`scene_end`).
+3. **Loot nobody answered for goes back after 30 seconds** (`loot_back`).
+4. **"Local fights"**: `AGENTS.md` rule 4 says the duel is on by default; the code has had it off since 0.66.0. Neither was changed.
+
+## 5. The bench, when it is free
+
+`w236both`, `w236wipe`, `w236stall`, `w236horse` (`tools/rig/scen236.py`); then the join, both kinds of conversation with the host 40 m off,
+the arrest, the loot, and the scoreboard against 0.67.2. The twins are the same build with `KCDMP_TEST_W236_OFF=<name>`.
+The installer needs the bench too: its build loads and saves on a running game before it may be made.
