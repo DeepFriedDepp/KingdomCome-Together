@@ -1,10 +1,10 @@
-# Known issues (0.67.2)
+# Known issues (0.67.3)
 
 Plain words, for players and testers. Each line says what you may see, what to do about it if anything, and whether a switch changes
 it. The work orders' findings (`docs/WO-215-findings.md` … `docs/WO-233-findings.md`) have the measurements.
 
 **Which build is this?** The launcher's status line, the in-game mod menu and a bug report's first lines say "Official build
-0.67.2" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
+0.67.3" or "Unofficial build — not made by Kingdom Come: Together". An unofficial build is somebody else's (or a changed one): it
 runs and connects, and its problems may not be on this list. `docs/OFFICIAL-BUILDS.md` explains it.
 
 ## People walking and working
