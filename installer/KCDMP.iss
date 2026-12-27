@@ -193,8 +193,11 @@ Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Description: "Launch {#App
 
 [UninstallDelete]
 ; settings.json, favourites and the native plugin's log are created at
-; runtime, not by [Files], so nothing else would clean them up.
-Type: filesandordirs; Name: "{app}"
+; runtime, not by [Files], so nothing else would clean them up: SweepInstallDir
+; ([Code], the uninstall's first step) does, and leaves the player's co-op
+; characters (the folder "henry") where they are. Until WO-236 this line swept
+; the whole folder, the characters with it, without a word.
+Type: dirifempty; Name: "{app}"
 
 [Code]
 #include "SteamDetect.iss"
@@ -1301,10 +1304,41 @@ begin
   end;
 end;
 
+{ Everything in the install folder goes, except the co-op characters ("henry")
+  and the running uninstaller. The list is read first and deleted after. }
+procedure SweepInstallDir();
+var
+  Rec: TFindRec;
+  Names: TStringList;
+  Base, N: String;
+  I: Integer;
+begin
+  Base := ExpandConstant('{app}');
+  if (Base = '') or (not DirExists(Base)) then Exit;
+  Names := TStringList.Create;
+  try
+    if FindFirst(Base + '\*', Rec) then
+    try
+      repeat
+        N := Lowercase(Rec.Name);
+        if (N <> '.') and (N <> '..') and (N <> 'henry') and (Pos('unins', N) <> 1) then
+          Names.Add(Rec.Name);
+      until not FindNext(Rec);
+    finally
+      FindClose(Rec);
+    end;
+    for I := 0 to Names.Count - 1 do
+      DelTree(Base + '\' + Names[I], True, True, True);
+  finally
+    Names.Free;
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Mods: String;
 begin
+  if CurUninstallStep = usUninstall then SweepInstallDir();
   // Belt and braces for the case InitializeUninstall cannot catch: something
   // grabbed a file mid-uninstall. Better a plain sentence than silent debris
   // in the user's profile. Tested on the launcher exe rather than on the
@@ -1315,6 +1349,11 @@ begin
       MsgBox('Some files were in use and could not be removed. They are still in:' + #13#10#13#10 +
              ExpandConstant('{app}') + #13#10#13#10 +
              'Nothing there is needed any more -- deleting that folder by hand finishes the job.',
+             mbInformation, MB_OK)
+    else if DirExists(ExpandConstant('{app}\henry')) and (not UninstallSilent) then
+      MsgBox('Your co-op characters were kept. They are in:' + #13#10#13#10 +
+             ExpandConstant('{app}\henry') + #13#10#13#10 +
+             'A later install finds them again. If you do not want them any more, delete that folder by hand.',
              mbInformation, MB_OK);
     Exit;
   end;
