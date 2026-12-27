@@ -4003,6 +4003,7 @@ public partial class GameBridge(ClientConfig config)
     {
         _localDowned = on;
         _localDownedKind = kind;
+        Wo236BothDeadCheck();
         if (on) Wo166NoteLocalDown(_lastX, _lastY, _lastZ);   // WO-166 R1: where this player went down
         Wo226DuelOnLocalDowned(on);                           // WO-226 Phase 3: in a duel his floor is the knockout that ends it
         if (on) _w132LocalGate.Down(DateTime.UtcNow); else _w132LocalGate.Up(DateTime.UtcNow);   // WO-132

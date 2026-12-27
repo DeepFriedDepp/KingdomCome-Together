@@ -137,6 +137,20 @@ public class Wo236Tests
     }
 
     [Fact]
+    public void Both_dead_is_both_dead_at_the_same_moment()
+    {
+        var dead = Wo155Rules.Body.Death;
+        Assert.True(Wo236Rules.BothDead(true, true, Protocol.RespawnReasonDeath, [dead]));
+        Assert.True(Wo236Rules.BothDead(true, true, Protocol.RespawnReasonExecution, [dead, dead]));
+        Assert.False(Wo236Rules.BothDead(true, true, Protocol.RespawnReasonDeath, [dead, Wo155Rules.Body.Up]));
+        Assert.False(Wo236Rules.BothDead(true, true, Protocol.RespawnReasonDeath, [Wo155Rules.Body.Knocked]));   // a knockout is no death
+        Assert.False(Wo236Rules.BothDead(true, true, Protocol.RespawnReasonKnockdown, [dead]));
+        Assert.False(Wo236Rules.BothDead(true, false, Protocol.RespawnReasonDeath, [dead]));   // he is up again
+        Assert.False(Wo236Rules.BothDead(false, true, Protocol.RespawnReasonDeath, [dead]));   // the joiner never loads for the host
+        Assert.False(Wo236Rules.BothDead(true, true, Protocol.RespawnReasonDeath, []));        // alone
+    }
+
+    [Fact]
     public void A_speakers_hold_says_so_in_its_top_bit()
     {
         Assert.Equal(2000, Wo236Rules.HoldWord(2000, false));

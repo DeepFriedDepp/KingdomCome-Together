@@ -21,7 +21,7 @@ public partial class GameBridge
     private void Wo236OnConnect() => _ = Wo236TellModAsync();
 
     private string Wo236StatsLine() => FormattableString.Invariant(
-        $"MP-W236-STATS {string.Join(' ', Wo236Rules.Names.Select(n => $"{n}={(W236On(n) ? "on" : "off")}"))} | pipe_heals={_w236Heals} healed_bodies={_w236HealedBodies} cam_splits={_w236CamSplits} | arrest_steps_kept_here={_w236ArrestLocal} arrest_steps_refused={_w236ArrestRefused} | place_waits={_w236PlaceWaits} placed={_w236Placed} place_no_longer_needed={_w236PlaceDropped}");
+        $"MP-W236-STATS {string.Join(' ', Wo236Rules.Names.Select(n => $"{n}={(W236On(n) ? "on" : "off")}"))} | pipe_heals={_w236Heals} healed_bodies={_w236HealedBodies} cam_splits={_w236CamSplits} | arrest_steps_kept_here={_w236ArrestLocal} arrest_steps_refused={_w236ArrestRefused} | place_waits={_w236PlaceWaits} placed={_w236Placed} place_no_longer_needed={_w236PlaceDropped} | both_dead_loads={_w236BothDeadLoads}");
 
     /// <summary>The 4 Hz session tick.</summary>
     private void Wo236Tick(long n)
@@ -176,5 +176,44 @@ public partial class GameBridge
             catch (Exception ex) { Console.WriteLine($"W236-PLACE failed: {ex.GetType().Name}: {ex.Message}"); }
             finally { Volatile.Write(ref _w236Placing, 0); }
         });
+    }
+
+    // ---------------------------------------------------------------- both dead: the host's last save (the maintainer's rule)
+
+    private volatile bool _w236BothDead;
+    private long _w236BothDeadLoads;
+
+    /// <summary>Host, at either player's death: both down at the same moment is noted here; the load is made when this player's own death is
+    /// over (the mod's black, the grave), so nothing of it runs on in the loaded world.</summary>
+    private void Wo236BothDeadCheck()
+    {
+        if (_w236BothDead || !W236On("both_dead")) return;
+        var partners = LivePartners().Select(p => _w132PeerFlags.TryGetValue(p, out byte f)
+            ? Wo155Rules.BodyOf((f & Protocol.PlayerStateFlagUnconscious) != 0, (f & Protocol.PlayerStateFlagKnockedDown) != 0) : Wo155Rules.Body.Up).ToList();
+        if (!Wo236Rules.BothDead(W137Host, _localDowned, _localDownedKind, partners)) return;
+        _w236BothDead = true;
+        Console.WriteLine("W236-WIPE both players are dead: the host's last save is loaded when this death is over");
+    }
+
+    /// <summary>Host, his death is over. True: the last save of this world is being loaded, and the joiner follows as after any load of the host's.</summary>
+    private async Task<bool> Wo236BothDeadLoadAsync()
+    {
+        if (!_w236BothDead) return false;
+        _w236BothDead = false;
+        if (!W137Host) return false;
+        string? rel = null;
+        if (BranchNewestFirst(1) is [var head]) lock (_branchGate) rel = BranchMap().TryGetValue(head, out var n) ? n.Name : null;
+        if (rel is null || WorldSaved.ParsePath(rel.Replace('/', Path.DirectorySeparatorChar)) is not { } id || (_savesDir ?? ResolveSavesDir()) is not string root
+            || !File.Exists(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar))))
+        {
+            Console.WriteLine($"W236-WIPE no save of this world is known here ({rel ?? "-"}): each player wakes by himself, as before");
+            return false;
+        }
+        await ExecLuaAsync("if KCD2MP_ShowInteractionMsg then KCD2MP_ShowInteractionMsg(\"You both died. Your last save is loaded.\") end");
+        if (!await Wo177WaitQuietAsync("both-dead")) { Console.WriteLine("W236-WIPE a fight never ended: not loaded"); return false; }
+        Interlocked.Increment(ref _w236BothDeadLoads);
+        Console.WriteLine($"W236-WIPE loading {rel}");
+        await ExecLuaAsync($"if KCD2MP_Wo124LoadGame then KCD2MP_Wo124LoadGame({id.Playline}, \"{Path.GetFileNameWithoutExtension(rel)}\", \"both-dead\") end");
+        return true;
     }
 }

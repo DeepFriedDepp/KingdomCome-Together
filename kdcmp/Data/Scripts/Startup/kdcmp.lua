@@ -39125,7 +39125,7 @@ do
         if k and (v == "on" or v == "off") then KCD2MP_EmitEvent("w236_cfg", k .. "=" .. v) else KCD2MP_EmitEvent("w236_status", "") end
         return true
     end
-    System.AddCCommand("mp_w236", "KCD2MP_W236Set([==[%line]==])", "WO-236: mp_w236 <pipe_heal|own_crime|scene_end|place|speaker|riders|loot_back|carry_again|own_saves> on|off; alone: the numbers, in the agent's log")
+    System.AddCCommand("mp_w236", "KCD2MP_W236Set([==[%line]==])", "WO-236: mp_w236 <pipe_heal|own_crime|scene_end|place|speaker|riders|loot_back|carry_again|own_saves|both_dead> on|off; alone: the numbers, in the agent's log")
 
     -- The agent: the DLL has forgotten its bodies (a new pipe, or it moves nobody). Every copy and every player's figure is asked for
     -- again on its next tick, a few a tick (the retry time is spread over two seconds).

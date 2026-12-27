@@ -18,7 +18,7 @@ public static class Wo236Rules
     /// speaker: a speaker of a talk this player listens to is not let go or left behind by the rules made for fights and activities.
     /// riders: an NPC rider's seat is asked of the game each second and he is put up again.
     /// </summary>
-    public static readonly string[] Names = ["pipe_heal", "own_crime", "scene_end", "place", "speaker", "riders", "loot_back", "carry_again", "own_saves"];
+    public static readonly string[] Names = ["pipe_heal", "own_crime", "scene_end", "place", "speaker", "riders", "loot_back", "carry_again", "own_saves", "both_dead"];
 
     /// <summary>The bench's twin: KCDMP_TEST_W236_OFF=name,name (or all) wins over the console.</summary>
     public static bool TwinOff(string name)
@@ -65,6 +65,13 @@ public static class Wo236Rules
     public const long HostFinishAfterMs = 20_000;
 
     public static long FinishAfterMs(bool host) => host ? HostFinishAfterMs : Wo228Rules.FinishAfterMs;
+
+    // ---------------------------------------------------------------- both dead
+
+    /// <summary>The host's rule: he is dead and so is every partner, at the same moment. A knockout (a duel, a fist fight) is no death.</summary>
+    public static bool BothDead(bool host, bool down, byte kind, IReadOnlyCollection<Wo155Rules.Body> partners) =>
+        host && down && kind is Protocol.RespawnReasonDeath or Protocol.RespawnReasonExecution && host && down && partners.Count > 0
+        && partners.All(b => b == Wo155Rules.Body.Death);
 
     // ---------------------------------------------------------------- saves, carried bodies
 
