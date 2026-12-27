@@ -297,6 +297,48 @@ def talk_far(r, away=112.0, twin=TWIN, npc=None):
     return fn
 
 
+def tugs(off, step=0.3):
+    """How many times a figure is moved by more than <step> m from one sample to the next."""
+    return sum(1 for a, b in zip(off, off[1:]) if abs(a - b) > step)
+
+
+def speaker(r, twin=TWIN, npc=None, push=1.2, secs=25):
+    """The host talks, the joiner listens; the speaker's figure is pushed <push> m aside on the joiner's screen. It is brought to the host NPC's
+    place and stands there; the field's was pulled between two rules once a second for the whole talk."""
+    def fn():
+        import scenarios as S, keys
+        S_, L = r.a, r.b
+        who = npc or os.environ.get('KCDMP_RIG_W236_AT', 'ttkc_woman_2')
+        t = S_.ask(S.TALKABLE % who, 'W207T', 5)
+        if not t or t == 'none': return False, 'no-npc', who
+        name, x, y, z = t.split()
+        S_.teleport(float(x) + 1.3, float(y)); L.teleport(float(x) + 2.6, float(y) + 1.0); time.sleep(6)
+        ms = S_.mark()
+        S_.lua('local e = System.GetEntityByName("%s"); if e then local f = BasicAIActions and BasicAIActions.OnTalk or e.OnTalk; f(e, player, 0) end' % name)
+        m = S_.wait('k', ms['k'], S.OWN_TALK, 25)
+        if not m: return False, 'no-talk', name
+        cid, joined, t0 = m.group(1), False, time.time()
+        while time.time() - t0 < 60 and not joined:
+            joined = L.ask(S.JOIN_OFFER % cid, 'W207J', 4) == 'listening'
+            if not joined: time.sleep(1)
+        time.sleep(3)
+        L.lua('local e = System.GetEntityByName("%s"); if e then local p = e:GetWorldPos(); e:SetWorldPos({ x = p.x + %f, y = p.y, z = p.z }) end' % (name, push))
+        off, t1 = [], time.time()
+        while time.time() - t1 < secs:
+            u, v = _xyz(S_.ask(NPC_AT % name, 'W236T', 3)), _xyz(L.ask(NPC_AT % name, 'W236T', 3))
+            if u and v: off.append(round(((u[0] - v[0]) ** 2 + (u[1] - v[1]) ** 2) ** 0.5, 2))
+        k, rx = keys.Keys(S.rec_of(S_), 'wo236-talk'), r'\[ID: %s\] Dialog (ending|interrupted)' % cid
+        for i in range(20):
+            if S_.wait('k', ms['k'], rx, 0.1): break
+            if i % 2 == 0: k.press('up')
+            k.press('confirm'); time.sleep(2)
+        row = {'npc': name, 'listening': joined, 'off': off, 'tugs': tugs(off)}
+        if not joined or not off or max(off[:4]) < 0.5: return False, 'not-staged', row
+        ok = row['tugs'] <= 2 and off[-1] <= 0.8
+        return (not ok if twin else ok), ('twin-' if twin else '') + ('ok' if ok else 'pulled-about'), row
+    return fn
+
+
 # ---------------------------------------------------------------- a scene of the host's that nobody ends
 
 SCENE = os.environ.get('KCDMP_RIG_W236_SCENE', 'Barbora.trosecko.svatba.hibernovana_cast.prichod_strazi.cutscenehandler1 svatba_guardsArrival')
@@ -388,4 +430,5 @@ def plans(r, name, args):
         'w236talk': [J, ('talk-far', talk_far(r))],
         'w236scene': [J, ('scene-end', scene_end(r))],
         'w236rider': [J, ('rider', rider(r))],
+        'w236speaker': [J, ('speaker', speaker(r))],
     }.get(name)
