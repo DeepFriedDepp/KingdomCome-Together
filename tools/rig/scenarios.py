@@ -165,6 +165,7 @@ class Run:
         for c in (self.a, self.b):
             for nm, p in (('kcd', c.klog), ('agent', c.alog), ('native', c.nlog)):
                 with open(os.path.join(d, '%s-%s.last200.log' % (c.id, nm)), 'w', encoding='utf-8') as f: f.write('\n'.join(c.tail(p)))
+        if row['reason'] != 'copy-exited': return   # WO-236: the run's own bundle at its end holds the same records; packing both sides here cost 4 min a step
         try: pair.collect('fail-' + row['step'])
         except Exception as ex: rig.say('collect failed:', ex)
 
