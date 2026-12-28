@@ -199,7 +199,8 @@ def play_out(c, cid, prefer=None, secs=150, stop_rx=None):
                     done.add(key)
                     idx = None
                     if prefer: idx = next((i for i, o in enumerate(opts) if re.search(prefer, o)), None)
-                    if idx is None: idx = len(opts) - 1
+                    # WO-236: the last row this talk has not taken yet, else the last: a menu whose last row is "back" was gone round 31 times
+                    if idx is None: idx = next((i for i in range(len(opts) - 1, -1, -1) if opts[i] not in chosen), len(opts) - 1)
                     time.sleep(0.6)
                     if idx == 0: k.front()
                     elif idx == len(opts) - 1 and len(opts) > 2: k.press('up')
