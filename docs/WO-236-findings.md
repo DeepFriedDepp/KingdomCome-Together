@@ -86,6 +86,7 @@ Counts are runs on two live games; the twin is the same build with that one swit
 | the listener 112 m off (`place`) | 3 of 3 beside the host within 4 s | 112 m for the whole talk |
 | loot nobody answered for (`loot_back`) | 3 of 3 back at 40 s | gone |
 | both dead (`both_dead`) | 3 of 3 | nothing loads |
+| a scene nobody ends (`scene_end`) | 3 of 3 ended 20.8 s after their content, the quest goes on | the host sits in it for 110 s |
 | a rider off his horse (`riders`) | 2 of 2 up again within 2 s | stays on foot |
 
 The rider's scene needed three tries: a horse with a per-world name is never shared (by design), and a rider whose own brain runs gets
@@ -131,3 +132,24 @@ all by the joiner; five things dropped by one and taken by the other, none lost,
 **What the bench judge flagged**: "one player moved alone" in the runs where the scene itself teleports one player. Nothing else.
 
 No soak was run: the build is a release candidate by this project's own rule, for the maintainer and the testers, not for the public.
+
+## 6. The installer
+
+`tools/Build-Installer.ps1` runs the tests, a trial install and a live save round trip, checks that every assembly says the version, and
+signs. It does **not** start a game on the files it has just packed: the round trip runs on whatever build the bench has up. So the
+installer's own files were put on the bench by hand and the running games asked.
+
+Two running games on the files of `KingdomComeTogether-Setup-0.67.3-418adc6-2612280453.exe` said, on both sides:
+
+- `MP-BUILD version=0.67.3 build=418adc6-2612280453`
+- `MP-OFFICIAL official=1 text="Official build 0.67.3" reason="signed by the project's key; every file as signed"`
+
+On those files the join, the loot that comes back and the cut connection passed. One conversation did not begin: the game cancelled the
+host's request ("timed out") soon after the load; the same person talked in the earlier runs of the same code.
+
+The installer carries the notes as they were at its commit; this section and the scene's last two runs were written after it.
+
+## 7. Hours and usage
+
+Limits: twelve hours, closing from hour ten; 50 % of the week's usage, closing at 45 %. Used: a little under eleven hours, closing begun
+in hour ten; the week's meter stood at 38 % at the start and 42 % at the end. Two fresh readers were the last helpers.
