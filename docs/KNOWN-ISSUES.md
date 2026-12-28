@@ -483,11 +483,17 @@ New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Be
 
 ## Seen on the bench of 0.67.3, not solved
 
+- **Once in 74 loads the joiner's game stood still while it loaded the host's world**: every texture was read (100 %) and the game's next
+  step never came. The host's world went on by itself after four minutes. We found nothing of the mod's in that step, and no cause. If the
+  loading screen stays for more than two minutes, close the joiner's game and join again.
 - **Now and then the listener's keys do nothing for a whole conversation**: the options show, but no row can be chosen or voted for. In
   our smoke test it was one conversation in 0.67.2 and one in 0.67.3; the conversations after it were right. The mod switches its keys
   on again every second, so the cause is somewhere else. The one who talks is not held up by it. Press `.` when it happens.
 - **Some quest states differ between the two games** without a reason we can name yet (about 40 at the end of an hour's smoke test, the
   same in 0.67.2). We have not seen a player stopped by them.
+- **About a tenth of the host's frame rate goes into one setting**: while a partner plays, the mod has the game animate every person in
+  the world, so that the people around a partner far away keep walking. The host can try without it: `mp_w225_far_npcs off` in the
+  console. If the people around the joiner then stand still, turn it on again and press `.`.
 
 ## Fixed in 0.67.3
 
@@ -501,8 +507,9 @@ New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Be
 - **The listener left up to 112 m away from the conversation he listens to** (`place`; seen).
 - **A scene on the host's game waiting for ever for its end signal** (`scene_end`; seen).
 - **A speaker pulled back and forth while he talks**
-  (`speaker`), **riders on foot beside their horses** (`riders`), **a man lifted right after a choke hidden instead of carried**
-  (`carry_again`): written from the logs and the code; press `.` if you see one of them.
+  (`speaker`), **a man lifted right after a choke hidden instead of carried** (`carry_again`): written from the logs and the code;
+  press `.` if you see one of them.
+- **Riders on foot beside their horses** on the joiner's screen (`riders`; seen).
 - **A save of your own moved away as "a save of the host's world"** (`own_saves`).
 - **Your co-op characters deleted by the uninstaller.**
 - **The host's Windows account and computer name inside the world a joiner receives.**

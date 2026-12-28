@@ -43,7 +43,7 @@ Everything below is **on** by default; `mp_w236_status` lists the switches and `
 - **A listener far away is brought beside the host** (seen), also when he was busy at the moment the talk began: the wish is kept until it can
   be done (`place`).
 - **The one who speaks stays where he stands** while the talk runs, on both screens (`speaker`).
-- **Riders sit on their horses** on the joiner's screen when the horse arrives late (`riders`).
+- **Riders sit on their horses** (seen) on the joiner's screen, also when the first mount did not hold (`riders`).
 - **A man lifted right after he was choked** is carried, not hidden (`carry_again`).
 
 ### Privacy

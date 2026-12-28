@@ -394,6 +394,7 @@ def rider(r, npc=None, twin=TWIN):
         at = _xyz(r.a.ask(NPC_AT % who, 'W236T', 5))
         if not at: return False, 'no-npc', who
         r.a.teleport(at[0] + 4, at[1]); r.b.teleport(at[0] + 14, at[1] + 6); time.sleep(12)   # his copy is within the mod's 80 m
+        r.a.lua('pcall(System.ExecuteCommand, "wh_ai_PauseNPC %s")' % who); time.sleep(3)   # his own brain gets him down again after 4 s, and his copy rightly with him
         row = {'npc': who, 'horse': r.a.ask(RIDE % who, 'W236R', 8)}
         if row['horse'] in (None, 'none'): return False, 'no-horse', row
         def until(c, want, secs):
@@ -412,6 +413,7 @@ def rider(r, npc=None, twin=TWIN):
         row['host_still'] = r.a.ask(SITS % who, 'W236S', 4)
         row['lines'] = [l.strip()[-140:] for l in r.b.lines(r.b.klog, m['k']) if 'W236-RIDER' in l][:4]
         ok = row['up_again_s'] is not None
+        if row['host_still'] != 'true': return False, 'not-staged-host-got-down', row   # the copy follows the host: nothing to put up again
         r.a.lua('local e = System.GetEntityByName("%s"); if e then e.human:ForceDismount() end' % who); time.sleep(8)
         return (not ok if twin else ok), ('twin-' if twin else '') + ('ok' if ok else 'stays-on-foot'), row
     return fn
