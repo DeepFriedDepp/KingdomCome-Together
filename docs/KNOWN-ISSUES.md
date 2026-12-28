@@ -481,6 +481,14 @@ New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Be
 - **The game's combat debug keys** still work in a session when the game runs with developer mode (the Modding Tools build):
   Ctrl+Shift with a number-pad key forces fighters into attacks, blocks or zones. Only the debug **text** is turned off. Do not press them in co-op.
 
+## Seen on the bench of 0.67.3, not solved
+
+- **Now and then the listener's keys do nothing for a whole conversation**: the options show, but no row can be chosen or voted for. In
+  our smoke test it was one conversation in 0.67.2 and one in 0.67.3; the conversations after it were right. The mod switches its keys
+  on again every second, so the cause is somewhere else. The one who talks is not held up by it. Press `.` when it happens.
+- **Some quest states differ between the two games** without a reason we can name yet (about 40 at the end of an hour's smoke test, the
+  same in 0.67.2). We have not seen a player stopped by them.
+
 ## Fixed in 0.67.3
 
 "Seen" = made to happen on our two-game bench, with the fix on and with it off. The rest rests on the last session's logs and offline tests.
