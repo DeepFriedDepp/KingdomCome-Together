@@ -61,6 +61,7 @@ Two fresh readers went through the work before it left this machine. Six faults 
 |---|---|---|
 | switch names | 405 | 397 |
 | console command registrations | 496 | 493 |
+| lines of code (agent, protocol, relay, native, the mod's script) | 211,350 | 209,643 |
 
 Gone: the shared crime mode with its setting and wire field; the command that logged key actions; the game-made walking routes with
 eight switches and commands, four native operations and two message types (their numbers are never used again); WO-229's eleven switches
@@ -109,4 +110,24 @@ joiner moved as much with both settings off (18 % and 15 % of the samples) as wi
 that fault, so it cannot show that the skeletons are not needed. Updating only the people near the partner won back half of it (69.5
 against 66.0 and 73.1). `mp_w225_far_npcs off` on the host turns both off for a try in a real session.
 
+**The scoreboard** (one run each; the earlier two of 0.67.2 beside them):
+
+| | in place | same action | pulls a body-minute | the mod's time a host frame |
+|---|---|---|---|---|
+| 0.67.2, two earlier runs | 93.8 / 94.2 % | 87.4 / 87.0 % | 0.03 / 0.02 | 2.3 / 2.3 ms |
+| 0.67.2, today | 95.4 % | 86.5 % | 0.03 | 2.2 ms |
+| 0.67.3 | 93.6 % | 85.4 % | 0.00 | 2.8 ms |
+
+The last row is not a fair pair: another program began a long build on the same PC a third of the way in. Until that minute the mod's two
+dearest calls cost what they do in 0.67.2 (1.5 and 1.4 ms against 1.6 and 1.4), after it 2.4 and 2.1. In the smoke, talk and held runs of
+this build, without that program, they cost 1.3 to 1.6 and 1.1 to 1.4. So no slowdown of our own was found; the small loss in "in
+place" and "same action" was not measured again.
+
 **One join hung** in 74 recorded loads: the joiner's game read every texture and its next step never came. No cause; known issue.
+
+**Talk and trade by each player**, on the final code: a talk, a trade with its screen, and a talk the game forces, all by the host and
+all by the joiner; five things dropped by one and taken by the other, none lost, none doubled (the host had no food to drop).
+
+**What the bench judge flagged**: "one player moved alone" in the runs where the scene itself teleports one player. Nothing else.
+
+No soak was run: the build is a release candidate by this project's own rule, for the maintainer and the testers, not for the public.

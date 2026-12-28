@@ -11,6 +11,10 @@ content belong to Warhorse Studios and PLAION; this project's copyright covers o
 fix on and with it off. The others rest on your last session's logs, the code and the project's offline tests. Save before you play,
 and press `.` when something looks wrong. `docs/WO-236-findings.md` says for each one what was checked.
 
+**This installer is a release candidate** (its build says "not for public release"): the long frame-rate run a public release needs was
+not made for it. The host's frame rate with a partner is still well under the game's own; about a tenth of it goes into one setting, which
+the host can switch off for a try: `mp_w225_far_npcs off` (`docs/KNOWN-ISSUES.md` says what to look for).
+
 **Both players must install the same build.**
 
 ## New in 0.67.3
