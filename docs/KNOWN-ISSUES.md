@@ -499,7 +499,8 @@ New in 0.67.0; `docs/ROAD-AHEAD-0.67.2.md` goes through it from the report to Be
   player dead alone wakes as before.
 - **A partner's loot lost when his game dropped out between the asking and the getting** (`loot_back`; seen).
 - **The listener left up to 112 m away from the conversation he listens to** (`place`; seen).
-- **A scene on the host's game waiting for ever for its end signal** (`scene_end`), **a speaker pulled back and forth while he talks**
+- **A scene on the host's game waiting for ever for its end signal** (`scene_end`; seen).
+- **A speaker pulled back and forth while he talks**
   (`speaker`), **riders on foot beside their horses** (`riders`), **a man lifted right after a choke hidden instead of carried**
   (`carry_again`): written from the logs and the code; press `.` if you see one of them.
 - **A save of your own moved away as "a save of the host's world"** (`own_saves`).

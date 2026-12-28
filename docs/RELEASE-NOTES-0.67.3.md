@@ -24,7 +24,7 @@ Everything below is **on** by default; `mp_w236_status` lists the switches and `
   again, everyone is taken up again (`pipe_heal`).
 - **Both of you dead at the same moment** (seen)**:** the host's last save loads and the joiner follows. Before, each woke by himself into the
   same fight (`both_dead`). One of you dying alone is as before.
-- **A scene on the host's game that never ends** because its end signal got lost is ended by the mod after 20 seconds (`scene_end`).
+- **A scene on the host's game that never ends** because its end signal got lost is ended by the mod after 20 seconds (`scene_end`; seen).
 - **Loot a partner asked for but never got** (seen), because his game dropped out, goes back into the body after half a minute (`loot_back`).
 - **Your own saves are never moved.** The clean-up of saves of the host's world now touches only those that carry the host's world
   in them (`own_saves`).

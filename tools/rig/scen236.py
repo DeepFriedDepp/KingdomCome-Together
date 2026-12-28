@@ -370,7 +370,8 @@ def scene_end(r, twin=TWIN, scene=SCENE):
         played = any(v and 'active=1' in v for _, v in row['views'])
         row['views'] = row['views'][:3] + row['views'][-3:]
         if not played: return False, 'not-staged', row
-        ok = bool(closed) and 'active=1' not in (row['after'] or 'active=1')
+        # the quest may go on to its next scene at once: only the same scene still up, or the old guard's give-up, is a scene that never ended
+        ok = bool(closed) and 'gave up' not in row['closed'] and row['after'] is not None and 'name=svatba_guardsArrival ' not in row['after']
         return (not ok if twin else ok), ('twin-' if twin else '') + ('ok' if ok else 'host-sits-in-the-scene'), row
     return fn
 

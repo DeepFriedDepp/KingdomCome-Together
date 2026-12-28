@@ -16,7 +16,7 @@ game has shown it. **open** = not done, with the reason.
 |---|---|---|
 | P1 | people stay frozen on the joiner's screen after his game stood still for some seconds | **bench** (`pipe_heal`): the connection cut on purpose: 73 people taken up again in 8 ms and walking; twin: 4 of 6 stand still. The field's own cause, a message too long for the pipe, is skipped and the connection stays |
 | P2 | the joiner's arrest replayed in the host's world: a black screen that never ends | **bench** (`own_crime`): the field's own arrest step sent again: it stays with the joiner, the host runs nothing; twin: the host's game starts the arrest scene |
-| P3 | a scene on the host's game that never gets its end signal | offline (`scene_end`): ended 20 s after its content. Not known: whether a quest sends its own signal later than that |
+| P3 | a scene on the host's game that never gets its end signal | **bench** (`scene_end`): the wedding's guards' arrival, started with nobody to end it: ended 20.8 s after its content, the quest goes on to its next scene and the joiner with it; twin: the host sits in it for 110 s, until an older guard gives up. Not known: whether a quest sends its own signal later than 20 s |
 | P4 | the host's Windows account and computer name inside the save sent to a joiner | offline: blanked in the copy that is sent; the host's file is not written |
 | P5 | a name from the network could carry script into the other game | offline: letters, digits and underscores only; a row with another name is left out, the rows beside it are taken |
 | P6 | uninstalling deleted the co-op characters | offline: kept, and the uninstaller says where |
